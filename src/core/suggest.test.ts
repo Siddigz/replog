@@ -71,6 +71,10 @@ describe('suggestSets after a break', () => {
     expect(go([s('2026-01-01', [3, 8])], '2026-01-30').sets[0]).toEqual({ weight: 3, reps: 8 });
   });
 
+  it('keeps a light weight that would round to 0', () => {
+    expect(go([s('2026-01-01', [2, 8])], '2026-01-30').sets[0]).toEqual({ weight: 2, reps: 8 });
+  });
+
   it('caps the top set reps at the top of the range', () => {
     expect(go([s('2026-01-01', [50, 15], [100, 15])], '2026-01-30').sets)
       .toEqual([{ weight: 45, reps: 15 }, { weight: 90, reps: 12 }]);
@@ -120,6 +124,25 @@ describe('comebackTarget', () => {
 describe('with no history', () => {
   it('suggests nothing', () => {
     expect(go([], '2026-07-05')).toEqual({ sets: [], topIndex: -1, daysAway: null, mode: 'none' });
+  });
+});
+
+describe('sessions with no sets', () => {
+  it('are skipped by suggestSets, including for days away', () => {
+    const history = [s('2026-01-01'), ...old, s('2026-01-10')];
+    expect(go(history, '2026-01-16')).toEqual(go(old, '2026-01-16'));
+    expect(go(history, '2026-01-16').daysAway).toBe(15);
+  });
+
+  it('are skipped by comebackTarget, so they do not split a break', () => {
+    expect(comebackTarget([...old, s('2026-01-25'), s('2026-02-15', [100, 8])])).toBe(135);
+    expect(comebackTarget([s('2026-01-01'), ...back])).toBe(135);
+  });
+
+  it('count as no history when there is nothing else', () => {
+    const empty = [s('2026-01-01'), s('2026-03-01')];
+    expect(go(empty, '2026-07-05')).toEqual({ sets: [], topIndex: -1, daysAway: null, mode: 'none' });
+    expect(comebackTarget(empty)).toBeNull();
   });
 });
 

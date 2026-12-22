@@ -28,6 +28,10 @@ function topWeight(session: PastSession): number {
   return session.sets[topIndexOf(session.sets)].weight;
 }
 
+function withSets(history: PastSession[]): PastSession[] {
+  return history.filter((session) => session.sets.length > 0);
+}
+
 function lighterFactor(daysAway: number): number {
   if (daysAway > 112) return 0.7;
   if (daysAway > 56) return 0.8;
@@ -35,7 +39,8 @@ function lighterFactor(daysAway: number): number {
 }
 
 export function suggestSets({ history, today, repMin, repMax, step }: SuggestInput): Suggestion {
-  const last = history.at(-1);
+  const sessions = withSets(history);
+  const last = sessions.at(-1);
   if (!last) return { sets: [], topIndex: -1, daysAway: null, mode: 'none' };
 
   const daysAway = daysBetween(last.date, today);
@@ -47,7 +52,9 @@ export function suggestSets({ history, today, repMin, repMax, step }: SuggestInp
   if (daysAway > LONG_BREAK_DAYS) {
     const factor = lighterFactor(daysAway);
     for (const set of sets) {
-      set.weight = Math.min(roundToStep(set.weight * factor, step), set.weight);
+      const rounded = roundToStep(set.weight * factor, step);
+      // A light weight can round to nothing; last time's weight is kept instead.
+      if (rounded > 0) set.weight = Math.min(rounded, set.weight);
     }
     sets[topIndex].reps = Math.min(top.reps, repMax);
     return result('lighter');
@@ -76,8 +83,8 @@ export function suggestSets({ history, today, repMin, repMax, step }: SuggestInp
 /** The top weight from before a long break that has not been reached again, if any. */
 export function comebackTarget(history: PastSession[]): number | null {
   let target: number | null = null;
-  history.forEach((session, i) => {
-    const previous = history[i - 1];
+  withSets(history).forEach((session, i, sessions) => {
+    const previous = sessions[i - 1];
     if (previous && daysBetween(previous.date, session.date) > LONG_BREAK_DAYS) {
       target = Math.max(target ?? 0, topWeight(previous));
     }
