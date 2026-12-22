@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAIN_MUSCLES } from '../core/next';
-import type { Muscle } from '../core/types';
+import type { Kind, Measure, Muscle } from '../core/types';
 import library from './exercises.json';
 import picks from './picks.json';
 
@@ -10,7 +10,19 @@ const MUSCLES: Record<Muscle, true> = {
   neck: true, quadriceps: true, shoulders: true, traps: true, triceps: true,
 };
 
+const KINDS: Record<Kind, true> = {
+  barbell: true, dumbbell: true, bodyweight: true, machine: true, cable: true, other: true,
+};
+const MEASURES: Record<Measure, true> = { reps: true, time: true };
+
 describe('exercise library', () => {
+  it('gives every exercise a known kind and measure', () => {
+    for (const e of library) {
+      expect(Object.keys(KINDS), e.id).toContain(e.kind);
+      expect(Object.keys(MEASURES), e.id).toContain(e.measure);
+    }
+  });
+
   it('has unique ids and names', () => {
     expect(new Set(library.map((e) => e.id)).size).toBe(library.length);
     expect(new Set(library.map((e) => e.name)).size).toBe(library.length);

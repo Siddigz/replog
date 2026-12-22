@@ -43,6 +43,11 @@ const KINDS: Record<string, Kind> = {
   'other': 'other',
 };
 
+const ALL_KINDS: Record<Kind, true> = {
+  barbell: true, dumbbell: true, bodyweight: true, machine: true, cable: true, other: true,
+};
+const MEASURES: Record<Measure, true> = { reps: true, time: true };
+
 const MUSCLES: Record<Muscle, true> = {
   abdominals: true, abductors: true, adductors: true, biceps: true, calves: true, chest: true,
   forearms: true, glutes: true, hamstrings: true, lats: true, 'lower back': true, 'middle back': true,
@@ -54,8 +59,8 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-function muscles(id: string, names: string[]): Muscle[] {
-  return names.map((name) => (Object.hasOwn(MUSCLES, name) ? name as Muscle : fail(`${id}: unknown muscle "${name}"`)));
+function check(id: string, what: string, value: string, allowed: Record<string, true>): void {
+  if (!Object.hasOwn(allowed, value)) fail(`${id}: unknown ${what} "${value}"`);
 }
 
 function fromSource(source: SourceExercise): Omit<Exercise, 'everywhere' | 'common'> {
@@ -67,8 +72,8 @@ function fromSource(source: SourceExercise): Omit<Exercise, 'everywhere' | 'comm
     name,
     kind: KINDS[equipment],
     measure: 'reps',
-    primary_muscles: muscles(id, source.primaryMuscles),
-    secondary_muscles: muscles(id, source.secondaryMuscles),
+    primary_muscles: source.primaryMuscles as Muscle[],          // checked with the overrides
+    secondary_muscles: source.secondaryMuscles as Muscle[],
     image: source.images[0] ?? null,
   };
 }
@@ -86,7 +91,10 @@ const exercises = picks.map((pick, i): Exercise => {
   if (!name || !kind || !measure || !primary_muscles || !secondary_muscles || image === undefined) {
     fail(`${id}: not in the source, and picks.json does not give it in full`);
   }
+  check(id, 'kind', kind, ALL_KINDS);
+  check(id, 'measure', measure, MEASURES);
   if (primary_muscles.length === 0) fail(`${id}: no primary muscle`);
+  for (const muscle of [...primary_muscles, ...secondary_muscles]) check(id, 'muscle', muscle, MUSCLES);
   return {
     id, name, kind, measure, primary_muscles, secondary_muscles,
     everywhere: kind !== 'machine' && kind !== 'cable',

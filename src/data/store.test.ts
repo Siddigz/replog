@@ -83,6 +83,10 @@ describe('migrate', () => {
     await expect(migrate(db)).rejects.toThrow(/newer/);
   });
 
+  it('requires a start time for a workout', async () => {
+    await expect(store.put('workouts', { date: '2026-03-01' })).rejects.toThrow(/started_at/);
+  });
+
   it('indexes what history and openWorkout read', async () => {
     await workout('w1');
     await log('w1', 'bench');
@@ -129,6 +133,19 @@ describe('put, get and remove', () => {
     await store.remove('gyms', 'gymA');
     expect(await store.get('gyms', 'gymA')).toBeNull();
     expect((await rows('gyms'))[0]).toMatchObject({ id: 'gymA', deleted: 1, dirty: 1, updated_at: 5000 });
+  });
+
+  it('brings a deleted row back when written again', async () => {
+    await store.remove('gyms', 'gymA');
+    await store.put('gyms', { id: 'gymA', name: 'Gym A2' });
+    expect(await store.get('gyms', 'gymA')).toMatchObject({ name: 'Gym A2', deleted: 0 });
+  });
+
+  it('leaves a row deleted when the caller says so', async () => {
+    await store.remove('gyms', 'gymA');
+    await store.put('gyms', { id: 'gymA', name: 'Gym A2', deleted: 1 });
+    expect(await store.get('gyms', 'gymA')).toBeNull();
+    expect((await rows('gyms'))[0]).toMatchObject({ name: 'Gym A2', deleted: 1 });
   });
 
   it('refuses a table that is not in the schema', async () => {
@@ -261,6 +278,22 @@ describe('logSet', () => {
       workoutId: 'w1', exerciseId: 'legPress', machineId: null, weight: 100, unit: 'lb', reps: 10,
       seconds: null, suggestedReps: null,
     })).rejects.toThrow('disk full');
+    for (const table of ['machines', 'machine_gyms', 'exercise_gyms', 'sets']) {
+      expect(await rows(table)).toEqual([]);
+    }
+  });
+
+  it('refuses a set with neither reps nor seconds, and saves nothing', async () => {
+    await workout('w1');
+    await expect(log('w1', 'legPress', { reps: null, seconds: null })).rejects.toThrow(/reps or seconds/);
+    for (const table of ['machines', 'machine_gyms', 'exercise_gyms', 'sets']) {
+      expect(await rows(table)).toEqual([]);
+    }
+  });
+
+  it('refuses a set with both reps and seconds, and saves nothing', async () => {
+    await workout('w1');
+    await expect(log('w1', 'legPress', { reps: 10, seconds: 30 })).rejects.toThrow(/reps or seconds/);
     for (const table of ['machines', 'machine_gyms', 'exercise_gyms', 'sets']) {
       expect(await rows(table)).toEqual([]);
     }
@@ -476,6 +509,17 @@ describe('holds', () => {
   });
 });
 
+describe('sets on a deleted machine', () => {
+  it('still count in done and holds', async () => {
+    await workout('w1');
+    await store.put('machines', { id: 'm1', exercise_id: 'hang' });
+    await log('w1', 'hang', { machineId: 'm1', weight: 0, reps: null, seconds: 30 });
+    await store.remove('machines', 'm1');
+    expect(await store.done('2026-03-01')).toEqual([{ exerciseId: 'hang', date: '2026-03-01', sets: 1 }]);
+    expect(await store.holds({ exerciseId: 'hang' })).toEqual([{ date: '2026-03-01', seconds: [30] }]);
+  });
+});
+
 describe('availableAt', () => {
   it('lists Everywhere exercises as candidates', async () => {
     await store.put('exercises', {
@@ -556,9 +600,10 @@ describe('mergeMachines', () => {
 
   it('moves the sets and gyms across and marks the old machine deleted', async () => {
     await db.run('UPDATE sets SET dirty = 0');
+    clock = 5000;
     await store.mergeMachines('m1', 'm2');
     expect(await weights('legPress', 'm2')).toEqual([[200]]);
-    expect((await rows('sets'))[0]).toMatchObject({ machine_id: 'm2', dirty: 1 });
+    expect((await rows('sets'))[0]).toMatchObject({ machine_id: 'm2', dirty: 1, updated_at: 5000 });
     expect(await gymsOf('m2')).toEqual(['gymA', 'gymB']);
     expect(await gymsOf('m1')).toEqual([]);
     expect(await store.get('machines', 'm1')).toBeNull();

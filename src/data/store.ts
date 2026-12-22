@@ -20,7 +20,8 @@ export interface LogSet {
 export interface OpenWorkout { id: string; gym_id: string | null; started_at: number; last_set_at: number | null }
 
 export interface Store {
-  put(table: string, row: { id?: string } & Record<string, SqlValue>): Promise<string>;  // inserts or updates the given columns
+  /** Inserts, or updates the given columns. A deleted row comes back unless `deleted` is given. */
+  put(table: string, row: { id?: string } & Record<string, SqlValue>): Promise<string>;
   remove(table: string, id: string): Promise<void>;                                        // marks deleted
   get<T>(table: string, id: string): Promise<T | null>;                                    // null when deleted
   openWorkout(): Promise<OpenWorkout | null>;
@@ -60,7 +61,7 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
 
     return db.transaction(async () => {
       const id = row.id ?? deps.newId();
-      const values: Record<string, SqlValue> = { ...row, id, updated_at: deps.now(), dirty: 1 };
+      const values: Record<string, SqlValue> = { deleted: 0, ...row, id, updated_at: deps.now(), dirty: 1 };
       const columns = Object.keys(values).map((column) => `"${column}"`);
       const params = Object.values(values);
       const found = await db.all(`SELECT id FROM "${table}" WHERE id = ?`, [id]);
@@ -104,7 +105,7 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
       'SELECT id, deleted FROM machine_gyms WHERE machine_id = ? AND gym_id = ? ORDER BY deleted LIMIT 1',
       [machineId, gymId]);
     if (!link) await put('machine_gyms', { machine_id: machineId, gym_id: gymId });
-    else if (link.deleted) await put('machine_gyms', { id: link.id, deleted: 0 });
+    else if (link.deleted) await put('machine_gyms', { id: link.id });
   }
 
   /** Marks an exercise as available at a gym, undoing a hiding. */
@@ -115,7 +116,7 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     const live = links.filter((link) => !link.deleted);
     if (live.length === 0) {
       await put('exercise_gyms', {
-        id: links[0]?.id ?? deps.newId(), exercise_id: exerciseId, gym_id: gymId, available: 1, deleted: 0,
+        id: links[0]?.id ?? deps.newId(), exercise_id: exerciseId, gym_id: gymId, available: 1,
       });
     }
     for (const link of live) {
@@ -156,6 +157,9 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
 
     logSet(set) {
       return db.transaction(async () => {
+        if ((set.reps === null) === (set.seconds === null)) {
+          throw new Error('A set has either reps or seconds');
+        }
         const workout = await get<{ gym_id: string | null }>('workouts', set.workoutId);
         if (!workout) throw new Error(`No workout ${set.workoutId}`);
         const exercise = await get<{ kind: Kind }>('exercises', set.exerciseId);
