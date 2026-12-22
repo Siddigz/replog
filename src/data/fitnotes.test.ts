@@ -167,6 +167,7 @@ describe('readFitnotes', () => {
     ['weight', { metric_weight: 'heavy' }],
     ['rep count', { reps: 'many' }],
     ['missing rep count', { reps: null }],
+    ['fraction of a rep', { reps: 7.5 }],
   ])('refuses a set with a bad %s', async (_, bad) => {
     await benchSets();
     await sourceSet(1, bad);
@@ -176,6 +177,12 @@ describe('readFitnotes', () => {
   it('refuses a hold with a bad duration', async () => {
     await sourceExercise(1, 'Wall Hold', 1);
     await sourceSet(1, { duration_seconds: 'long' });
+    await refused();
+  });
+
+  it('refuses a hold of a fraction of a second', async () => {
+    await sourceExercise(1, 'Wall Hold', 1);
+    await sourceSet(1, { duration_seconds: 30.5 });
     await refused();
   });
 

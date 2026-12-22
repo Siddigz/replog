@@ -28,6 +28,11 @@ function number(value: unknown, what: string): number {
   return value as number;
 }
 
+function count(value: unknown, what: string): number {
+  check(Number.isInteger(value), what);
+  return value as number;
+}
+
 function day(value: unknown): LocalDate {
   check(typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && addDays(value, 0) === value, 'date');
   return value as LocalDate;
@@ -78,8 +83,8 @@ export async function readFitnotes(source: Db): Promise<FitnotesData> {
       exerciseId,
       date: day(row.date),
       weightLb: roundToStep(convert(number(row.kg ?? 0, 'weight'), 'kg', 'lb'), 0.5),
-      reps: timed ? null : number(row.reps, 'rep count'),
-      seconds: timed ? number(row.seconds, 'duration') : null,
+      reps: timed ? null : count(row.reps, 'rep count'),
+      seconds: timed ? count(row.seconds, 'duration') : null,
     };
   });
 

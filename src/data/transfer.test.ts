@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Db, SqlValue } from './db';
+import { importFitnotes } from './fitnotes';
 import { openNodeDb } from './nodeDb';
 import { migrate, TABLES } from './schema';
 import { createStore } from './store';
@@ -147,6 +148,40 @@ describe('importJson', () => {
     const other = await emptyDb();
     expect(await importJson(other, text)).toEqual({ added: TABLES.length, updated: 0 });
     expect(await exportJson(other)).toBe(text);
+  });
+
+  it('restores a database filled through every way of writing', async () => {
+    await store.seedLibrary();
+    await fill(store);
+    await store.put('machines', { id: 'm2', exercise_id: 'press', name: 'Other press' });
+    await store.put('workouts', { id: 'w2', gym_id: 'gymA', date: '2026-03-03', started_at: 900 });
+    const logged = {
+      workoutId: 'w2', weight: 62.5, unit: 'kg' as const, reps: 8, seconds: null, suggestedReps: 8,
+    };
+    await store.logSet({ ...logged, exerciseId: 'press', machineId: 'm2' });
+    await store.logSet({ ...logged, exerciseId: 'Leg_Press', machineId: null });
+    await store.logSet({ ...logged, exerciseId: 'Dead_Hang', machineId: null, reps: null, seconds: 45 });
+    await store.mergeMachines('m2', 'm1');
+    await importFitnotes(db, {
+      exercises: [{ id: 1, name: 'Made-up Press', measure: 'reps', sets: 1 }],
+      sets: [{ id: 1, exerciseId: 1, date: '2026-03-02', weightLb: 22.5, reps: 10, seconds: null }],
+      bodyWeights: [{ id: 1, date: '2026-03-02', time: '07:15:00', value: 150.5, unit: 'lb' }],
+    }, new Map([[1, 'new']]), 'UTC');
+
+    const text = await exportJson(db);
+    const other = await emptyDb();
+    await importJson(other, text);
+    expect(await exportJson(other)).toBe(text);
+  });
+
+  it('accepts a file that starts with a byte-order mark', async () => {
+    await fill(store);
+    const other = await emptyDb();
+    expect(await importJson(other, `\uFEFF${await exportJson(db)}`)).toEqual({ added: TABLES.length, updated: 0 });
+  });
+
+  it('drops only one byte-order mark', async () => {
+    await refuses(await spoiled(() => {}).then((text) => `\uFEFF\uFEFF${text}`), /not a RepLog backup/);
   });
 
   it('does not undo a newer edit with an older file', async () => {

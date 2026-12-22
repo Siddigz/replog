@@ -5,6 +5,7 @@ import { convert } from '../core/units';
 import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
 import { TABLES } from './schema';
+import { columnsOf, hasOneMeasure, isValid } from './values';
 
 export interface LogSet {
   workoutId: string;
@@ -58,17 +59,29 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     table: string, row: { id?: string } & Record<string, SqlValue>, updatedAt: number,
   ): Promise<string> {
     checkTable(table);
-    const known = await db.all<{ name: string }>('SELECT name FROM pragma_table_info(?)', [table]);
-    const unknown = Object.keys(row).find((column) => !known.some(({ name }) => name === column));
+    const known = await columnsOf(db, table);
+    // `dirty` is set here, whatever is given.
+    const unknown = Object.keys(row).find((column) => column !== 'dirty' && !known.some(({ name }) => name === column));
     if (unknown !== undefined) throw new Error(`Unknown column: ${table}.${unknown}`);
 
     return db.transaction(async () => {
       const id = row.id ?? deps.newId();
       const values: Record<string, SqlValue> = { deleted: 0, ...row, id, updated_at: updatedAt, dirty: 1 };
+      for (const column of known) {
+        if (Object.hasOwn(values, column.name) && !isValid(table, column, values[column.name])) {
+          const value = values[column.name];
+          const shown = typeof value === 'string' ? JSON.stringify(value) : String(value);
+          throw new Error(`Bad value for ${table}.${column.name}: ${shown}`);
+        }
+      }
       const columns = Object.keys(values).map((column) => `"${column}"`);
       const params = Object.values(values);
-      const found = await db.all(`SELECT id FROM "${table}" WHERE id = ?`, [id]);
-      if (found.length > 0) {
+      const [held] = await db.all<Record<string, SqlValue>>(`SELECT * FROM "${table}" WHERE id = ?`, [id]);
+      // An update may give only some columns, so the row is checked as it will be.
+      if (table === 'sets' && !hasOneMeasure({ reps: null, seconds: null, ...held, ...values })) {
+        throw new Error('A set has either reps or seconds');
+      }
+      if (held) {
         const changes = columns.map((column) => `${column} = ?`).join(', ');
         await db.run(`UPDATE "${table}" SET ${changes} WHERE id = ?`, [...params, id]);
       } else {
@@ -100,7 +113,7 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     const [machine] = await db.all<{ id: string }>(
       `SELECT m.id FROM machines m
        WHERE m.exercise_id = ? AND m.name IS NULL AND m.deleted = 0 AND ${where}
-       ORDER BY m.rowid LIMIT 1`,
+       ORDER BY m.id LIMIT 1`,
       gymId === null ? [exerciseId] : [exerciseId, gymId]);
     return machine?.id ?? null;
   }
@@ -163,7 +176,7 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
 
     logSet(set) {
       return db.transaction(async () => {
-        if ((set.reps === null) === (set.seconds === null)) {
+        if (!hasOneMeasure(set)) {
           throw new Error('A set has either reps or seconds');
         }
         const workout = await get<{ gym_id: string | null }>('workouts', set.workoutId);

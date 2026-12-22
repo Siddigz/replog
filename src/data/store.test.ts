@@ -319,6 +319,15 @@ describe('logSet', () => {
     expect(await rows('machines')).toEqual([]);
   });
 
+  it('picks the unnamed machine with the lowest id, whichever was saved first', async () => {
+    for (const id of ['m-b', 'm-a']) {
+      await store.put('machines', { id, exercise_id: 'legPress' });
+      await store.put('machine_gyms', { machine_id: id, gym_id: 'gymA' });
+    }
+    await workout('w1');
+    expect(await machineOf(await log('w1', 'legPress'))).toBe('m-a');
+  });
+
   it('creates another unnamed machine at another gym', async () => {
     await workout('w1', 'gymA');
     await workout('w2', 'gymB');
@@ -629,6 +638,43 @@ describe('mergeMachines', () => {
     const failing = newStore(failingOn('UPDATE "machines"'));
     await expect(failing.mergeMachines('m1', 'm2')).rejects.toThrow('disk full');
     expect([await rows('sets'), await rows('machine_gyms'), await rows('machines')]).toEqual(before);
+  });
+});
+
+describe('put checks its values', () => {
+  const press = { id: 's1', workout_id: 'w1', exercise_id: 'bench', position: 0 };
+
+  it.each<[string, string, Record<string, string | number | null>]>([
+    ['a fraction in a whole-number column', 'exercises', { id: 'bench', rest_seconds: 90.5 }],
+    ['an unknown unit', 'body_weights', { date: '2026-03-01', value: 70, unit: 'stone' }],
+    ['an impossible date', 'workouts', { date: '2026-02-30', started_at: 1 }],
+    ['null where a value is needed', 'gyms', { id: 'gymA', name: null }],
+    ['a number that is not finite', 'gyms', { id: 'gymA', lat: Infinity }],
+    ['an empty id', 'gyms', { id: '', name: 'Gym' }],
+    ['a deleted mark that is not 0 or 1', 'gyms', { id: 'gymA', deleted: 2 }],
+    ['a setting that is not JSON', 'settings', { id: 'unit', value: 'lb' }],
+    ['a set with neither reps nor seconds', 'sets', press],
+    ['a set with both reps and seconds', 'sets', { ...press, reps: 5, seconds: 30 }],
+  ])('refuses %s, saving nothing', async (_, table, row) => {
+    const before = await rows(table);
+    await expect(store.put(table, row)).rejects.toThrow(/Bad value|either reps or seconds/);
+    expect(await rows(table)).toEqual(before);
+  });
+
+  it('names the column and the value it refuses', async () => {
+    await expect(store.put('gyms', { id: 'gymA', lat: 'north' })).rejects.toThrow('Bad value for gyms.lat: "north"');
+    await expect(store.put('gyms', { id: 'gymA', lat: Infinity })).rejects.toThrow('Bad value for gyms.lat: Infinity');
+  });
+
+  it('keeps a set with exactly one of reps and seconds through partial updates', async () => {
+    await store.put('sets', { ...press, reps: 5 });
+    await store.put('sets', { id: 's1', weight: 50 });
+    const before = await rows('sets');
+    await expect(store.put('sets', { id: 's1', seconds: 30 })).rejects.toThrow('either reps or seconds');
+    await expect(store.put('sets', { id: 's1', reps: null })).rejects.toThrow('either reps or seconds');
+    expect(await rows('sets')).toEqual(before);
+    await store.put('sets', { id: 's1', reps: null, seconds: 30 });
+    expect(await store.get('sets', 's1')).toMatchObject({ reps: null, seconds: 30, weight: 50 });
   });
 });
 

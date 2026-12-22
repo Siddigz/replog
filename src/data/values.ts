@@ -1,0 +1,81 @@
+// What each column may hold. Saving and importing check the same, so that whatever is stored can be restored.
+import { addDays } from '../core/dates';
+import type { Kind, Measure, Muscle, Unit } from '../core/types';
+import type { Db } from './db';
+
+export interface Column { name: string; type: string; nullable: boolean }
+
+// Written as records so that the compiler notices a value that is missing.
+const KINDS: Record<Kind, true> = {
+  barbell: true, dumbbell: true, bodyweight: true, machine: true, cable: true, other: true,
+};
+const MEASURES: Record<Measure, true> = { reps: true, time: true };
+const UNITS: Record<Unit, true> = { lb: true, kg: true };
+const MUSCLES: Record<Muscle, true> = {
+  abdominals: true, abductors: true, adductors: true, biceps: true, calves: true, chest: true, forearms: true,
+  glutes: true, hamstrings: true, lats: true, 'lower back': true, 'middle back': true, neck: true,
+  quadriceps: true, shoulders: true, traps: true, triceps: true,
+};
+
+type Rule = (value: unknown) => boolean;
+
+const within = (allowed: object): Rule => (value) => typeof value === 'string' && Object.hasOwn(allowed, value);
+const flag: Rule = (value) => value === 0 || value === 1;
+const day: Rule = (value) =>
+  typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && addDays(value, 0) === value;
+
+function parsed(value: unknown): { json: unknown } | null {
+  try {
+    return { json: JSON.parse(value as string) };
+  } catch {
+    return null;
+  }
+}
+
+const muscles: Rule = (value) => {
+  const list = parsed(value)?.json;
+  return Array.isArray(list) && list.every(within(MUSCLES));
+};
+
+// What a column may hold beyond its type, by column name or by table and column.
+const RULES: Record<string, Rule> = {
+  id: (value) => value !== '',
+  deleted: flag,
+  everywhere: flag,
+  custom: flag,
+  available: flag,
+  kind: within(KINDS),
+  measure: within(MEASURES),
+  unit: within(UNITS),
+  step_unit: within(UNITS),
+  primary_muscles: muscles,
+  secondary_muscles: muscles,
+  'workouts.date': day,
+  'body_weights.date': day,
+  'settings.value': (value) => parsed(value) !== null,
+};
+
+/** The columns of a table that hold data, which is all of them but `dirty`. */
+export async function columnsOf(db: Db, table: string): Promise<Column[]> {
+  const columns = await db.all<{ name: string; type: string; required: number; pk: number }>(
+    'SELECT name, type, "notnull" AS required, pk FROM pragma_table_info(?)', [table]);
+  return columns
+    .filter(({ name }) => name !== 'dirty')
+    // SQLite does not report a text primary key as NOT NULL.
+    .map(({ name, type, required, pk }) => ({ name, type, nullable: !required && !pk }));
+}
+
+function ofType(value: unknown, type: string): boolean {
+  if (type === 'TEXT') return typeof value === 'string';
+  return type === 'INTEGER' ? Number.isSafeInteger(value) : Number.isFinite(value);
+}
+
+export function isValid(table: string, { name, type, nullable }: Column, value: unknown): boolean {
+  if (value === null) return nullable;
+  const rule = RULES[`${table}.${name}`] ?? RULES[name];
+  return ofType(value, type) && (!rule || rule(value));
+}
+
+/** A set is counted in reps or held for seconds, never both. */
+export const hasOneMeasure = ({ reps, seconds }: { reps?: unknown; seconds?: unknown }): boolean =>
+  (reps === null) !== (seconds === null);

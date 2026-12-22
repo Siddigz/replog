@@ -1,8 +1,8 @@
 // Writes everything the app stores to a file, reads such a file back, and merges rows from elsewhere.
-import { addDays } from '../core/dates';
-import type { Kind, Measure, Muscle, Unit } from '../core/types';
 import type { Db, SqlValue } from './db';
 import { TABLES } from './schema';
+import { columnsOf, hasOneMeasure, isValid } from './values';
+import type { Column } from './values';
 
 export type Row = Record<string, SqlValue> & { id: string; updated_at: number; deleted: number };
 
@@ -10,7 +10,6 @@ export type Row = Record<string, SqlValue> & { id: string; updated_at: number; d
 export class BadBackupError extends Error {}
 
 interface Counts { added: number; updated: number }
-interface Column { name: string; type: string; nullable: boolean }
 
 const APP = 'replog';
 const VERSION = 1;
@@ -20,73 +19,8 @@ const NOT_BACKUP = 'This file is not a RepLog backup.';
 const NEWER = 'This backup was made by a newer version of RepLog. Update the app to import it.';
 const damaged = (what: string): BadBackupError => new BadBackupError(`This backup is damaged: ${what}.`);
 
-// Written as records so that the compiler notices a value that is missing.
-const KINDS: Record<Kind, true> = {
-  barbell: true, dumbbell: true, bodyweight: true, machine: true, cable: true, other: true,
-};
-const MEASURES: Record<Measure, true> = { reps: true, time: true };
-const UNITS: Record<Unit, true> = { lb: true, kg: true };
-const MUSCLES: Record<Muscle, true> = {
-  abdominals: true, abductors: true, adductors: true, biceps: true, calves: true, chest: true, forearms: true,
-  glutes: true, hamstrings: true, lats: true, 'lower back': true, 'middle back': true, neck: true,
-  quadriceps: true, shoulders: true, traps: true, triceps: true,
-};
-
-type Rule = (value: SqlValue) => boolean;
-
-const within = (allowed: object): Rule => (value) => typeof value === 'string' && Object.hasOwn(allowed, value);
-const flag: Rule = (value) => value === 0 || value === 1;
-const day: Rule = (value) =>
-  typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && addDays(value, 0) === value;
-
-function parsed(value: SqlValue): { json: unknown } | null {
-  try {
-    return { json: JSON.parse(value as string) };
-  } catch {
-    return null;
-  }
-}
-
-const muscles: Rule = (value) => {
-  const list = parsed(value)?.json;
-  return Array.isArray(list) && list.every(within(MUSCLES));
-};
-
-// What a column may hold beyond its type, by column name or by table and column.
-const RULES: Record<string, Rule> = {
-  id: (value) => value !== '',
-  deleted: flag,
-  everywhere: flag,
-  custom: flag,
-  available: flag,
-  kind: within(KINDS),
-  measure: within(MEASURES),
-  unit: within(UNITS),
-  step_unit: within(UNITS),
-  primary_muscles: muscles,
-  secondary_muscles: muscles,
-  'workouts.date': day,
-  'body_weights.date': day,
-  'settings.value': (value) => parsed(value) !== null,
-};
-
-/** The columns a row has in a backup: those of the table, but for `dirty`. */
-async function columnsOf(db: Db, table: string): Promise<Column[]> {
-  const columns = await db.all<{ name: string; type: string; required: number; pk: number }>(
-    'SELECT name, type, "notnull" AS required, pk FROM pragma_table_info(?)', [table]);
-  return columns
-    .filter(({ name }) => name !== 'dirty')
-    // SQLite does not report a text primary key as NOT NULL.
-    .map(({ name, type, required, pk }) => ({ name, type, nullable: !required && !pk }));
-}
-
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function fits(value: unknown, type: string): value is string | number {
-  if (type === 'TEXT') return typeof value === 'string';
-  return type === 'INTEGER' ? Number.isSafeInteger(value) : Number.isFinite(value);
 }
 
 function checkRows(table: string, rows: unknown, columns: Column[]): Row[] {
@@ -97,13 +31,10 @@ function checkRows(table: string, rows: unknown, columns: Column[]): Row[] {
     if (!isObject(row) || Object.keys(row).length !== columns.length) {
       throw damaged(`a row in the ${table} table has the wrong columns`);
     }
-    for (const { name, type, nullable } of columns) {
-      const value = row[name];
-      const rule = RULES[`${table}.${name}`] ?? RULES[name];
-      const good = value === null ? nullable : fits(value, type) && (!rule || rule(value));
-      if (!good) throw damaged(`bad ${name} in the ${table} table`);
+    for (const column of columns) {
+      if (!isValid(table, column, row[column.name])) throw damaged(`bad ${column.name} in the ${table} table`);
     }
-    if (table === 'sets' && (row.reps === null) === (row.seconds === null)) {
+    if (table === 'sets' && !hasOneMeasure(row)) {
       throw damaged('a set needs either reps or seconds');
     }
     if (ids.has(row.id)) throw damaged(`the ${table} table has the same row twice`);
@@ -167,7 +98,8 @@ export function exportJson(db: Db): Promise<string> {
 function readTables(text: string): Record<string, unknown> {
   let file: unknown;
   try {
-    file = JSON.parse(text);
+    // Some editors put a byte-order mark at the start of a file.
+    file = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
     throw new BadBackupError(NOT_BACKUP);
   }
