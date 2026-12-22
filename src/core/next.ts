@@ -59,7 +59,9 @@ function dayCounts(done: DoneExercise[]): Map<string, number> {
 }
 
 /** Up to three exercises to do next, for the muscles most in need of one. */
-export function suggestNext({ available, all, done, today }: NextInput): NextPick[] {
+export function suggestNext({ available, all, done: history, today }: NextInput): NextPick[] {
+  // Travelling west can leave a workout dated after today, which counts as today.
+  const done = history.map((entry) => (entry.date > today ? { ...entry, date: today } : entry));
   const trained = trainedMuscles(all, done, today);
   const score = (muscle: Muscle): number => {
     const found = trained.get(muscle);

@@ -158,6 +158,31 @@ describe('suggestNext', () => {
     expect(ids(run({ available: [dip, bench], done: [] }))).toEqual(['bench']);
   });
 
+  describe('dates after today', () => {
+    // Travelling west across time zones can leave a workout dated tomorrow.
+    const tomorrow = '2026-07-11';
+
+    it('does not suggest the exercise again', () => {
+      expect(ids(run({ done: [did('bench', tomorrow)] }))).not.toContain('bench');
+    });
+
+    it('reports 0 days, never a negative number', () => {
+      expect(run({ available: [fly], done: [did('bench', tomorrow)] })).toEqual([
+        { exerciseId: 'fly', muscle: 'chest', daysAgo: 0 },
+      ]);
+    });
+
+    it('counts the sets and the rest as today', () => {
+      // Lats score 1 - 6 = -5. Chest, done as today, scores 0 minus its sets.
+      const picked = (benchSets: number) => ids(run({
+        available: [fly, pulldown],
+        done: [did('bench', '2026-07-20', benchSets), did('pulldown', '2026-07-09', 6)],
+      }));
+      expect(picked(1)).toEqual(['fly', 'pulldown']);
+      expect(picked(8)).toEqual(['pulldown', 'fly']);
+    });
+  });
+
   it('does not change its inputs', () => {
     const input = structuredClone({ available: [fly, bench, squat], all, done, today });
     const before = structuredClone(input);
