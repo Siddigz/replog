@@ -44,4 +44,10 @@ describe('toLocal', () => {
     expect(toLocal(ms, 'America/New_York')).toEqual({ date: '2026-12-21', minute: 23 * 60 + 30 });
     expect(toLocal(ms, 'UTC')).toEqual({ date: '2026-12-22', minute: 270 });
   });
+
+  it('starts a day at minute 0 at local midnight', () => {
+    const midnight = Date.UTC(2026, 11, 22, 5);
+    expect(toLocal(midnight, 'America/New_York')).toEqual({ date: '2026-12-22', minute: 0 });
+    expect(toLocal(midnight - 1, 'America/New_York')).toEqual({ date: '2026-12-21', minute: 23 * 60 + 59 });
+  });
 });

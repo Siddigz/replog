@@ -4,6 +4,8 @@ A personal gym app for logging workouts. It is in development: there are no scre
 
 ## Tests
 
+The tests and scripts need Node 26 or later.
+
 ```sh
 npm install
 npm test

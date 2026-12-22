@@ -64,6 +64,14 @@ describe('suggestSets after a break', () => {
       .toMatchObject({ mode: 'repeat', sets: [{ weight: 100, reps: 12 }, { weight: 135, reps: 8 }] });
   });
 
+  it.each([
+    [28, '2026-01-29', 'repeat', 135],
+    [56, '2026-02-26', 'lighter', 120],
+    [112, '2026-04-23', 'lighter', 110],
+  ])('is not yet in the next step at exactly %i days', (daysAway, today, mode, weight) => {
+    expect(go(old, today)).toMatchObject({ daysAway, mode, sets: [{}, { weight }] });
+  });
+
   it('goes to 90% after more than 28 days', () => {
     expect(go(old, '2026-01-30').sets).toEqual([{ weight: 90, reps: 12 }, { weight: 120, reps: 8 }]);
   });
@@ -95,6 +103,11 @@ describe('suggestSets comeback', () => {
     expect(go(back, '2026-03-04')).toMatchObject({ mode: 'comeback', sets: [{ weight: 115, reps: 8 }] });
   });
 
+  it('aims for the bottom of the range when nothing was suggested', () => {
+    expect(go([...old, s('2026-03-01', [110, 8])], '2026-03-04').sets).toEqual([{ weight: 115, reps: 8 }]);
+    expect(go([...old, s('2026-03-01', [110, 7])], '2026-03-04').sets).toEqual([{ weight: 110, reps: 8 }]);
+  });
+
   it('stops at the old weight', () => {
     expect(go([...old, s('2026-03-01', [133, 8, 8])], '2026-03-04').sets[0].weight).toBe(135);
   });
@@ -114,13 +127,18 @@ describe('body weight', () => {
     }
   });
 
-  it('is never given a weight step during a comeback', () => {
+  it('is never given a weight step when back from one', () => {
     const returned = [...bodyweight, s('2026-03-01', [0, 12, 8])];
     expect(go(returned, '2026-03-04').sets[0].weight).toBe(0);
   });
 });
 
 describe('comebackTarget', () => {
+  it('is set by a gap of more than 28 days, not by one of exactly 28', () => {
+    expect(target([...old, s('2026-01-29', [110, 8])])).toBeNull();
+    expect(target([...old, s('2026-01-30', [110, 8])])).toBe(135);
+  });
+
   it('clears once the target is reached', () => {
     expect(target([...back, s('2026-03-04', [135, 8, 8])])).toBeNull();
   });

@@ -1,0 +1,361 @@
+// Walks through whole weeks at the gym: the real store and the core rules, joined as the screens will join them.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { addDays, daysBetween } from './core/dates';
+import { suggestNext } from './core/next';
+import { platesPerSide, DEFAULT_PLATES } from './core/plates';
+import { isHoldRecord, isRecord } from './core/records';
+import { planReminders, usualTime } from './core/reminders';
+import { setupFor } from './core/setup';
+import type { ExerciseSetup } from './core/setup';
+import { nextPlanned, suggestHold, suggestSets } from './core/suggest';
+import type { LocalDate, Unit } from './core/types';
+import type { Db } from './data/db';
+import { importFitnotes } from './data/fitnotes';
+import type { FitnotesData } from './data/fitnotes';
+import { openNodeDb } from './data/nodeDb';
+import { migrate } from './data/schema';
+import { createStore } from './data/store';
+import type { Store } from './data/store';
+import { exportJson, importJson } from './data/transfer';
+
+const BENCH = 'Barbell_Bench_Press_-_Medium_Grip';
+const PRESS = 'Leg_Press';
+const HANG = 'Dead_Hang';
+
+interface Phone { db: Db; store: Store; clock: number }
+
+async function newPhone(name: string): Promise<Phone> {
+  const db = openNodeDb();
+  await migrate(db);
+  let ids = 0;
+  const phone = { db, clock: 1_000_000 } as Phone;
+  phone.store = createStore(db, { now: () => phone.clock++, newId: () => `${name}-${++ids}` });
+  return phone;
+}
+
+let phone: Phone;
+
+beforeEach(async () => {
+  phone = await newPhone('one');
+  await phone.store.seedLibrary();
+  await phone.store.put('gyms', { id: 'gymA', name: 'Gym A' });
+  await phone.store.put('gyms', { id: 'gymB', name: 'Gym B' });
+});
+
+const start = (date: LocalDate, gymId: string | null = 'gymA', on = phone): Promise<string> =>
+  on.store.put('workouts', { gym_id: gymId, date, started_at: on.clock });
+
+interface What { exerciseId?: string; machineId?: string | null; unit?: Unit }
+
+/** What the exercise screen suggests during a workout. */
+async function plan(workoutId: string, today: LocalDate, what: What = {}, on = phone) {
+  const { exerciseId = BENCH, machineId = null, unit: defaultUnit = 'lb' } = what;
+  const exercise = (await on.store.get<ExerciseSetup & { rep_min: number; rep_max: number }>('exercises', exerciseId))!;
+  const { gym_id: gymId } = (await on.store.get<{ gym_id: string | null }>('workouts', workoutId))!;
+  const machine = (await on.store.machinesAt(exerciseId, gymId)).find((m) => m.id === machineId) ?? null;
+  const { unit, step, bar } = setupFor(exercise, machine, defaultUnit);
+  return suggestSets({
+    history: await on.store.history({ exerciseId, machineId, exceptWorkoutId: workoutId }, unit),
+    exerciseDates: await on.store.exerciseDates(exerciseId, workoutId),
+    today, repMin: exercise.rep_min, repMax: exercise.rep_max, step, minWeight: bar,
+  });
+}
+
+type Done = [weight: number, reps: number, suggestedReps?: number | null];
+
+async function log(workoutId: string, sets: Done[], what: What = {}, on = phone): Promise<string> {
+  let id = '';
+  for (const [weight, reps, suggestedReps = null] of sets) {
+    id = await on.store.logSet({
+      workoutId, exerciseId: what.exerciseId ?? BENCH, machineId: what.machineId ?? null, weight,
+      unit: what.unit ?? 'lb', reps, seconds: null, suggestedReps,
+    });
+  }
+  return id;
+}
+
+const machineOf = async (setId: string, on = phone): Promise<string> =>
+  (await on.store.get<{ machine_id: string }>('sets', setId))!.machine_id;
+
+/** Does the workout exactly as suggested. */
+async function follow(date: LocalDate, what: What = {}): Promise<Done[]> {
+  const workoutId = await start(date);
+  const { sets } = await plan(workoutId, date, what);
+  const done = sets.map(({ weight, reps }): Done => [weight, reps, reps]);
+  await log(workoutId, done, what);
+  return done;
+}
+
+describe('the first workout', () => {
+  it('starts from nothing and leaves something to go by', async () => {
+    const all = await phone.store.candidates();
+    const today = '2026-03-02';
+    const w = await start(today);
+    const picks = suggestNext({ available: await phone.store.availableAt('gymA'), all, done: [], today });
+    expect(picks.map((pick) => pick.muscle)).toEqual(['chest', 'lats', 'quadriceps']);
+    expect(picks[0].exerciseId).toBe(BENCH);
+    expect(await plan(w, today)).toMatchObject({ mode: 'none', sets: [] });
+
+    await log(w, [[45, 12], [95, 10]]);
+    const done = await phone.store.done(addDays(today, -30));
+    const next = suggestNext({ available: await phone.store.availableAt('gymA'), all, done, today });
+    expect(next.map((pick) => pick.exerciseId)).not.toContain(BENCH);
+
+    // The machine is not known yet, and is offered once it has been used.
+    expect(await phone.store.machinesAt(PRESS, 'gymA')).toEqual([]);
+    const machineId = await machineOf(await log(w, [[180, 10]], { exerciseId: PRESS }));
+    expect(await phone.store.machinesAt(PRESS, 'gymA')).toMatchObject([{ id: machineId, name: null }]);
+    expect((await phone.store.availableAt('gymA')).map((c) => c.id)).toContain(PRESS);
+    expect((await phone.store.availableAt('gymB')).map((c) => c.id)).not.toContain(PRESS);
+
+    const later = await start('2026-03-05');
+    expect((await plan(later, '2026-03-05')).sets).toEqual([{ weight: 45, reps: 12 }, { weight: 95, reps: 11 }]);
+    expect((await plan(later, '2026-03-05', { exerciseId: PRESS, machineId })).sets).toEqual([{ weight: 180, reps: 11 }]);
+  });
+});
+
+describe('steady weeks', () => {
+  it('climb a rep at a time, then a step, and count as records', async () => {
+    await log(await start('2026-03-02'), [[45, 12], [100, 10]]);
+    const tops: Done[] = [];
+    for (let i = 1; i <= 5; i++) tops.push((await follow(addDays('2026-03-02', 3 * i)))[1]);
+    expect(tops.map(([weight, reps]) => [weight, reps])).toEqual([[100, 11], [100, 12], [105, 8], [105, 9], [105, 10]]);
+
+    const history = await phone.store.history({ exerciseId: BENCH, machineId: null }, 'lb');
+    const before = history.slice(0, -1).flatMap((session) => session.sets);
+    expect(isRecord(before, { weight: 105, reps: 10 })).toBe(true);
+    expect(isRecord(before, { weight: 100, reps: 12 })).toBe(false);
+  });
+
+  it('teach the reminders when workouts are', async () => {
+    for (let i = 0; i < 5; i++) await log(await start(addDays('2026-03-02', 3 * i)), [[100, 10]]);
+    await start('2026-03-15');                            // opened, but nothing logged
+    const starts = await phone.store.workoutStarts();
+    expect(starts).toHaveLength(5);
+    const [first] = planReminders({
+      now: { date: '2026-03-14', minute: 9 * 60 }, workoutDates: starts.map((s) => s.date),
+      usual: usualTime(starts.filter((s) => !s.imported).map(() => 18 * 60)),
+      settings: { weeklyGoal: 1, daysOff: 3, fixedMinute: null }, quietUntil: null,
+    });
+    expect(first).toEqual({ date: '2026-03-17', minute: 16 * 60, forDate: '2026-03-17', reason: 'days-off', days: 3 });
+  });
+});
+
+describe('the app restarting in mid-workout', () => {
+  it('gives the same plan and the next set of it', async () => {
+    await log(await start('2026-03-02'), [[45, 12], [100, 12], [80, 10]]);
+    const w = await start('2026-03-05');
+    const atStart = await plan(w, '2026-03-05');
+    expect(atStart.sets).toEqual([{ weight: 45, reps: 12 }, { weight: 105, reps: 8 }, { weight: 80, reps: 10 }]);
+
+    await log(w, [[45, 12, 12], [110, 8, 8]]);
+    const restarted = createStore(phone.db, { now: () => phone.clock++, newId: () => 'unused' });
+    expect((await restarted.openWorkout())?.id).toBe(w);
+    const again = await plan(w, '2026-03-05', {}, { ...phone, store: restarted });
+    expect(again).toEqual(atStart);
+    // The 5 lb more on the last set carries over.
+    expect(nextPlanned(again.sets, [{ weight: 45, reps: 12 }, { weight: 110, reps: 8 }])).toEqual({ weight: 85, reps: 10 });
+  });
+});
+
+describe('a long break and the way back', () => {
+  it('goes lighter, climbs a step each time, then progresses as usual', async () => {
+    await log(await start('2026-01-05'), [[50, 10], [135, 8]]);
+    const today = '2026-05-10';                           // 125 days later
+    const w = await start(today);
+    const lighter = await plan(w, today);
+    // 70% of 50 is less than the empty bar.
+    expect(lighter).toMatchObject({
+      mode: 'lighter', daysAway: 125, sets: [{ weight: 45, reps: 10 }, { weight: 95, reps: 8 }],
+    });
+    await log(w, lighter.sets.map(({ weight, reps }): Done => [weight, reps, reps]));
+
+    const tops: number[] = [];
+    for (let i = 1; i <= 8; i++) tops.push((await follow(addDays(today, 3 * i)))[1][0]);
+    expect(tops).toEqual([100, 105, 110, 115, 120, 125, 130, 135]);
+    const after = await start(addDays(today, 27));
+    expect(await plan(after, addDays(today, 27))).toMatchObject({ mode: 'progress', sets: [{}, { weight: 135, reps: 9 }] });
+  });
+});
+
+describe('one exercise on machines at two gyms', () => {
+  it('keeps their weights apart, but not their breaks', async () => {
+    const atA = { exerciseId: PRESS, machineId: await machineOf(await log(await start('2026-01-05'), [[200, 10]], { exerciseId: PRESS })) };
+    let last = '';
+    for (let i = 1; i <= 11; i++) {
+      last = await log(await start(addDays('2026-01-05', 4 * i), 'gymB'), [[120, 10]], { exerciseId: PRESS });
+    }
+    const atB = { exerciseId: PRESS, machineId: await machineOf(last) };
+    expect(atB.machineId).not.toBe(atA.machineId);
+
+    const today = addDays('2026-01-05', 47);
+    expect(await plan(await start(today), today, atA))
+      .toMatchObject({ mode: 'progress', daysAway: 4, sets: [{ weight: 200, reps: 11 }] });
+    expect((await plan(await start(today, 'gymB'), today, atB)).sets).toEqual([{ weight: 120, reps: 11 }]);
+  });
+
+  it('goes lighter at the first after a break from both, though the second was used since', async () => {
+    const machineId = await machineOf(await log(await start('2026-01-05'), [[200, 10]], { exerciseId: PRESS }));
+    for (const days of [40, 43]) {
+      await log(await start(addDays('2026-01-05', days), 'gymB'), [[120, 10]], { exerciseId: PRESS });
+    }
+    const today = addDays('2026-01-05', 46);
+    expect(await plan(await start(today), today, { exerciseId: PRESS, machineId }))
+      .toMatchObject({ mode: 'lighter', daysAway: 40, sets: [{ weight: 180, reps: 10 }] });
+  });
+});
+
+describe('kilograms and pounds', () => {
+  it('suggests weights that can be loaded, whichever unit they were lifted in', async () => {
+    await log(await start('2026-03-02'), [[20, 12], [60, 10]], { unit: 'kg' });
+    const w = await start('2026-03-05');
+    const { sets } = await plan(w, '2026-03-05');
+    expect(sets).toEqual([{ weight: 45, reps: 12 }, { weight: 130, reps: 11 }]);
+    expect(platesPerSide(sets[1].weight, 45, DEFAULT_PLATES.lb).total).toBe(130);
+    expect((await plan(w, '2026-03-05', { unit: 'kg' })).sets).toEqual([{ weight: 20, reps: 12 }, { weight: 60, reps: 11 }]);
+
+    // The history itself stays exact.
+    const [{ sets: exact }] = await phone.store.history({ exerciseId: BENCH, machineId: null }, 'lb');
+    expect(exact[1].weight).toBeCloseTo(132.277, 3);
+  });
+
+  it('uses the unit and step of a machine marked in kg', async () => {
+    const machineId = await phone.store.put('machines', {
+      exercise_id: PRESS, name: 'Press 1', unit: 'kg', step: 7, step_unit: 'kg',
+    });
+    const what = { exerciseId: PRESS, machineId };
+    await log(await start('2026-03-02'), [[70, 12]], { ...what, unit: 'kg' });
+    expect((await plan(await start('2026-03-05'), '2026-03-05', what)).sets).toEqual([{ weight: 77, reps: 8 }]);
+  });
+});
+
+describe('timed holds', () => {
+  it('grow by 5 seconds, and shrink after a break', async () => {
+    const holdFor = (workoutId: string, seconds: number) => phone.store.logSet({
+      workoutId, exerciseId: HANG, machineId: null, weight: 0, unit: 'lb', reps: null, seconds, suggestedReps: null,
+    });
+    const first = await start('2026-03-02');
+    await holdFor(first, 40);
+    await holdFor(first, 30);
+
+    const suggested = async (workoutId: string, today: LocalDate) => {
+      const last = (await phone.store.holds({ exerciseId: HANG, exceptWorkoutId: workoutId })).at(-1)!;
+      return suggestHold(last.seconds, daysBetween(last.date, today));
+    };
+    const second = await start('2026-03-05');
+    expect(await suggested(second, '2026-03-05')).toBe(45);
+    expect(isHoldRecord([40, 30], 45)).toBe(true);
+    await holdFor(second, 45);
+    expect(await suggested(second, '2026-03-05')).toBe(45);
+    expect(await suggested(await start('2026-05-10'), '2026-05-10')).toBe(35);
+  });
+});
+
+const fitnotes: FitnotesData = {
+  exercises: [
+    { id: 1, name: 'Flat Press', measure: 'reps', sets: 2 },
+    { id: 2, name: 'Seated Press', measure: 'reps', sets: 1 },
+  ],
+  sets: [
+    { id: 1, exerciseId: 1, date: '2026-03-02', weightLb: 95, reps: 12, seconds: null },
+    { id: 2, exerciseId: 1, date: '2026-03-02', weightLb: 115, reps: 9, seconds: null },
+    { id: 3, exerciseId: 2, date: '2026-03-02', weightLb: 180, reps: 10, seconds: null },
+  ],
+  bodyWeights: [],
+};
+
+describe('a FitNotes import, then new workouts', () => {
+  it('goes on from the imported sets, on a machine once it is attached', async () => {
+    const choices = new Map([[1, BENCH], [2, PRESS]]);
+    await importFitnotes(phone.db, fitnotes, choices, 'UTC');
+    const w = await start('2026-03-05');
+    expect((await plan(w, '2026-03-05')).sets).toEqual([{ weight: 95, reps: 12 }, { weight: 115, reps: 10 }]);
+    expect(await phone.store.workoutStarts()).toMatchObject([{ imported: true }]);
+
+    // The old machine has no gym, so it is not used until the owner attaches it.
+    const [imported] = await phone.store.machinesAt(PRESS, null);
+    const machineId = await machineOf(await log(w, [[190, 8]], { exerciseId: PRESS }));
+    expect(machineId).not.toBe(imported.id);
+    await phone.store.mergeMachines(imported.id, machineId);
+    expect(await phone.store.machinesAt(PRESS, null)).toEqual([]);
+    expect(await plan(w, '2026-03-05', { exerciseId: PRESS, machineId })).toMatchObject({ sets: [{ weight: 180, reps: 11 }] });
+
+    // A later backup adds its new sets to the same machine.
+    const more = { ...fitnotes, sets: [...fitnotes.sets, { ...fitnotes.sets[2], id: 4, date: '2026-03-04', weightLb: 185 }] };
+    expect(await importFitnotes(phone.db, more, choices, 'UTC')).toMatchObject({ sets: 1 });
+    expect((await plan(w, '2026-03-05', { exerciseId: PRESS, machineId })).sets).toEqual([{ weight: 185, reps: 11 }]);
+  });
+});
+
+describe('two phones', () => {
+  it('end up the same after both changed things offline', async () => {
+    const one = phone;
+    const named = await one.store.put('machines', { exercise_id: PRESS, name: 'Press 1' });
+    await one.store.put('machine_gyms', { machine_id: named, gym_id: 'gymA' });
+    const spare = await one.store.put('machines', { exercise_id: PRESS, name: 'Press 2' });
+    await log(await start('2026-03-02'), [[200, 10]], { exerciseId: PRESS, machineId: named });
+    await log(await start('2026-03-02'), [[210, 10]], { exerciseId: PRESS, machineId: spare });
+
+    // A new phone, seeded before the backup is restored.
+    const two = await newPhone('two');
+    await two.store.seedLibrary();
+    await importJson(two.db, await exportJson(one.db));
+    expect(await exportJson(two.db)).toBe(await exportJson(one.db));
+
+    // Offline. The second phone's changes come later.
+    two.clock = one.clock + 1000;
+    const pulldown = 'Wide-Grip_Lat_Pulldown';
+    await one.store.put('exercise_gyms', { exercise_id: BENCH, gym_id: 'gymA', available: 0 });
+    await one.store.mergeMachines(spare, named);
+    const onOne = await start('2026-03-05', 'gymA', one);
+    await log(onOne, [[100, 10]], { exerciseId: pulldown }, one);
+
+    const onTwo = await start('2026-03-06', 'gymA', two);
+    await log(onTwo, [[95, 10]], {}, two);
+    await log(onTwo, [[110, 10]], { exerciseId: pulldown }, two);
+    await log(onTwo, [[220, 10]], { exerciseId: PRESS, machineId: spare }, two);
+
+    // Both files are written before either is read.
+    const [fromOne, fromTwo] = [await exportJson(one.db), await exportJson(two.db)];
+    await importJson(one.db, fromTwo);
+    await importJson(two.db, fromOne);
+    expect(await exportJson(two.db)).toBe(await exportJson(one.db));
+
+    for (const { store } of [one, two]) {
+      // Logged after it was hidden, so it is there.
+      expect((await store.availableAt('gymA')).map((c) => c.id)).toContain(BENCH);
+      // Both made the unnamed machine, which is one machine with the sets of both.
+      const unnamed = await store.machinesAt(pulldown, 'gymA');
+      expect(unnamed).toHaveLength(1);
+      const weights = async (exerciseId: string, machineId: string) =>
+        (await store.history({ exerciseId, machineId }, 'lb')).map((s) => s.sets.map((set) => set.weight));
+      expect(await weights(pulldown, unnamed[0].id)).toEqual([[100], [110]]);
+      // The set logged on the machine that the other phone merged is on the joined one.
+      expect((await store.machinesAt(PRESS, 'gymA')).map((m) => m.id)).toEqual([named]);
+      expect(await weights(PRESS, named)).toEqual([[200], [210], [220]]);
+    }
+  });
+
+  it('agree on one machine when they merged two into each other', async () => {
+    const one = phone;
+    const w = await start('2026-03-02');
+    for (const [id, weight] of [['a', 100], ['b', 200]] as const) {
+      await one.store.put('machines', { id, exercise_id: PRESS, name: id });
+      await log(w, [[weight, 10]], { exerciseId: PRESS, machineId: id });
+    }
+    const two = await newPhone('two');
+    await importJson(two.db, await exportJson(one.db));
+    await one.store.mergeMachines('a', 'b');
+    await two.store.mergeMachines('b', 'a');
+    const [fromOne, fromTwo] = [await exportJson(one.db), await exportJson(two.db)];
+    await importJson(one.db, fromTwo);
+    await importJson(two.db, fromOne);
+
+    expect(await exportJson(two.db)).toBe(await exportJson(one.db));
+    for (const { store } of [one, two]) {
+      expect((await store.machinesAt(PRESS, 'gymA')).map((m) => m.id)).toEqual(['a']);
+      const [session] = await store.history({ exerciseId: PRESS, machineId: 'b' }, 'lb');
+      expect(session.sets.map((set) => set.weight)).toEqual([100, 200]);
+    }
+  });
+});

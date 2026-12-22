@@ -10,6 +10,7 @@ consistently and lifting heavier over time.
 | Suggested weights | Only the heaviest set goes up; lighter after a long break | Raising every set: lighter sets are mostly warm-up. AI: simple rules are enough and work offline |
 | Which gym | Checks location once when the app opens | Tracking in the background: more battery and permissions for little gain |
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
+| Merged machines | One points at the other, and both count as one | Moving the sets: another phone may still be logging on the old machine, and it can't be undone |
 | Reminders | Weekly goal plus days since the last workout, timed from habits | Fixed gym days: they don't suit an irregular schedule |
 | Time at the gym | From arrival to End workout, shown live | Detecting when you leave: needs background tracking |
 | Widget | One on the Android home screen | Several: the lock screen already shows the rest timer |

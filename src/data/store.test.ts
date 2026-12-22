@@ -946,6 +946,14 @@ describe('mergeMachines', () => {
     await expect(store.mergeMachines('m2', 'm1')).rejects.toThrow(/No machine/);
   });
 
+  it('refuses a machine merged into a deleted one, which would hide the sets', async () => {
+    await store.put('machines', { id: 'm3', exercise_id: 'legPress' });
+    await store.mergeMachines('m2', 'm3');
+    await store.remove('machines', 'm3');
+    await expect(store.mergeMachines('m1', 'm2')).rejects.toThrow(/No machine m2/);
+    expect(await weights('legPress', 'm1')).toEqual([[200]]);
+  });
+
   it('changes nothing when a write fails part way', async () => {
     const before = [await rows('sets'), await rows('machine_gyms'), await rows('machines')];
     const failing = newStore(failingOn('UPDATE "machines"'));

@@ -90,7 +90,8 @@ describe('suggestNext', () => {
       available: [bench, pulldown], done: [did('bench', '2026-07-04', sets), did('pulldown', lastPulldown, 0)],
     }));
     for (const sets of [4, 5, 40]) {
-      expect(picked(sets, '2026-07-09')).toEqual(['bench', 'pulldown']);
+      // At 2 each, the tie goes to chest.
+      expect(picked(sets, '2026-07-08')).toEqual(['bench', 'pulldown']);
       expect(picked(sets, '2026-07-07')).toEqual(['pulldown', 'bench']);
     }
     expect(picked(2, '2026-07-07')).toEqual(['bench', 'pulldown']);

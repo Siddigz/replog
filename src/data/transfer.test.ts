@@ -582,6 +582,15 @@ describe('exportCsv', () => {
     expect(await lines()).toEqual(['2026-03-01,,Squat,Rack 2,1,100,lb,10,']);
   });
 
+  it('does not take the name of a machine of another exercise', async () => {
+    await exercise('Squat');
+    await store.put('machines', { id: 'm2', exercise_id: 'Row', name: 'Row 1' });
+    await store.put('machines', { id: 'm1', exercise_id: 'Squat', merged_into: 'm2' });
+    await workout('w1', '2026-03-01');
+    await set('w1', 'Squat', { machine_id: 'm1' });
+    expect(await lines()).toEqual(['2026-03-01,,Squat,,1,100,lb,10,']);
+  });
+
   it('leaves the machine empty when it is unnamed or missing', async () => {
     await exercise('Squat');
     await store.put('machines', { id: 'm1', exercise_id: 'Squat' });
