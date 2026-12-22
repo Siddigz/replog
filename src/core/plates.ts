@@ -1,0 +1,38 @@
+import type { Unit } from './types';
+
+export const DEFAULT_PLATES: Record<Unit, number[]> = {
+  lb: [45, 35, 25, 10, 5, 2.5],
+  kg: [25, 20, 15, 10, 5, 2.5, 1.25],
+};
+
+/**
+ * The plates for each side that give the heaviest total not above the target, using the fewest
+ * plates, largest first. There is no limit on how many of each plate can be used.
+ */
+export function platesPerSide(
+  target: number,
+  bar: number,
+  plates: number[],
+): { plates: number[]; total: number } {
+  // One side is counted in whole quarters, so the sums stay exact.
+  const limit = Math.max(0, Math.floor((target - bar) * 2 + 1e-9));
+  const sizes = [...plates].sort((a, b) => b - a);
+  const count = [0];
+  const last: number[] = [];
+  let side = 0;
+  for (let load = 1; load <= limit; load++) {
+    count[load] = Infinity;
+    for (const plate of sizes) {
+      const rest = load - plate * 4;
+      if (rest >= 0 && count[rest] + 1 < count[load]) {
+        count[load] = count[rest] + 1;
+        last[load] = plate;
+      }
+    }
+    if (count[load] < Infinity) side = load;
+  }
+
+  const used: number[] = [];
+  for (let load = side; load > 0; load -= last[load] * 4) used.push(last[load]);
+  return { plates: used.sort((a, b) => b - a), total: bar + side / 2 };
+}
