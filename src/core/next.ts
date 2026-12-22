@@ -80,7 +80,7 @@ export function suggestNext({ available, all, done: history, today }: NextInput)
   const preferred = [...available].sort((a, b) =>
     (days.get(b.id) ?? 0) - (days.get(a.id) ?? 0)
     || a.common - b.common
-    || a.name.localeCompare(b.name));
+    || a.name.localeCompare(b.name, 'en'));
 
   // Exercises done today or already picked.
   const used = new Set(done.filter((entry) => entry.date === today).map((entry) => entry.exerciseId));

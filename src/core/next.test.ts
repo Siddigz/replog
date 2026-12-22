@@ -158,6 +158,39 @@ describe('suggestNext', () => {
     expect(ids(run({ available: [dip, bench], done: [] }))).toEqual(['bench']);
   });
 
+  it('prefers the lower common value over the earlier name', () => {
+    const early = exercise('aPress', ['chest'], [], 2);
+    const late = exercise('zPress', ['chest'], [], 1);
+    const list = [early, late];
+    expect(ids(run({ available: list, all: list, done: [] }))).toEqual(['zPress']);
+  });
+
+  it('takes the latest of several dates for a muscle, in any order', () => {
+    const picks = run({ available: [bench], done: [did('bench', '2026-07-08'), did('bench', '2026-06-20')] });
+    expect(picks[0].daysAgo).toBe(2);
+  });
+
+  it('orders tied other muscles by name, after a tied main muscle', () => {
+    const shrug = exercise('shrug', ['traps']);
+    const press = exercise('press', ['shoulders']);
+    const list = [shrug, neckCurl, press];
+    const history = [did('shrug', '2026-07-01'), did('neckCurl', '2026-07-01'), did('press', '2026-07-01')];
+    expect(ids(run({ available: list, all: list, done: history }))).toEqual(['press', 'neckCurl', 'shrug']);
+  });
+
+  it('counts sets once, in full, for a muscle listed as both primary and secondary', () => {
+    const both = exercise('both', ['chest'], ['chest']);
+    const list = [both, pulldown];
+    const picked = (lastPulldown: string) => ids(run({
+      available: list,
+      all: list,
+      done: [did('both', '2026-07-04', 4), did('pulldown', lastPulldown, 0)],
+    }));
+    // Chest scores 6 - 4 = 2; lats scores its days of rest.
+    expect(picked('2026-07-09')).toEqual(['both', 'pulldown']);
+    expect(picked('2026-07-07')).toEqual(['pulldown', 'both']);
+  });
+
   describe('dates after today', () => {
     // Travelling west across time zones can leave a workout dated tomorrow.
     const tomorrow = '2026-07-11';
