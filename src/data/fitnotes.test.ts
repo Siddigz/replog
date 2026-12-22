@@ -194,6 +194,11 @@ describe('readFitnotes', () => {
     await refused();
   });
 
+  it('refuses a body weight of a measurement that is not there', async () => {
+    await sourceWeight(1, { measurement_id: 9 });
+    await refused();
+  });
+
   it('refuses a body weight in an unknown unit', async () => {
     await source.run('UPDATE Measurement SET unit_id = 3 WHERE _id = 1');
     await sourceWeight(1);
@@ -346,6 +351,29 @@ describe('importFitnotes', () => {
     expect((await row('sets', 'fn-set-4')).position).toBe(3);
   });
 
+  it('does not repeat a position taken by a set added by hand', async () => {
+    await benchSets(1);
+    await run({ 1: 'bench' });
+    await store.logSet({
+      workoutId: 'fn-w-2026-03-02', exerciseId: 'bench', machineId: null, weight: 50, unit: 'lb', reps: 5,
+      seconds: null, suggestedReps: null,
+    });
+    await sourceSet(2);
+    await sourceSet(3);
+    await run({ 1: 'bench' });
+    expect([(await row('sets', 'fn-set-2')).position, (await row('sets', 'fn-set-3')).position]).toEqual([2, 3]);
+  });
+
+  it('does not repeat a position after sets are reordered', async () => {
+    await benchSets(1, 2);
+    await run({ 1: 'bench' });
+    await store.put('sets', { id: 'fn-set-1', position: 1 });
+    await store.put('sets', { id: 'fn-set-2', position: 0 });
+    await sourceSet(3);
+    await run({ 1: 'bench' });
+    expect((await row('sets', 'fn-set-3')).position).toBe(2);
+  });
+
   it('gives a set skipped earlier its own place in the day', async () => {
     await benchSets(1, 3);
     await sourceExercise(2, 'Odd Thing');
@@ -386,6 +414,16 @@ describe('importFitnotes', () => {
     await run({ 1: 'new' });
     expect((await row('exercises', 'fn-ex-1')).name).toBe('Renamed');
     expect((await row('sets', 'fn-set-2')).exercise_id).toBe('fn-ex-1');
+  });
+
+  it.each(['machine', 'cable'])('uses a machine for a new exercise since made a %s one', async (kind) => {
+    await benchSets(1);
+    await run({ 1: 'new' });
+    await store.put('exercises', { id: 'fn-ex-1', kind });
+    await sourceSet(2);
+    await run({ 1: 'new' });
+    expect(await row('machines', 'fn-m-fn-ex-1')).toMatchObject({ exercise_id: 'fn-ex-1', deleted: 0 });
+    expect((await row('sets', 'fn-set-2')).machine_id).toBe('fn-m-fn-ex-1');
   });
 
   it.each(['legPress', 'pulldown'])('puts sets of %s on an unnamed machine', async (chosen) => {

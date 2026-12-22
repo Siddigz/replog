@@ -57,11 +57,11 @@ export async function readFitnotes(source: Db): Promise<FitnotesData> {
      FROM training_log t LEFT JOIN exercise e ON e._id = t.exercise_id
      ORDER BY t._id`);
   const weighed = await query(source,
-    `SELECT r._id AS id, r.date AS date, r.time AS time, r.value AS value, u.short_name AS unit
+    `SELECT r._id AS id, m._id AS measurement, r.date AS date, r.time AS time, r.value AS value, u.short_name AS unit
      FROM MeasurementRecord r
-     JOIN Measurement m ON m._id = r.measurement_id
+     LEFT JOIN Measurement m ON m._id = r.measurement_id
      LEFT JOIN MeasurementUnit u ON u._id = m.unit_id
-     WHERE m.name = 'Bodyweight'
+     WHERE m._id IS NULL OR m.name = 'Bodyweight'
      ORDER BY r._id`);
 
   const exercises = new Map<number, FitnotesData['exercises'][number]>();
@@ -84,6 +84,7 @@ export async function readFitnotes(source: Db): Promise<FitnotesData> {
   });
 
   const bodyWeights = weighed.map((row) => {
+    check(row.measurement !== null, 'measurement');
     check(Object.hasOwn(UNITS, String(row.unit)), 'body weight unit');
     return {
       id: number(row.id, 'body weight id'),
@@ -168,15 +169,12 @@ export async function importFitnotes(
 
   return target.transaction(async () => {
     const names = new Map<number, string>();
-    const kinds = new Map<string, Kind>();
     for (const { id, name } of data.exercises) {
       names.set(id, name);
       const choice = choices.get(id);
       if (choice === undefined) throw new Error(`No choice for "${name}"`);
       if (choice === 'skip' || choice === 'new') continue;
-      const exercise = await store.get<{ kind: Kind }>('exercises', choice);
-      if (!exercise) throw new Error(`No exercise ${choice}, chosen for "${name}"`);
-      kinds.set(choice, exercise.kind);
+      if (!await store.get('exercises', choice)) throw new Error(`No exercise ${choice}, chosen for "${name}"`);
     }
 
     /** The exercise a set goes to, adding it if it is a new one. */
@@ -197,7 +195,8 @@ export async function importFitnotes(
 
     const machines = new Map<string, string>();
     async function machineFor(exerciseId: string): Promise<string | null> {
-      const kind = kinds.get(exerciseId);
+      // The kind as it is now: the owner may have changed that of an exercise added earlier.
+      const { kind } = (await store.get<{ kind: Kind }>('exercises', exerciseId))!;
       if (kind !== 'machine' && kind !== 'cable') return null;
       let machineId = machines.get(exerciseId);
       if (machineId !== undefined) return machineId;
@@ -251,11 +250,17 @@ export async function importFitnotes(
         }
 
         const exerciseId = await exerciseFor(set.exerciseId);
+        // Sets reordered or added by hand since an earlier import may hold this place.
+        const [{ taken, highest }] = await target.all<{ taken: number | null; highest: number }>(
+          'SELECT MAX(position = ?) AS taken, MAX(position) AS highest FROM sets WHERE workout_id = ?',
+          [position, workoutId]);
+        if (taken) position = highest + 1;
         if (!await find('workouts', workoutId)) {
           await store.put('workouts', {
             id: workoutId, gym_id: null, date, started_at: noon, ended_at: noon + sets.length - 1,
           });
         }
+        // A workout already there keeps its ended_at, so a set added later can be logged just after it.
         await store.put('sets', {
           id, workout_id: workoutId, exercise_id: exerciseId, machine_id: await machineFor(exerciseId), position,
           weight: set.weightLb, unit: 'lb', reps: set.reps, seconds: set.seconds,
