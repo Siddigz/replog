@@ -9,3 +9,16 @@ npm install
 npm test
 npm run typecheck
 ```
+
+## Exercise library
+
+The bundled exercises come from [free-exercise-db](https://github.com/yuhonas/free-exercise-db),
+which is in the public domain. `src/library/picks.json` lists the ones included, most common first,
+with any clearer names. An exercise that the source lacks is written there in full.
+
+To rebuild `src/library/exercises.json` after changing the picks, download the source's
+`dist/exercises.json` and run:
+
+```sh
+node scripts/build-library.ts path/to/exercises.json
+```

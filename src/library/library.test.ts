@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { MAIN_MUSCLES } from '../core/next';
+import type { Muscle } from '../core/types';
+import library from './exercises.json';
+import picks from './picks.json';
+
+const MUSCLES: Record<Muscle, true> = {
+  abdominals: true, abductors: true, adductors: true, biceps: true, calves: true, chest: true,
+  forearms: true, glutes: true, hamstrings: true, lats: true, 'lower back': true, 'middle back': true,
+  neck: true, quadriceps: true, shoulders: true, traps: true, triceps: true,
+};
+
+describe('exercise library', () => {
+  it('has unique ids and names', () => {
+    expect(new Set(library.map((e) => e.id)).size).toBe(library.length);
+    expect(new Set(library.map((e) => e.name)).size).toBe(library.length);
+  });
+
+  it('has between 120 and 180 entries', () => {
+    expect(library.length).toBeGreaterThanOrEqual(120);
+    expect(library.length).toBeLessThanOrEqual(180);
+  });
+
+  it('is built from the picks, in their order', () => {
+    expect(library.map((e) => e.id)).toEqual(picks.map((p) => (typeof p === 'string' ? p : p.id)));
+    expect(library.map((e) => e.common)).toEqual(library.map((_, i) => i + 1));
+  });
+
+  it('gives every exercise known muscles, with at least one primary', () => {
+    for (const e of library) {
+      expect(e.primary_muscles.length, e.id).toBeGreaterThan(0);
+      for (const muscle of [...e.primary_muscles, ...e.secondary_muscles]) {
+        expect(Object.keys(MUSCLES), e.id).toContain(muscle);
+      }
+    }
+  });
+
+  it('covers every muscle, and the main ones at least four times', () => {
+    const count = (muscle: string) => library.filter((e) => e.primary_muscles.includes(muscle)).length;
+    for (const muscle of Object.keys(MUSCLES)) expect(count(muscle), muscle).toBeGreaterThan(0);
+    for (const muscle of MAIN_MUSCLES) expect(count(muscle), muscle).toBeGreaterThanOrEqual(4);
+  });
+
+  it('has no stretching, cardio or assisted entries', () => {
+    const unwanted = /stretch|treadmill|bicycl|elliptical|jogging|running|stair|rowing|skipping|assisted/i;
+    expect(library.filter((e) => unwanted.test(`${e.id} ${e.name}`))).toEqual([]);
+  });
+
+  it('has everything everywhere except machine and cable exercises', () => {
+    for (const e of library) {
+      expect(e.everywhere, e.id).toBe(e.kind !== 'machine' && e.kind !== 'cable');
+    }
+  });
+
+  it('times the holds, dead hang among them', () => {
+    expect(library.find((e) => e.id === 'Dead_Hang')?.measure).toBe('time');
+    expect(library.find((e) => e.id === 'Plank')?.measure).toBe('time');
+  });
+});

@@ -1,0 +1,50 @@
+import type { Db } from './db';
+
+const SHARED = `id TEXT PRIMARY KEY, updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 1`;
+
+const VERSION_1_TABLES: Record<string, string> = {
+  gyms: 'name TEXT NOT NULL, lat REAL, lon REAL',
+  exercises: `name TEXT NOT NULL, kind TEXT NOT NULL, measure TEXT NOT NULL DEFAULT 'reps',
+    primary_muscles TEXT NOT NULL DEFAULT '[]', secondary_muscles TEXT NOT NULL DEFAULT '[]',
+    everywhere INTEGER NOT NULL DEFAULT 0, common INTEGER NOT NULL DEFAULT 1000,
+    rep_min INTEGER NOT NULL DEFAULT 8, rep_max INTEGER NOT NULL DEFAULT 12,
+    step REAL, step_unit TEXT, rest_seconds INTEGER NOT NULL DEFAULT 90,
+    note TEXT, image TEXT, custom INTEGER NOT NULL DEFAULT 0`,
+  machines: `exercise_id TEXT NOT NULL, name TEXT, brand TEXT, model TEXT, unit TEXT, step REAL,
+    note TEXT, link_group TEXT`,
+  machine_gyms: 'machine_id TEXT NOT NULL, gym_id TEXT NOT NULL',
+  exercise_gyms: 'exercise_id TEXT NOT NULL, gym_id TEXT NOT NULL, available INTEGER NOT NULL',
+  workouts: 'gym_id TEXT, date TEXT NOT NULL, started_at INTEGER, ended_at INTEGER',
+  sets: `workout_id TEXT NOT NULL, exercise_id TEXT NOT NULL, machine_id TEXT,
+    position INTEGER NOT NULL, weight REAL, unit TEXT, reps INTEGER, seconds INTEGER,
+    suggested_reps INTEGER, logged_at INTEGER`,
+  visits: 'gym_id TEXT NOT NULL, arrived_at INTEGER NOT NULL',
+  body_weights: 'date TEXT NOT NULL, measured_at INTEGER, value REAL NOT NULL, unit TEXT NOT NULL',
+  settings: 'value TEXT',
+};
+
+export const TABLES: readonly string[] = Object.keys(VERSION_1_TABLES);
+
+// One list of statements for each version. A later change adds a list; it does not edit these.
+const MIGRATIONS: string[][] = [
+  [
+    ...Object.entries(VERSION_1_TABLES).map(([table, columns]) => `CREATE TABLE ${table} (${SHARED}, ${columns})`),
+    'CREATE INDEX sets_by_exercise ON sets (exercise_id, machine_id)',
+    'CREATE INDEX sets_by_workout ON sets (workout_id)',
+    'CREATE INDEX workouts_open ON workouts (started_at) WHERE ended_at IS NULL AND deleted = 0',
+  ],
+];
+
+/** Brings the database up to the latest version. */
+export async function migrate(db: Db): Promise<void> {
+  await db.transaction(async () => {
+    const [{ user_version: version }] = await db.all<{ user_version: number }>('PRAGMA user_version');
+    if (version > MIGRATIONS.length) {
+      throw new Error(`The database is version ${version}, newer than this app knows`);
+    }
+    if (version === MIGRATIONS.length) return;
+    for (const statement of MIGRATIONS.slice(version).flat()) await db.run(statement);
+    await db.run(`PRAGMA user_version = ${MIGRATIONS.length}`);
+  });
+}
