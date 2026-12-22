@@ -31,6 +31,19 @@ describe('isRecord', () => {
   it('never counts a set with 0 reps', () => {
     expect(isRecord([set(100, 8)], set(105, 0))).toBe(false);
   });
+
+  it('ignores earlier sets with 0 reps', () => {
+    expect(isRecord([set(150, 0), set(100, 8)], set(105, 5))).toBe(true);
+    expect(isRecord([set(100, 0)], set(105, 5))).toBe(false);
+  });
+
+  it('takes weights less than 0.2 apart as equal', () => {
+    // 50 kg is 110.23 lb, which was imported as 110.
+    expect(isRecord([set(110.1, 8)], set(110.23, 8))).toBe(false);
+    expect(isRecord([set(110.23, 8)], set(110.1, 9))).toBe(true);
+    expect(isRecord([set(110.23, 8)], set(110.1, 8))).toBe(false);
+    expect(isRecord([set(110, 8)], set(110.5, 1))).toBe(true);
+  });
 });
 
 describe('isHoldRecord', () => {
@@ -48,5 +61,10 @@ describe('isHoldRecord', () => {
 
   it('never counts a hold of 0 seconds', () => {
     expect(isHoldRecord([60], 0)).toBe(false);
+  });
+
+  it('ignores earlier holds of 0 seconds', () => {
+    expect(isHoldRecord([0], 30)).toBe(false);
+    expect(isHoldRecord([0, 20], 30)).toBe(true);
   });
 });

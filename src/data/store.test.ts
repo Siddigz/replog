@@ -494,6 +494,31 @@ describe('history', () => {
     await hold('w1', 30);
     expect(await weights('hang')).toEqual([]);
   });
+
+  it('leaves out the given workout, but not another on the same day', async () => {
+    await workout('morning');
+    await log('morning', 'bench', { weight: 100 });
+    clock = 2000;
+    await workout('evening');
+    const of = { exerciseId: 'bench', machineId: null, exceptWorkoutId: 'evening' };
+    const atStart = await store.history(of, 'lb');
+    await log('evening', 'bench', { weight: 120 });
+    expect(await store.history(of, 'lb')).toEqual(atStart);
+    expect(atStart).toMatchObject([{ sets: [{ weight: 100 }] }]);
+  });
+
+  it('marks the sets it converts, and only those', async () => {
+    await workout('w1');
+    await log('w1', 'bench', { weight: 50, unit: 'kg' });
+    await log('w1', 'bench', { weight: 110, unit: 'lb' });
+    const [{ sets }] = await store.history({ exerciseId: 'bench', machineId: null }, 'lb');
+    expect(sets[0]).toEqual({ weight: expect.closeTo(110.231, 3), reps: 10, suggestedReps: null, converted: true });
+    expect(sets[1]).toEqual({ weight: 110, reps: 10, suggestedReps: null });
+  });
+
+  it.each(['legPress', 'pulldown'])('asks for a machine for %s', async (exerciseId) => {
+    await expect(store.history({ exerciseId, machineId: null }, 'lb')).rejects.toThrow(/needs a machine/);
+  });
 });
 
 describe('holds', () => {
@@ -515,6 +540,56 @@ describe('holds', () => {
     await hold('w2', 30);
     await store.remove('workouts', 'w2');
     expect(await store.holds({ exerciseId: 'hang' })).toEqual([]);
+  });
+});
+
+describe('holds of a workout in progress', () => {
+  it('can be left out', async () => {
+    await workout('w1');
+    await hold('w1', 30);
+    await workout('w2');
+    await hold('w2', 40);
+    expect(await store.holds({ exerciseId: 'hang', exceptWorkoutId: 'w2' }))
+      .toEqual([{ date: '2026-03-01', seconds: [30] }]);
+  });
+});
+
+describe('exerciseDates', () => {
+  it('lists each date once, oldest first, on any machine', async () => {
+    await workout('w1', 'gymA', '2026-03-05');
+    await workout('w2', 'gymB', '2026-03-01');
+    await workout('w3', 'gymA', '2026-03-05');
+    for (const id of ['w1', 'w1', 'w2', 'w3']) await log(id, 'legPress');
+    await log('w2', 'bench');
+    expect(await store.exerciseDates('legPress')).toEqual(['2026-03-01', '2026-03-05']);
+  });
+
+  it('counts timed sets and leaves out deleted sets and workouts', async () => {
+    await workout('w1', 'gymA', '2026-03-01');
+    await hold('w1', 30);
+    await workout('w2', 'gymA', '2026-03-02');
+    await store.remove('sets', await hold('w2', 30));
+    await workout('w3', 'gymA', '2026-03-03');
+    await hold('w3', 30);
+    await store.remove('workouts', 'w3');
+    expect(await store.exerciseDates('hang')).toEqual(['2026-03-01']);
+  });
+
+  it('leaves out sets of 0 reps or 0 seconds, which train nothing', async () => {
+    await workout('w1');
+    await log('w1', 'bench', { reps: 0 });
+    await hold('w1', 0);
+    expect(await store.exerciseDates('bench')).toEqual([]);
+    expect(await store.exerciseDates('hang')).toEqual([]);
+  });
+
+  it('can leave out a workout, but not another on the same day', async () => {
+    await workout('w1', 'gymA', '2026-03-01');
+    await workout('w2', 'gymA', '2026-03-01');
+    await workout('w3', 'gymA', '2026-03-04');
+    for (const id of ['w1', 'w2', 'w3']) await log(id, 'bench');
+    expect(await store.exerciseDates('bench', 'w3')).toEqual(['2026-03-01']);
+    expect(await store.exerciseDates('bench', 'w2')).toEqual(['2026-03-01', '2026-03-04']);
   });
 });
 

@@ -27,8 +27,13 @@ export interface Store {
   get<T>(table: string, id: string): Promise<T | null>;                                    // null when deleted
   openWorkout(): Promise<OpenWorkout | null>;
   logSet(set: LogSet): Promise<string>;
-  history(of: { exerciseId: string; machineId: string | null }, unit: Unit): Promise<PastSession[]>;
-  holds(of: { exerciseId: string }): Promise<{ date: LocalDate; seconds: number[] }[]>;
+  /** A machine or cable exercise needs a machine. Leave out the workout in progress to keep its plan. */
+  history(
+    of: { exerciseId: string; machineId: string | null; exceptWorkoutId?: string }, unit: Unit,
+  ): Promise<PastSession[]>;
+  holds(of: { exerciseId: string; exceptWorkoutId?: string }): Promise<{ date: LocalDate; seconds: number[] }[]>;
+  /** The dates an exercise was done on, on any machine, oldest first. */
+  exerciseDates(exerciseId: string, exceptWorkoutId?: string): Promise<LocalDate[]>;
   availableAt(gymId: string): Promise<Candidate[]>;
   done(since: LocalDate): Promise<DoneExercise[]>;
   mergeMachines(from: string, into: string): Promise<void>;
@@ -144,13 +149,16 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
   }
 
   /** The sets of an exercise, one group for each workout, oldest first. */
-  async function workoutSets(exerciseId: string, condition: string, params: SqlValue[] = []): Promise<SetRow[][]> {
+  async function workoutSets(
+    { exerciseId, exceptWorkoutId = null }: { exerciseId: string; exceptWorkoutId?: string | null },
+    condition: string, params: SqlValue[] = [],
+  ): Promise<SetRow[][]> {
     const rows = await db.all<SetRow>(
       `SELECT s.workout_id, w.date, s.weight, s.unit, s.reps, s.seconds, s.suggested_reps
        FROM sets s JOIN workouts w ON w.id = s.workout_id
-       WHERE s.exercise_id = ? AND s.deleted = 0 AND w.deleted = 0 AND ${condition}
+       WHERE s.exercise_id = ? AND s.deleted = 0 AND w.deleted = 0 AND w.id IS NOT ? AND ${condition}
        ORDER BY w.date, w.started_at, w.id, s.position, s.logged_at`,
-      [exerciseId, ...params]);
+      [exerciseId, exceptWorkoutId, ...params]);
     const groups: SetRow[][] = [];
     for (const row of rows) {
       const group = groups.at(-1);
@@ -210,28 +218,44 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
       });
     },
 
-    async history({ exerciseId, machineId }, unit) {
+    async history(of, unit) {
+      const { exerciseId, machineId } = of;
       const exercise = await get<{ kind: Kind }>('exercises', exerciseId);
+      if (usesMachines(exercise?.kind) && machineId === null) {
+        throw new Error(`The history of ${exerciseId} needs a machine`);
+      }
       const repSets = 's.reps IS NOT NULL AND s.seconds IS NULL';
       const sessions = usesMachines(exercise?.kind)
-        ? await workoutSets(exerciseId,
-          `${repSets} AND s.machine_id IS ?
+        ? await workoutSets(of,
+          `${repSets} AND s.machine_id = ?
            AND NOT EXISTS (SELECT 1 FROM machines m WHERE m.id = s.machine_id AND m.deleted = 1)`,
           [machineId])
-        : await workoutSets(exerciseId, repSets);
+        : await workoutSets(of, repSets);
       return sessions.map((sets) => ({
         date: sets[0].date,
         sets: sets.map((set) => ({
           weight: convert(set.weight ?? 0, set.unit ?? unit, unit),
           reps: set.reps,
           suggestedReps: set.suggested_reps,
+          ...(set.unit !== null && set.unit !== unit && { converted: true as const }),
         })),
       }));
     },
 
-    async holds({ exerciseId }) {
-      const sessions = await workoutSets(exerciseId, 's.seconds IS NOT NULL');
+    async holds(of) {
+      const sessions = await workoutSets(of, 's.seconds IS NOT NULL');
       return sessions.map((sets) => ({ date: sets[0].date, seconds: sets.map((set) => set.seconds) }));
+    },
+
+    async exerciseDates(exerciseId, exceptWorkoutId) {
+      // A set of 0 reps or 0 seconds trains nothing, so it does not end a break.
+      const rows = await db.all<{ date: LocalDate }>(
+        `SELECT DISTINCT w.date FROM sets s JOIN workouts w ON w.id = s.workout_id
+         WHERE s.exercise_id = ? AND s.deleted = 0 AND w.deleted = 0 AND w.id IS NOT ?
+           AND (s.reps > 0 OR s.seconds > 0)
+         ORDER BY w.date`,
+        [exerciseId, exceptWorkoutId ?? null]);
+      return rows.map((row) => row.date);
     },
 
     async availableAt(gymId) {
