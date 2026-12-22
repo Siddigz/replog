@@ -74,6 +74,18 @@ describe('planReminders first due day', () => {
     expect(p[0]).toMatchObject({ forDate: '2026-07-11', reason: 'weekly-goal', days: 2 });
   });
 
+  it('is not today when today already has a workout', () => {
+    expect(planReminders({ ...base, now: { date: '2026-07-12', minute: 600 },
+      workoutDates: ['2026-07-12'], settings: DEFAULT_REMINDERS })[0])
+      .toEqual({ date: '2026-07-14', minute: 1200, forDate: '2026-07-15', reason: 'days-off', days: 3 });
+  });
+
+  it('is still required after a due day whose moment has passed', () => {
+    expect(planReminders({ ...base, now: { date: '2026-07-12', minute: 600 },
+      workoutDates: ['2026-07-11'], settings: DEFAULT_REMINDERS })[0])
+      .toEqual({ date: '2026-07-13', minute: 1200, forDate: '2026-07-14', reason: 'days-off', days: 3 });
+  });
+
   it('is days-off when both rules apply', () => {
     const p = plan({ workoutDates: ['2026-07-05'] }, { weeklyGoal: 7, daysOff: 1, fixedMinute: 1080 });
     expect(p[0]).toMatchObject({ forDate: '2026-07-06', reason: 'days-off', days: 1 });

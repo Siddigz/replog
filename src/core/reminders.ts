@@ -90,13 +90,15 @@ export function planReminders({ now, workoutDates, usual, settings, quietUntil }
   // A reminder is at most a day before the day it is for, so no later day can fit in the plan.
   const lastForDate = addDays(end, 1);
 
+  // The first one must be for a due day. A day with a workout needs no check of its own: it can
+  // only be today, and a reminder for today has either passed or falls on a workout day.
   let forDate = now.date;
-  while (forDate <= lastForDate && (workouts.has(forDate) || !reasonFor(forDate).due)) {
+  while (forDate <= lastForDate && !(reasonFor(forDate).due && kept(timeFor(forDate)))) {
     forDate = addDays(forDate, 1);
   }
-  while (forDate <= lastForDate && !kept(timeFor(forDate))) forDate = addDays(forDate, 1);
 
   const reminders: Reminder[] = [];
+  // Later dates come after the first kept one, so they pass `kept` too.
   while (forDate <= lastForDate) {
     const { date, minute } = timeFor(forDate);
     if (date > end) break;
