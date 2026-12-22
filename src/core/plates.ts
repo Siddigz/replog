@@ -5,9 +5,12 @@ export const DEFAULT_PLATES: Record<Unit, number[]> = {
   kg: [25, 20, 15, 10, 5, 2.5, 1.25],
 };
 
+const MAX_TARGET = 2000;                  // keeps a mistyped weight from taking forever
+
 /**
  * The plates for each side that give the heaviest total not above the target, using the fewest
  * plates, largest first. There is no limit on how many of each plate can be used.
+ * A target that is not a finite number gives the bar alone.
  */
 export function platesPerSide(
   target: number,
@@ -15,7 +18,8 @@ export function platesPerSide(
   plates: number[],
 ): { plates: number[]; total: number } {
   // One side is counted in whole quarters, so the sums stay exact.
-  const limit = Math.max(0, Math.floor((target - bar) * 2 + 1e-9));
+  const wanted = Number.isFinite(target) ? Math.min(target, MAX_TARGET) : bar;
+  const limit = Math.max(0, Math.floor((wanted - bar) * 2 + 1e-9));
   const sizes = [...plates].sort((a, b) => b - a);
   const count = [0];
   const last: number[] = [];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, daysBetween, mondayOf, toLocal } from './dates';
+import { addDays, daysBetween, isLocalDate, mondayOf, toLocal } from './dates';
 
 describe('daysBetween', () => {
   it('counts whole days across daylight saving', () => {
@@ -14,6 +14,16 @@ describe('daysBetween', () => {
 describe('addDays', () => {
   it('reaches a leap day', () => {
     expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
+  });
+});
+
+describe('isLocalDate', () => {
+  it('accepts days that exist, written in full', () => {
+    expect(['2026-12-31', '2028-02-29'].every(isLocalDate)).toBe(true);
+  });
+
+  it.each(['2026-02-30', '2026-13-01', '2026-3-2', '2026-03-02T00:00', '', null, 20260302])('refuses %j', (value) => {
+    expect(isLocalDate(value)).toBe(false);
   });
 });
 

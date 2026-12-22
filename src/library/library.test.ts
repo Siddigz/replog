@@ -64,6 +64,14 @@ describe('exercise library', () => {
     }
   });
 
+  it('gives exercises done with an EZ-bar 20 lb and any other the default bar', () => {
+    const ezBar = ['EZ-Bar_Curl', 'EZ-Bar_Skullcrusher', 'Spider_Curl'];
+    expect(library.map((e) => e.id)).toEqual(expect.arrayContaining(ezBar));
+    for (const e of library) {
+      expect([e.bar_weight, e.bar_unit], e.id).toEqual(ezBar.includes(e.id) ? [20, 'lb'] : [null, null]);
+    }
+  });
+
   it('times the holds, dead hang among them', () => {
     expect(library.find((e) => e.id === 'Dead_Hang')?.measure).toBe('time');
     expect(library.find((e) => e.id === 'Plank')?.measure).toBe('time');

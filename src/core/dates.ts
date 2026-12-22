@@ -16,6 +16,11 @@ export function addDays(d: LocalDate, n: number): LocalDate {
   return new Date(toUtc(d) + n * DAY_MS).toISOString().slice(0, 10);
 }
 
+/** Whether a value is a day that exists, written in full as YYYY-MM-DD. */
+export function isLocalDate(value: unknown): value is LocalDate {
+  return typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && addDays(value, 0) === value;
+}
+
 export function mondayOf(d: LocalDate): LocalDate {
   const daysSinceMonday = (new Date(toUtc(d)).getUTCDay() + 6) % 7;
   return addDays(d, -daysSinceMonday);

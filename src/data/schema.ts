@@ -9,7 +9,7 @@ const VERSION_1_TABLES: Record<string, string> = {
     primary_muscles TEXT NOT NULL DEFAULT '[]', secondary_muscles TEXT NOT NULL DEFAULT '[]',
     everywhere INTEGER NOT NULL DEFAULT 0, common INTEGER NOT NULL DEFAULT 1000,
     rep_min INTEGER NOT NULL DEFAULT 8, rep_max INTEGER NOT NULL DEFAULT 12,
-    step REAL, step_unit TEXT, rest_seconds INTEGER NOT NULL DEFAULT 90,
+    step REAL, step_unit TEXT, bar_weight REAL, bar_unit TEXT, rest_seconds INTEGER NOT NULL DEFAULT 90,
     note TEXT, image TEXT, custom INTEGER NOT NULL DEFAULT 0`,
   machines: `exercise_id TEXT NOT NULL, name TEXT, brand TEXT, model TEXT, unit TEXT, step REAL,
     step_unit TEXT, note TEXT, link_group TEXT, merged_into TEXT`,
@@ -27,6 +27,8 @@ const VERSION_1_TABLES: Record<string, string> = {
 export const TABLES: readonly string[] = Object.keys(VERSION_1_TABLES);
 
 // One list of statements for each version. A later change adds a list; it does not edit these.
+// A backup must have exactly the tables and columns of the schema. So a change here also needs a new
+// backup version in transfer.ts and a way to upgrade older backup files, or they would be refused.
 const MIGRATIONS: string[][] = [
   [
     ...Object.entries(VERSION_1_TABLES).map(([table, columns]) => `CREATE TABLE ${table} (${SHARED}, ${columns})`),

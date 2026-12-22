@@ -5,7 +5,6 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Candidate } from '../src/core/next';
 
 // The app's imports have no file extensions and its JSON imports no attributes, which plain Node needs.
 registerHooks({
@@ -54,10 +53,9 @@ process.off('SIGINT', stop).off('SIGTERM', stop);
 const target = openNodeDb();
 await migrate(target);
 let ids = 0;
-await createStore(target, { now: () => Date.now(), newId: () => `id-${++ids}` }).seedLibrary();
-const library = (await target.all<{ id: string; name: string; common: number }>(
-  'SELECT id, name, common FROM exercises'))
-  .map((exercise): Candidate => ({ ...exercise, primary: [], secondary: [] }));
+const store = createStore(target, { now: () => Date.now(), newId: () => `id-${++ids}` });
+await store.seedLibrary();
+const library = await store.candidates();
 const names = new Map(library.map(({ id, name }) => [id, name]));
 
 const matches = matchExercises(data, library);

@@ -40,6 +40,15 @@ describe('platesPerSide', () => {
     expect(plates).toEqual([5, 45, 25]);
   });
 
+  it.each([Infinity, -Infinity, NaN])('gives the bar alone for a target of %s', (target) => {
+    expect(platesPerSide(target, 45, DEFAULT_PLATES.lb)).toEqual({ plates: [], total: 45 });
+  });
+
+  it('takes a target above 2000 as 2000', () => {
+    expect(platesPerSide(1e9, 45, DEFAULT_PLATES.lb)).toEqual(platesPerSide(2000, 45, DEFAULT_PLATES.lb));
+    expect(platesPerSide(2000, 45, DEFAULT_PLATES.lb).total).toBe(2000);
+  });
+
   it('gives the bar alone when there are no plates', () => {
     expect(platesPerSide(135, 45, [])).toEqual({ plates: [], total: 45 });
   });

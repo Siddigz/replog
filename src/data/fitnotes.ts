@@ -1,5 +1,5 @@
 // Reads a backup of the FitNotes app and copies its workouts and body weights into the database.
-import { addDays, toLocal } from '../core/dates';
+import { isLocalDate, toLocal } from '../core/dates';
 import type { Candidate } from '../core/next';
 import type { Kind, LocalDate, Measure, Unit } from '../core/types';
 import { convert, roundToStep } from '../core/units';
@@ -29,13 +29,19 @@ function number(value: unknown, what: string): number {
   return value as number;
 }
 
-function count(value: unknown, what: string): number {
-  check(Number.isInteger(value), what);
+function notNegative(value: unknown, what: string): number {
+  check(number(value, what) >= 0, what);
   return value as number;
 }
 
+function count(value: unknown, what: string): number {
+  check(Number.isSafeInteger(value), what);
+  return notNegative(value, what);
+}
+
 function day(value: unknown): LocalDate {
-  check(typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && addDays(value, 0) === value, 'date');
+  // Moments are counted from the start of 1970, which comes at different times around the world.
+  check(isLocalDate(value) && value > '1970-01-01', 'date');
   return value as LocalDate;
 }
 
@@ -83,7 +89,7 @@ export async function readFitnotes(source: Db): Promise<FitnotesData> {
       id: number(row.id, 'set id'),
       exerciseId,
       date: day(row.date),
-      weightLb: roundToStep(convert(number(row.kg ?? 0, 'weight'), 'kg', 'lb'), 0.5),
+      weightLb: roundToStep(convert(notNegative(row.kg ?? 0, 'weight'), 'kg', 'lb'), 0.5),
       reps: timed ? null : count(row.reps, 'rep count'),
       seconds: timed ? count(row.seconds, 'duration') : null,
     };
@@ -92,11 +98,12 @@ export async function readFitnotes(source: Db): Promise<FitnotesData> {
   const bodyWeights = weighed.map((row) => {
     check(row.measurement !== null, 'measurement');
     check(Object.hasOwn(UNITS, String(row.unit)), 'body weight unit');
+    check(number(row.value, 'body weight') > 0, 'body weight');
     return {
       id: number(row.id, 'body weight id'),
       date: day(row.date),
       time: timeOfDay(row.time),
-      value: number(row.value, 'body weight'),
+      value: row.value as number,
       unit: UNITS[String(row.unit)],
     };
   });

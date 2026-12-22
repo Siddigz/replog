@@ -362,11 +362,41 @@ describe('importJson', () => {
     ['exercises', 'primary_muscles', '["wings"]'],
     ['exercises', 'secondary_muscles', '[["chest"]]'],
     ['settings', 'value', 'lb'],
+    ['sets', 'weight', -1],
+    ['sets', 'reps', -1],
+    ['sets', 'position', -1],
+    ['sets', 'suggested_reps', -1],
+    ['sets', 'logged_at', -1],
+    ['workouts', 'started_at', -1],
+    ['workouts', 'ended_at', -1],
+    ['visits', 'arrived_at', -1],
+    ['body_weights', 'measured_at', -1],
+    ['body_weights', 'value', 0],
+    ['gyms', 'updated_at', -1],
+    ['exercises', 'common', -1],
+    ['exercises', 'rest_seconds', -1],
+    ['exercises', 'step', 0],
+    ['exercises', 'bar_weight', 0],
+    ['exercises', 'bar_unit', 'stone'],
+    ['exercises', 'rep_min', 0],
+    ['exercises', 'rep_min', 13],
+    ['exercises', 'rep_max', 0],
+    ['exercises', 'rep_max', 7],
+    ['machines', 'step', 0],
+    ['machines', 'step_unit', 'stone'],
+    ['gyms', 'lat', 90.5],
+    ['gyms', 'lat', -90.5],
+    ['gyms', 'lon', 180.5],
+    ['gyms', 'lon', -180.5],
     ['gyms', 'id', ''],
     ['gyms', 'id', null],
     ['gyms', 'id', 7],
   ])('refuses %s.%s of %j', async (table, column, value) => {
     await refuses(await spoiled((b) => { b.tables[table][0][column] = value as SqlValue; }));
+  });
+
+  it('refuses a hold of less than 0 seconds', async () => {
+    await refuses(await spoiled((b) => { Object.assign(b.tables.sets[0], { reps: null, seconds: -1 }); }));
   });
 
   it('refuses a number too large to be finite', async () => {
@@ -579,12 +609,12 @@ describe('exportCsv', () => {
     expect(await exportCsv(db)).toBe(`${HEADER}\r\n2026-03-01,,${field},,1,100,lb,10,\r\n`);
   });
 
-  it('guards gym and machine names too, but not a negative weight', async () => {
+  it('guards gym and machine names too', async () => {
     await store.put('gyms', { id: 'gymA', name: '=Gym' });
     await exercise('Squat');
     await store.put('machines', { id: 'm1', exercise_id: 'Squat', name: '@Rack' });
     await workout('w1', '2026-03-01', 0, 'gymA');
-    await set('w1', 'Squat', { machine_id: 'm1', weight: -20 });
-    expect(await lines()).toEqual(["2026-03-01,'=Gym,Squat,'@Rack,1,-20,lb,10,"]);
+    await set('w1', 'Squat', { machine_id: 'm1' });
+    expect(await lines()).toEqual(["2026-03-01,'=Gym,Squat,'@Rack,1,100,lb,10,"]);
   });
 });

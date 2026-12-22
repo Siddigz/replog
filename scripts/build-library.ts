@@ -1,7 +1,7 @@
 // Turns the ids in src/library/picks.json into src/library/exercises.json.
 // Usage: node scripts/build-library.ts <path to free-exercise-db's exercises.json>
 import { readFileSync, writeFileSync } from 'node:fs';
-import type { Kind, Measure, Muscle } from '../src/core/types';
+import type { Kind, Measure, Muscle, Unit } from '../src/core/types';
 
 interface SourceExercise {
   id: string;
@@ -20,13 +20,18 @@ interface Exercise {
   measure: Measure;
   primary_muscles: Muscle[];
   secondary_muscles: Muscle[];
+  bar_weight: number | null;            // null for the default bar
+  bar_unit: Unit | null;
   everywhere: boolean;
   common: number;                       // 1 is the most common
   image: string | null;
 }
 
+/** The part that a pick can change. The rest follows from the source or the order of the picks. */
+type Entry = Omit<Exercise, 'everywhere' | 'common' | 'bar_weight' | 'bar_unit'>;
+
 /** An id, an id with changes to the source entry, or a whole exercise that the source lacks. */
-type Pick = string | ({ id: string } & Partial<Omit<Exercise, 'everywhere' | 'common'>>);
+type Pick = string | ({ id: string } & Partial<Entry>);
 
 const KINDS: Record<string, Kind> = {
   'barbell': 'barbell',
@@ -42,6 +47,8 @@ const KINDS: Record<string, Kind> = {
   'medicine ball': 'other',
   'other': 'other',
 };
+
+const EZ_BAR = { bar_weight: 20, bar_unit: 'lb' } as const;          // they vary, so the owner can change it
 
 const ALL_KINDS: Record<Kind, true> = {
   barbell: true, dumbbell: true, bodyweight: true, machine: true, cable: true, other: true,
@@ -63,7 +70,7 @@ function check(id: string, what: string, value: string, allowed: Record<string, 
   if (!Object.hasOwn(allowed, value)) fail(`${id}: unknown ${what} "${value}"`);
 }
 
-function fromSource(source: SourceExercise): Omit<Exercise, 'everywhere' | 'common'> {
+function fromSource(source: SourceExercise): Entry {
   const { id, name, category, equipment } = source;
   if (category === 'stretching' || category === 'cardio') fail(`${id}: ${category} exercises are left out`);
   if (equipment === null || !Object.hasOwn(KINDS, equipment)) fail(`${id}: unknown equipment "${equipment}"`);
@@ -97,6 +104,7 @@ const exercises = picks.map((pick, i): Exercise => {
   for (const muscle of [...primary_muscles, ...secondary_muscles]) check(id, 'muscle', muscle, MUSCLES);
   return {
     id, name, kind, measure, primary_muscles, secondary_muscles,
+    ...(found?.equipment === 'e-z curl bar' && kind === 'barbell' ? EZ_BAR : { bar_weight: null, bar_unit: null }),
     everywhere: kind !== 'machine' && kind !== 'cable',
     common: i + 1,
     image,

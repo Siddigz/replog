@@ -966,12 +966,28 @@ describe('put checks its values', () => {
     ['an empty id', 'gyms', { id: '', name: 'Gym' }],
     ['a deleted mark that is not 0 or 1', 'gyms', { id: 'gymA', deleted: 2 }],
     ['a setting that is not JSON', 'settings', { id: 'unit', value: 'lb' }],
+    ['a negative weight', 'sets', { ...press, reps: 5, weight: -5 }],
+    ['negative seconds', 'sets', { ...press, seconds: -5 }],
+    ['a body weight of 0', 'body_weights', { date: '2026-03-01', value: 0, unit: 'lb' }],
+    ['a step of 0', 'exercises', { id: 'bench', step: 0 }],
+    ['a place that is not on earth', 'gyms', { id: 'gymA', lat: 91 }],
+    ['a time before 1970', 'workouts', { date: '2026-03-01', started_at: -1 }],
+    ['more reps at least than at most', 'exercises', { id: 'bench', rep_min: 10, rep_max: 9 }],
+    ['a rep_min above the rep_max already there', 'exercises', { id: 'bench', rep_min: 13 }],
+    ['a rep_min above the usual rep_max', 'exercises', { id: 'curl', name: 'Curl', kind: 'other', rep_min: 13 }],
     ['a set with neither reps nor seconds', 'sets', press],
     ['a set with both reps and seconds', 'sets', { ...press, reps: 5, seconds: 30 }],
   ])('refuses %s, saving nothing', async (_, table, row) => {
     const before = await rows(table);
-    await expect(store.put(table, row)).rejects.toThrow(/Bad value|either reps or seconds/);
+    await expect(store.put(table, row)).rejects.toThrow(/Bad (value|row) for/);
     expect(await rows(table)).toEqual(before);
+  });
+
+  it('accepts the values at the ends of the ranges', async () => {
+    await store.put('sets', { ...press, reps: 0, weight: 0, suggested_reps: 0, logged_at: 0 });
+    await store.put('gyms', { id: 'gymA', lat: 90, lon: -180 });
+    await store.put('exercises', { id: 'bench', rep_min: 1, rep_max: 1, rest_seconds: 0, bar_weight: 0.5, bar_unit: 'kg' });
+    expect(await store.get('exercises', 'bench')).toMatchObject({ rep_min: 1, rep_max: 1 });
   });
 
   it('names the column and the value it refuses', async () => {

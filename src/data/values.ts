@@ -1,5 +1,5 @@
 // What each column may hold. Saving and importing check the same, so that whatever is stored can be restored.
-import { addDays } from '../core/dates';
+import { isLocalDate } from '../core/dates';
 import type { Kind, Measure, Muscle, Unit } from '../core/types';
 import type { Db } from './db';
 
@@ -21,8 +21,10 @@ type Rule = (value: unknown) => boolean;
 
 const within = (allowed: object): Rule => (value) => typeof value === 'string' && Object.hasOwn(allowed, value);
 const flag: Rule = (value) => value === 0 || value === 1;
-const day: Rule = (value) =>
-  typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) && addDays(value, 0) === value;
+// Used for number columns only, whose type is checked first.
+const notNegative: Rule = (value) => (value as number) >= 0;
+const positive: Rule = (value) => (value as number) > 0;
+const upTo = (limit: number): Rule => (value) => Math.abs(value as number) <= limit;
 
 function parsed(value: unknown): { json: unknown } | null {
   try {
@@ -48,10 +50,31 @@ const RULES: Record<string, Rule> = {
   measure: within(MEASURES),
   unit: within(UNITS),
   step_unit: within(UNITS),
+  bar_unit: within(UNITS),
+  weight: notNegative,
+  reps: notNegative,
+  seconds: notNegative,
+  suggested_reps: notNegative,
+  position: notNegative,
+  common: notNegative,
+  rest_seconds: notNegative,
+  updated_at: notNegative,
+  started_at: notNegative,
+  ended_at: notNegative,
+  logged_at: notNegative,
+  arrived_at: notNegative,
+  measured_at: notNegative,
+  step: positive,
+  bar_weight: positive,
+  rep_min: positive,
+  rep_max: positive,
+  lat: upTo(90),
+  lon: upTo(180),
   primary_muscles: muscles,
   secondary_muscles: muscles,
-  'workouts.date': day,
-  'body_weights.date': day,
+  'workouts.date': isLocalDate,
+  'body_weights.date': isLocalDate,
+  'body_weights.value': positive,
   'settings.value': (value) => parsed(value) !== null,
 };
 
@@ -91,6 +114,7 @@ export function pairId(table: string, row: Record<string, unknown>): string | nu
 /** What is wrong with a whole row whose values are each valid, or null. */
 export function problemWith(table: string, row: Record<string, unknown>): string | null {
   if (table === 'sets' && (row.reps === null) === (row.seconds === null)) return 'a set has either reps or seconds';
+  if (table === 'exercises' && (row.rep_min as number) > (row.rep_max as number)) return 'rep_min is above rep_max';
   const id = pairId(table, row);
   if (id !== null && row.id !== id) return `the id ${row.id} should be ${id}`;
   return null;

@@ -168,6 +168,10 @@ describe('readFitnotes', () => {
     ['rep count', { reps: 'many' }],
     ['missing rep count', { reps: null }],
     ['fraction of a rep', { reps: 7.5 }],
+    ['rep count below 0', { reps: -1 }],
+    ['rep count too large to be exact', { reps: 2 ** 60 }],
+    ['weight below 0', { metric_weight: -0.1 }],
+    ['date before 1970', { date: '1969-12-31' }],
   ])('refuses a set with a bad %s', async (_, bad) => {
     await benchSets();
     await sourceSet(1, bad);
@@ -177,6 +181,12 @@ describe('readFitnotes', () => {
   it('refuses a hold with a bad duration', async () => {
     await sourceExercise(1, 'Wall Hold', 1);
     await sourceSet(1, { duration_seconds: 'long' });
+    await refused();
+  });
+
+  it('refuses a hold of less than 0 seconds', async () => {
+    await sourceExercise(1, 'Wall Hold', 1);
+    await sourceSet(1, { duration_seconds: -1 });
     await refused();
   });
 
@@ -195,6 +205,7 @@ describe('readFitnotes', () => {
     ['date', { date: '2026-13-01' }],
     ['time', { time: '25:00:00' }],
     ['value', { value: 'light' }],
+    ['value of 0', { value: 0 }],
     ['missing value', { value: null }],
   ])('refuses a body weight with a bad %s', async (_, bad) => {
     await sourceWeight(1, bad);
