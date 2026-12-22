@@ -35,8 +35,8 @@ async function fill(into: Store): Promise<void> {
     id: 'press', name: 'Press', kind: 'machine', primary_muscles: '["chest"]', step: 2.5, step_unit: 'kg',
   });
   await into.put('machines', { id: 'm1', exercise_id: 'press' });
-  await into.put('machine_gyms', { id: 'mg1', machine_id: 'm1', gym_id: 'gymA' });
-  await into.put('exercise_gyms', { id: 'eg1', exercise_id: 'press', gym_id: 'gymA', available: 1 });
+  await into.put('machine_gyms', { machine_id: 'm1', gym_id: 'gymA' });
+  await into.put('exercise_gyms', { exercise_id: 'press', gym_id: 'gymA', available: 1 });
   await into.put('workouts', { id: 'w1', gym_id: 'gymA', date: '2026-03-01', started_at: 500 });
   await into.put('sets', {
     id: 's1', workout_id: 'w1', exercise_id: 'press', machine_id: 'm1', position: 0, weight: 100, unit: 'lb',
@@ -387,6 +387,10 @@ describe('importJson', () => {
     await refuses(await spoiled((b) => { b.tables.gyms.push({ ...b.tables.gyms[0] }); }));
   });
 
+  it.each(['exercise_gyms', 'machine_gyms'])('refuses a row of %s under an id that is not its own', async (table) => {
+    await refuses(await spoiled((b) => { b.tables[table][0].id = 'other'; }));
+  });
+
   it('refuses a set with both reps and seconds', async () => {
     await refuses(await spoiled((b) => { b.tables.sets[0].seconds = 30; }));
   });
@@ -536,6 +540,16 @@ describe('exportCsv', () => {
     await store.remove('machines', 'm1');
     await store.remove('exercises', 'Squat');
     expect(await lines()).toEqual(['2026-03-01,Gym A,Squat,Rack 2,1,100,lb,10,']);
+  });
+
+  it('names the machine that a merged one was merged into', async () => {
+    await exercise('Squat');
+    await store.put('machines', { id: 'm1', exercise_id: 'Squat' });
+    await store.put('machines', { id: 'm2', exercise_id: 'Squat', name: 'Rack 2' });
+    await store.mergeMachines('m1', 'm2');
+    await workout('w1', '2026-03-01');
+    await set('w1', 'Squat', { machine_id: 'm1' });
+    expect(await lines()).toEqual(['2026-03-01,,Squat,Rack 2,1,100,lb,10,']);
   });
 
   it('leaves the machine empty when it is unnamed or missing', async () => {

@@ -1,7 +1,8 @@
 // Writes everything the app stores to a file, reads such a file back, and merges rows from elsewhere.
 import type { Db, SqlValue } from './db';
+import { machineGroups } from './machines';
 import { TABLES } from './schema';
-import { columnsOf, hasOneMeasure, isValid } from './values';
+import { columnsOf, isValid, problemWith } from './values';
 import type { Column } from './values';
 
 export type Row = Record<string, SqlValue> & { id: string; updated_at: number; deleted: number };
@@ -34,9 +35,8 @@ function checkRows(table: string, rows: unknown, columns: Column[]): Row[] {
     for (const column of columns) {
       if (!isValid(table, column, row[column.name])) throw damaged(`bad ${column.name} in the ${table} table`);
     }
-    if (table === 'sets' && !hasOneMeasure(row)) {
-      throw damaged('a set needs either reps or seconds');
-    }
+    const problem = problemWith(table, row);
+    if (problem) throw damaged(`in the ${table} table, ${problem}`);
     if (ids.has(row.id)) throw damaged(`the ${table} table has the same row twice`);
     ids.add(row.id);
   }
@@ -147,21 +147,23 @@ function field(value: SqlValue): string {
 export async function exportCsv(db: Db): Promise<string> {
   const sets = await db.all<Record<string, SqlValue>>(
     `SELECT w.id AS workout, s.exercise_id AS exerciseId, w.date, g.name AS gym, e.name AS exercise,
-       m.name AS machine, s.weight, s.unit, s.reps, s.seconds
+       s.machine_id AS machineId, s.weight, s.unit, s.reps, s.seconds
      FROM sets s
      JOIN workouts w ON w.id = s.workout_id
      LEFT JOIN gyms g ON g.id = w.gym_id
      LEFT JOIN exercises e ON e.id = s.exercise_id
-     LEFT JOIN machines m ON m.id = s.machine_id
      WHERE s.deleted = 0 AND w.deleted = 0
      ORDER BY w.date, w.started_at, w.id, s.position, s.logged_at, s.id`);
+
+  const machines = await machineGroups(db);
 
   const counted = new Map<string, number>();
   const lines = sets.map((set) => {
     const key = JSON.stringify([set.workout, set.exerciseId]);
     const number = (counted.get(key) ?? 0) + 1;
     counted.set(key, number);
-    return [set.date, set.gym, set.exercise, set.machine, number, set.weight, set.unit, set.reps, set.seconds]
+    const machine = machines.get(String(set.machineId))?.end.name ?? null;
+    return [set.date, set.gym, set.exercise, machine, number, set.weight, set.unit, set.reps, set.seconds]
       .map(field).join(',');
   });
   return ['date,gym,exercise,machine,set,weight,unit,reps,seconds', ...lines].map((line) => `${line}\r\n`).join('');

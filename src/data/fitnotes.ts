@@ -4,7 +4,8 @@ import type { Candidate } from '../core/next';
 import type { Kind, LocalDate, Measure, Unit } from '../core/types';
 import { convert, roundToStep } from '../core/units';
 import type { Db } from './db';
-import { createStore } from './store';
+import { machineGroups } from './machines';
+import { createStore, usesMachines } from './store';
 
 /** The file is not a FitNotes backup, or is a damaged one. */
 export class NotFitnotesError extends Error {}
@@ -198,32 +199,24 @@ export async function importFitnotes(
       return id;
     }
 
-    const machines = new Map<string, string>();
+    const machines = new Set<string>();                    // those made or brought back already
     async function machineFor(exerciseId: string): Promise<string | null> {
       // The kind as it is now: the owner may have changed that of an exercise added earlier.
       const { kind } = (await store.get<{ kind: Kind }>('exercises', exerciseId))!;
-      if (kind !== 'machine' && kind !== 'cable') return null;
-      let machineId = machines.get(exerciseId);
-      if (machineId !== undefined) return machineId;
+      if (!usesMachines(kind)) return null;
+      const machineId = `fn-m-${exerciseId}`;
+      if (machines.has(machineId)) return machineId;
+      machines.add(machineId);
 
-      machineId = `fn-m-${exerciseId}`;
-      const found = await find('machines', machineId);
-      if (!found) await store.put('machines', { id: machineId, exercise_id: exerciseId });
-      else if (found.deleted) {
-        // Merged into another machine: follow the sets imported before.
-        const [moved] = await target.all<{ id: string }>(
-          `SELECT m.id FROM sets s JOIN machines m ON m.id = s.machine_id
-           WHERE s.exercise_id = ? AND s.id LIKE 'fn-set-%' AND s.deleted = 0 AND m.deleted = 0
-           GROUP BY m.id ORDER BY COUNT(*) DESC, m.rowid LIMIT 1`,
-          [exerciseId]);
-        if (moved) machineId = moved.id;
-        else {
-          // Just newer than the deletion, so that syncing cannot bring the deletion back.
-          await target.run('UPDATE machines SET deleted = 0, updated_at = updated_at + 1, dirty = 1 WHERE id = ?',
-            [machineId]);
-        }
+      const group = (await machineGroups(target, exerciseId)).get(machineId);
+      if (!group) await store.put('machines', { id: machineId, exercise_id: exerciseId });
+      // The sets would not be seen on a deleted machine, or on one merged into a deleted one. The time is
+      // just newer than the deletion's, so that syncing cannot bring the deletion back.
+      else {
+        await target.run(
+          'UPDATE machines SET deleted = 0, updated_at = updated_at + 1, dirty = 1 WHERE id IN (?, ?) AND deleted = 1',
+          [machineId, group.end.id]);
       }
-      machines.set(exerciseId, machineId);
       return machineId;
     }
 

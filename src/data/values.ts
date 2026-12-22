@@ -76,6 +76,22 @@ export function isValid(table: string, { name, type, nullable }: Column, value: 
   return ofType(value, type) && (!rule || rule(value));
 }
 
-/** A set is counted in reps or held for seconds, never both. */
-export const hasOneMeasure = ({ reps, seconds }: { reps?: unknown; seconds?: unknown }): boolean =>
-  (reps === null) !== (seconds === null);
+// Tables with one row for each pair, whose id is made from the pair so that every phone uses the same one.
+const PAIRS: Record<string, { prefix: string; columns: [string, string] }> = {
+  exercise_gyms: { prefix: 'eg', columns: ['exercise_id', 'gym_id'] },
+  machine_gyms: { prefix: 'mg', columns: ['machine_id', 'gym_id'] },
+};
+
+/** The only id that a row of a pair table can have, or null for any other table. */
+export function pairId(table: string, row: Record<string, unknown>): string | null {
+  const pair = PAIRS[table];
+  return pair ? [pair.prefix, ...pair.columns.map((column) => row[column])].join('|') : null;
+}
+
+/** What is wrong with a whole row whose values are each valid, or null. */
+export function problemWith(table: string, row: Record<string, unknown>): string | null {
+  if (table === 'sets' && (row.reps === null) === (row.seconds === null)) return 'a set has either reps or seconds';
+  const id = pairId(table, row);
+  if (id !== null && row.id !== id) return `the id ${row.id} should be ${id}`;
+  return null;
+}

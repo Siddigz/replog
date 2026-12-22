@@ -484,27 +484,31 @@ describe('importFitnotes', () => {
     expect(await rows('workouts')).toEqual([]);
   });
 
-  it('follows a merged machine', async () => {
-    await benchSets(1);
-    await run({ 1: 'legPress' });
-    await store.put('machines', { id: 'mine', exercise_id: 'legPress', name: 'Mine' });
-    await store.mergeMachines('fn-m-legPress', 'mine');
-    await sourceSet(2);
-    await run({ 1: 'legPress' });
-    expect((await row('sets', 'fn-set-2')).machine_id).toBe('mine');
-    expect((await row('machines', 'fn-m-legPress')).deleted).toBe(1);
-  });
+  const pressWeights = async (machineId: string) =>
+    (await store.history({ exerciseId: 'legPress', machineId }, 'lb')).map((s) => s.sets.map((set) => set.weight));
 
-  it('brings the machine back when no imported set is left to follow', async () => {
+  it('keeps using a merged machine, whose sets show on the other', async () => {
     await benchSets(1);
     await run({ 1: 'legPress' });
     await store.put('machines', { id: 'mine', exercise_id: 'legPress', name: 'Mine' });
     await store.mergeMachines('fn-m-legPress', 'mine');
-    await store.remove('sets', 'fn-set-1');
     await sourceSet(2);
     await run({ 1: 'legPress' });
     expect((await row('sets', 'fn-set-2')).machine_id).toBe('fn-m-legPress');
-    expect((await row('machines', 'fn-m-legPress')).deleted).toBe(0);
+    expect(await pressWeights('mine')).toEqual([[44, 44]]);
+  });
+
+  it('brings back the machine that a merged one was merged into, so that new sets are seen', async () => {
+    await benchSets(1);
+    await run({ 1: 'legPress' });
+    await store.put('machines', { id: 'mine', exercise_id: 'legPress', name: 'Mine' });
+    await store.mergeMachines('fn-m-legPress', 'mine');
+    await store.remove('machines', 'mine');
+    const before = await row('machines', 'mine');
+    await sourceSet(2);
+    await run({ 1: 'legPress' });
+    expect(await row('machines', 'mine')).toMatchObject({ deleted: 0, updated_at: Number(before.updated_at) + 1 });
+    expect(await pressWeights('mine')).toEqual([[44, 44]]);
   });
 
   it('writes a revived machine as just newer than its deletion', async () => {

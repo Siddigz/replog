@@ -4,8 +4,10 @@ import type { Kind, LocalDate, Unit } from '../core/types';
 import { convert } from '../core/units';
 import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
+import { machineGroups } from './machines';
+import type { Machine, MachineGroup } from './machines';
 import { TABLES } from './schema';
-import { columnsOf, hasOneMeasure, isValid } from './values';
+import { columnsOf, isValid, pairId, problemWith } from './values';
 
 export interface LogSet {
   workoutId: string;
@@ -19,6 +21,8 @@ export interface LogSet {
 }
 
 export interface OpenWorkout { id: string; gym_id: string | null; started_at: number; last_set_at: number | null }
+
+export type MachineChoice = Pick<Machine, 'id' | 'name' | 'unit' | 'step' | 'step_unit' | 'note'>;
 
 export interface WorkoutStart { id: string; date: LocalDate; started_at: number; imported: boolean }
 
@@ -36,11 +40,14 @@ export interface Store {
   holds(of: { exerciseId: string; exceptWorkoutId?: string }): Promise<{ date: LocalDate; seconds: number[] }[]>;
   /** The dates an exercise was done on, on any machine, oldest first. */
   exerciseDates(exerciseId: string, exceptWorkoutId?: string): Promise<LocalDate[]>;
+  /** An exercise's machines at a gym, or those in no gym: unnamed ones first, then by name. */
+  machinesAt(exerciseId: string, gymId: string | null): Promise<MachineChoice[]>;
   availableAt(gymId: string): Promise<Candidate[]>;
   candidates(): Promise<Candidate[]>;                                                      // every exercise
   /** Workouts with a set, oldest first. An imported one has no real start time. */
   workoutStarts(): Promise<WorkoutStart[]>;
   done(since: LocalDate): Promise<DoneExercise[]>;
+  /** Makes two machines count as one, known by the second. */
   mergeMachines(from: string, into: string): Promise<void>;
   seedLibrary(): Promise<void>;               // adds missing library exercises, never overwrites edits
 }
@@ -56,7 +63,7 @@ interface SetRow {
 }
 
 /** Machines and cable stations differ in weight, so each one has its own history. */
-const usesMachines = (kind: Kind | undefined): boolean => kind === 'machine' || kind === 'cable';
+export const usesMachines = (kind: Kind | undefined): boolean => kind === 'machine' || kind === 'cable';
 
 // Names go into the SQL text, so only names from the schema are let through.
 function checkTable(table: string): void {
@@ -64,7 +71,7 @@ function checkTable(table: string): void {
 }
 
 export function createStore(db: Db, deps: { now(): number; newId(): string }): Store {
-  /** As `put`, with the time of the change given. */
+  /** As `put`, with the time of the change given. A row already there is dated after its last change. */
   async function write(
     table: string, row: { id?: string } & Record<string, SqlValue>, updatedAt: number,
   ): Promise<string> {
@@ -75,8 +82,12 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     if (unknown !== undefined) throw new Error(`Unknown column: ${table}.${unknown}`);
 
     return db.transaction(async () => {
-      const id = row.id ?? deps.newId();
-      const values: Record<string, SqlValue> = { deleted: 0, ...row, id, updated_at: updatedAt, dirty: 1 };
+      const id = row.id ?? pairId(table, row) ?? deps.newId();
+      const [held] = await db.all<{ updated_at: number }>(`SELECT updated_at FROM "${table}" WHERE id = ?`, [id]);
+      const values: Record<string, SqlValue> = {
+        deleted: 0, ...row, id, dirty: 1,
+        updated_at: held ? Math.max(updatedAt, held.updated_at + 1) : updatedAt,
+      };
       for (const column of known) {
         if (Object.hasOwn(values, column.name) && !isValid(table, column, values[column.name])) {
           const value = values[column.name];
@@ -86,11 +97,6 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
       }
       const columns = Object.keys(values).map((column) => `"${column}"`);
       const params = Object.values(values);
-      const [held] = await db.all<Record<string, SqlValue>>(`SELECT * FROM "${table}" WHERE id = ?`, [id]);
-      // An update may give only some columns, so the row is checked as it will be.
-      if (table === 'sets' && !hasOneMeasure({ reps: null, seconds: null, ...held, ...values })) {
-        throw new Error('A set has either reps or seconds');
-      }
       if (held) {
         const changes = columns.map((column) => `${column} = ?`).join(', ');
         await db.run(`UPDATE "${table}" SET ${changes} WHERE id = ?`, [...params, id]);
@@ -98,6 +104,10 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
         const marks = columns.map(() => '?').join(', ');
         await db.run(`INSERT INTO "${table}" (${columns.join(', ')}) VALUES (${marks})`, params);
       }
+      // Only some columns may be given, so the row is checked as it has become. A problem undoes the write.
+      const [saved] = await db.all<Record<string, SqlValue>>(`SELECT * FROM "${table}" WHERE id = ?`, [id]);
+      const problem = problemWith(table, saved);
+      if (problem) throw new Error(`Bad row for ${table}: ${problem}`);
       return id;
     });
   }
@@ -113,44 +123,47 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
 
   async function remove(table: string, id: string): Promise<void> {
     checkTable(table);
-    await db.run(`UPDATE "${table}" SET deleted = 1, updated_at = ?, dirty = 1 WHERE id = ?`, [deps.now(), id]);
+    await db.run(
+      `UPDATE "${table}" SET deleted = 1, updated_at = MAX(?, updated_at + 1), dirty = 1 WHERE id = ?`,
+      [deps.now(), id]);
   }
 
-  /** The unnamed machine for an exercise at a gym; with no gym, one that is in no gym. */
-  async function unnamedMachine(exerciseId: string, gymId: string | null): Promise<string | null> {
-    const atGym = 'SELECT 1 FROM machine_gyms g WHERE g.machine_id = m.id AND g.deleted = 0';
-    const where = gymId === null ? `NOT EXISTS (${atGym})` : `EXISTS (${atGym} AND g.gym_id = ?)`;
-    const [machine] = await db.all<{ id: string }>(
-      `SELECT m.id FROM machines m
-       WHERE m.exercise_id = ? AND m.name IS NULL AND m.deleted = 0 AND ${where}
-       ORDER BY m.id LIMIT 1`,
-      gymId === null ? [exerciseId] : [exerciseId, gymId]);
-    return machine?.id ?? null;
+  /**
+   * The machine for sets logged without one, made if needed. Its id comes from the exercise and gym, so
+   * that two phones make the same one. Once the owner has named or deleted it, another takes its place.
+   */
+  async function unnamedMachine(exerciseId: string, gymId: string | null): Promise<string> {
+    const groups = await machineGroups(db, exerciseId);
+    const usual = `um|${exerciseId}|${gymId ?? ''}`;
+    // A merged one still takes sets, unless a deleted end machine would hide them.
+    const unnamed = [...new Set(groups.values())]
+      .filter(({ end }) => !end.deleted)
+      .flatMap(({ machines }) => machines.filter(({ name, deleted }) => name === null && !deleted))
+      .map(({ id }) => id);
+
+    const links = await db.all<{ machine_id: string }>(
+      'SELECT machine_id FROM machine_gyms WHERE gym_id = ? AND deleted = 0', [gymId]);
+    // With no gym, only those made here count, so that an imported one is never picked silently.
+    const here = unnamed.filter((id) => (gymId === null
+      ? id === usual || id.startsWith(`${usual}|`)
+      : links.some((link) => link.machine_id === id)));
+    if (here.length > 0) return here.reduce((lowest, id) => (id < lowest ? id : lowest));
+
+    if (unnamed.includes(usual)) return usual;            // taken out of this gym earlier
+    return put('machines', { id: groups.has(usual) ? `${usual}|${deps.newId()}` : usual, exercise_id: exerciseId });
   }
 
-  /** Puts a machine in a gym, bringing back a removed link before making a new one. */
+  /** Puts a machine in a gym, bringing back a removed link. */
   async function linkMachine(machineId: string, gymId: string): Promise<void> {
-    const [link] = await db.all<{ id: string; deleted: number }>(
-      'SELECT id, deleted FROM machine_gyms WHERE machine_id = ? AND gym_id = ? ORDER BY deleted LIMIT 1',
-      [machineId, gymId]);
-    if (!link) await put('machine_gyms', { machine_id: machineId, gym_id: gymId });
-    else if (link.deleted) await put('machine_gyms', { id: link.id });
+    const link = { machine_id: machineId, gym_id: gymId };
+    if (!await get('machine_gyms', pairId('machine_gyms', link)!)) await put('machine_gyms', link);
   }
 
   /** Marks an exercise as available at a gym, undoing a hiding. */
   async function makeAvailable(exerciseId: string, gymId: string): Promise<void> {
-    const links = await db.all<{ id: string; available: number; deleted: number }>(
-      'SELECT id, available, deleted FROM exercise_gyms WHERE exercise_id = ? AND gym_id = ? ORDER BY deleted',
-      [exerciseId, gymId]);
-    const live = links.filter((link) => !link.deleted);
-    if (live.length === 0) {
-      await put('exercise_gyms', {
-        id: links[0]?.id ?? deps.newId(), exercise_id: exerciseId, gym_id: gymId, available: 1,
-      });
-    }
-    for (const link of live) {
-      if (!link.available) await put('exercise_gyms', { id: link.id, available: 1 });
-    }
+    const link = { exercise_id: exerciseId, gym_id: gymId };
+    const held = await get<{ available: number }>('exercise_gyms', pairId('exercise_gyms', link)!);
+    if (!held?.available) await put('exercise_gyms', { ...link, available: 1 });
   }
 
   /** The sets of an exercise, one group for each workout, oldest first. */
@@ -202,9 +215,6 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
 
     logSet(set) {
       return db.transaction(async () => {
-        if (!hasOneMeasure(set)) {
-          throw new Error('A set has either reps or seconds');
-        }
         const workout = await get<{ gym_id: string | null }>('workouts', set.workoutId);
         if (!workout) throw new Error(`No workout ${set.workoutId}`);
         const exercise = await get<{ kind: Kind }>('exercises', set.exerciseId);
@@ -213,13 +223,12 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
 
         let machineId = set.machineId;
         if (machineId !== null) {
-          const machine = await get<{ exercise_id: string }>('machines', machineId);
-          if (machine?.exercise_id !== set.exerciseId) {
+          const group = (await machineGroups(db, set.exerciseId)).get(machineId);
+          if (!group || group.end.deleted) {
             throw new Error(`No machine ${machineId} for exercise ${set.exerciseId}`);
           }
         } else if (usesMachines(exercise.kind)) {
-          machineId = await unnamedMachine(set.exerciseId, gymId)
-            ?? await put('machines', { exercise_id: set.exerciseId });
+          machineId = await unnamedMachine(set.exerciseId, gymId);
         }
         if (gymId !== null) {
           if (machineId !== null) await linkMachine(machineId, gymId);
@@ -242,13 +251,15 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
       if (usesMachines(exercise?.kind) && machineId === null) {
         throw new Error(`The history of ${exerciseId} needs a machine`);
       }
-      const repSets = 's.reps IS NOT NULL AND s.seconds IS NULL';
-      const sessions = usesMachines(exercise?.kind)
-        ? await workoutSets(of,
-          `${repSets} AND s.machine_id = ?
-           AND NOT EXISTS (SELECT 1 FROM machines m WHERE m.id = s.machine_id AND m.deleted = 1)`,
-          [machineId])
-        : await workoutSets(of, repSets);
+      let condition = 's.reps IS NOT NULL AND s.seconds IS NULL';
+      let machineIds: string[] = [];
+      if (machineId !== null && usesMachines(exercise?.kind)) {
+        const group = (await machineGroups(db, exerciseId)).get(machineId);
+        if (group?.end.deleted) return [];
+        machineIds = group?.machines.map(({ id }) => id) ?? [machineId];
+        condition += ` AND s.machine_id IN (${machineIds.map(() => '?').join(', ')})`;
+      }
+      const sessions = await workoutSets(of, condition, machineIds);
       return sessions.map((sets) => ({
         date: sets[0].date,
         sets: sets.map((set) => ({
@@ -274,6 +285,27 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
          ORDER BY w.date`,
         [exerciseId, exceptWorkoutId ?? null]);
       return rows.map((row) => row.date);
+    },
+
+    async machinesAt(exerciseId, gymId) {
+      const groups = await machineGroups(db, exerciseId);
+      const links = await db.all<{ machine_id: string; gym_id: string; gym_deleted: number | null }>(
+        `SELECT l.machine_id, l.gym_id, g.deleted AS gym_deleted FROM machine_gyms l
+         JOIN machines m ON m.id = l.machine_id
+         LEFT JOIN gyms g ON g.id = l.gym_id
+         WHERE m.exercise_id = ? AND l.deleted = 0`,
+        [exerciseId]);
+      const isHere = ({ machines }: MachineGroup): boolean => {
+        const own = links.filter((link) => machines.some(({ id }) => id === link.machine_id));
+        // A machine whose gyms were all deleted would otherwise not be listed anywhere.
+        return gymId === null ? own.every((link) => link.gym_deleted) : own.some((link) => link.gym_id === gymId);
+      };
+      return [...new Set(groups.values())]
+        .filter((group) => !group.end.deleted && isHere(group))
+        .map(({ end: { id, name, unit, step, step_unit, note } }) => ({ id, name, unit, step, step_unit, note }))
+        .sort((a, b) => Number(a.name !== null) - Number(b.name !== null)
+          || (a.name ?? '').localeCompare(b.name ?? '', 'en')
+          || (a.id < b.id ? -1 : 1));
     },
 
     availableAt(gymId) {
@@ -312,19 +344,14 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
           if (!found) throw new Error(`No machine ${id}`);
           return found;
         };
-        if ((await machine(from)).exercise_id !== (await machine(into)).exercise_id) {
+        const { exercise_id: exerciseId } = await machine(into);
+        if ((await machine(from)).exercise_id !== exerciseId) {
           throw new Error('Machines of different exercises cannot be merged');
         }
+        // Joining a machine that was itself merged into a deleted one would hide the sets.
+        if ((await machineGroups(db, exerciseId)).get(into)!.end.deleted) throw new Error(`No machine ${into}`);
 
-        await db.run('UPDATE sets SET machine_id = ?, updated_at = ?, dirty = 1 WHERE machine_id = ?',
-          [into, deps.now(), from]);
-        const links = await db.all<{ id: string; gym_id: string }>(
-          'SELECT id, gym_id FROM machine_gyms WHERE machine_id = ? AND deleted = 0', [from]);
-        for (const link of links) {
-          await linkMachine(into, link.gym_id);
-          await remove('machine_gyms', link.id);
-        }
-        await put('machines', { id: from, deleted: 1 });
+        await put('machines', { id: from, merged_into: into });
       });
     },
 

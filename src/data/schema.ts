@@ -12,7 +12,7 @@ const VERSION_1_TABLES: Record<string, string> = {
     step REAL, step_unit TEXT, rest_seconds INTEGER NOT NULL DEFAULT 90,
     note TEXT, image TEXT, custom INTEGER NOT NULL DEFAULT 0`,
   machines: `exercise_id TEXT NOT NULL, name TEXT, brand TEXT, model TEXT, unit TEXT, step REAL,
-    note TEXT, link_group TEXT`,
+    step_unit TEXT, note TEXT, link_group TEXT, merged_into TEXT`,
   machine_gyms: 'machine_id TEXT NOT NULL, gym_id TEXT NOT NULL',
   exercise_gyms: 'exercise_id TEXT NOT NULL, gym_id TEXT NOT NULL, available INTEGER NOT NULL',
   workouts: 'gym_id TEXT, date TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER',
