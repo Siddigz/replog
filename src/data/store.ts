@@ -20,6 +20,8 @@ export interface LogSet {
 
 export interface OpenWorkout { id: string; gym_id: string | null; started_at: number; last_set_at: number | null }
 
+export interface WorkoutStart { id: string; date: LocalDate; started_at: number; imported: boolean }
+
 export interface Store {
   /** Inserts, or updates the given columns. A deleted row comes back unless `deleted` is given. */
   put(table: string, row: { id?: string } & Record<string, SqlValue>): Promise<string>;
@@ -35,6 +37,9 @@ export interface Store {
   /** The dates an exercise was done on, on any machine, oldest first. */
   exerciseDates(exerciseId: string, exceptWorkoutId?: string): Promise<LocalDate[]>;
   availableAt(gymId: string): Promise<Candidate[]>;
+  candidates(): Promise<Candidate[]>;                                                      // every exercise
+  /** Workouts with a set, oldest first. An imported one has no real start time. */
+  workoutStarts(): Promise<WorkoutStart[]>;
   done(since: LocalDate): Promise<DoneExercise[]>;
   mergeMachines(from: string, into: string): Promise<void>;
   seedLibrary(): Promise<void>;               // adds missing library exercises, never overwrites edits
@@ -168,6 +173,19 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     return groups;
   }
 
+  async function exercisesWhere(condition: string, params: SqlValue[] = []): Promise<Candidate[]> {
+    const rows = await db.all<{
+      id: string; name: string; primary_muscles: string; secondary_muscles: string; common: number;
+    }>(
+      `SELECT e.id, e.name, e.primary_muscles, e.secondary_muscles, e.common FROM exercises e
+       WHERE e.deleted = 0 AND ${condition}
+       ORDER BY e.common, e.name`,
+      params);
+    return rows.map(({ id, name, primary_muscles, secondary_muscles, common }) => ({
+      id, name, primary: JSON.parse(primary_muscles), secondary: JSON.parse(secondary_muscles), common,
+    }));
+  }
+
   return {
     put,
     get,
@@ -258,20 +276,22 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
       return rows.map((row) => row.date);
     },
 
-    async availableAt(gymId) {
+    availableAt(gymId) {
       const link = 'SELECT 1 FROM exercise_gyms g WHERE g.exercise_id = e.id AND g.gym_id = ? AND g.deleted = 0';
-      const rows = await db.all<{
-        id: string; name: string; primary_muscles: string; secondary_muscles: string; common: number;
-      }>(
-        `SELECT e.id, e.name, e.primary_muscles, e.secondary_muscles, e.common FROM exercises e
-         WHERE e.deleted = 0
-           AND (e.everywhere = 1 OR EXISTS (${link} AND g.available = 1))
-           AND NOT EXISTS (${link} AND g.available = 0)
-         ORDER BY e.common, e.name`,
+      return exercisesWhere(
+        `(e.everywhere = 1 OR EXISTS (${link} AND g.available = 1))
+         AND NOT EXISTS (${link} AND g.available = 0)`,
         [gymId, gymId]);
-      return rows.map(({ id, name, primary_muscles, secondary_muscles, common }) => ({
-        id, name, primary: JSON.parse(primary_muscles), secondary: JSON.parse(secondary_muscles), common,
-      }));
+    },
+
+    candidates: () => exercisesWhere('1'),
+
+    async workoutStarts() {
+      const rows = await db.all<Omit<WorkoutStart, 'imported'>>(
+        `SELECT w.id, w.date, w.started_at FROM workouts w
+         WHERE w.deleted = 0 AND EXISTS (SELECT 1 FROM sets s WHERE s.workout_id = w.id AND s.deleted = 0)
+         ORDER BY w.date, w.started_at, w.id`);
+      return rows.map((row) => ({ ...row, imported: row.id.startsWith('fn-') }));
     },
 
     done(since) {

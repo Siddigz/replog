@@ -77,6 +77,25 @@ describe('suggestNext', () => {
     expect(ids(picks)).toEqual(['bench', 'pulldown']);
   });
 
+  it('puts rest before many recent sets', () => {
+    const curl = exercise('curl', ['biceps']);
+    const list = [bench, curl];
+    const history = [did('bench', '2026-07-04', 12), did('curl', '2026-07-09', 3)];
+    expect(ids(run({ available: list, all: list, done: history }))).toEqual(['bench', 'curl']);
+  });
+
+  it('takes at most 4 off for recent sets', () => {
+    // Chest scores 6 - 4 = 2 with any number of sets from 4 up; lats score their days of rest.
+    const picked = (sets: number, lastPulldown: string) => ids(run({
+      available: [bench, pulldown], done: [did('bench', '2026-07-04', sets), did('pulldown', lastPulldown, 0)],
+    }));
+    for (const sets of [4, 5, 40]) {
+      expect(picked(sets, '2026-07-09')).toEqual(['bench', 'pulldown']);
+      expect(picked(sets, '2026-07-07')).toEqual(['pulldown', 'bench']);
+    }
+    expect(picked(2, '2026-07-07')).toEqual(['bench', 'pulldown']);
+  });
+
   describe('secondary muscles', () => {
     const press = exercise('press', ['shoulders']);
     const curl = exercise('curl', ['biceps']);
@@ -86,16 +105,16 @@ describe('suggestNext', () => {
       ids(run({
         available,
         all: [press, curl, assist],
-        done: [did('press', '2026-07-01', 0), did('curl', '2026-07-09', 0),
+        done: [did('press', '2026-07-01', 0), did('curl', '2026-07-04', 0),
           did('assist', '2026-07-09', assistSets)],
       }));
 
-    // Shoulders were last trained 9 days ago and biceps 1: scores are 9 - assistSets / 2 and 1.
+    // Shoulders were last trained 9 days ago and biceps 6: scores are 9 - assistSets / 2 and 6.
     it('counts a secondary set as half', () => {
-      // 1.5 beats 1; a full count would give -6.
-      expect(picked(15)).toEqual(['press', 'curl']);
-      // 0.5 loses to 1; no count would give 9.
-      expect(picked(17)).toEqual(['curl', 'press']);
+      // 6.5 beats 6; a full count would give 5, capped.
+      expect(picked(5)).toEqual(['press', 'curl']);
+      // 5.5 loses to 6; no count would give 9.
+      expect(picked(7)).toEqual(['curl', 'press']);
     });
 
     it('does not reset the days since a muscle was a primary muscle', () => {
@@ -206,13 +225,13 @@ describe('suggestNext', () => {
     });
 
     it('counts the sets and the rest as today', () => {
-      // Lats score 1 - 6 = -5. Chest, done as today, scores 0 minus its sets.
+      // Lats score 1 - 3 = -2. Chest, done as today, scores 0 minus its sets.
       const picked = (benchSets: number) => ids(run({
         available: [fly, pulldown],
-        done: [did('bench', '2026-07-20', benchSets), did('pulldown', '2026-07-09', 6)],
+        done: [did('bench', '2026-07-20', benchSets), did('pulldown', '2026-07-09', 3)],
       }));
       expect(picked(1)).toEqual(['fly', 'pulldown']);
-      expect(picked(8)).toEqual(['pulldown', 'fly']);
+      expect(picked(3)).toEqual(['pulldown', 'fly']);
     });
   });
 

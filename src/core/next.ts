@@ -19,6 +19,7 @@ const MAX_PICKS = 3;
 const MAX_REST_DAYS = 14;                 // longer rest does not raise a muscle's score
 const RECENT_DAYS = 7;                    // today included
 const SECONDARY_SHARE = 0.5;
+const MAX_RECENT_SETS = 4;                // more do not lower the score, so that rest counts most
 
 interface Trained { daysAgo: number | null; recentSets: number }
 
@@ -65,7 +66,8 @@ export function suggestNext({ available, all, done: history, today }: NextInput)
   const trained = trainedMuscles(all, done, today);
   const score = (muscle: Muscle): number => {
     const found = trained.get(muscle);
-    return Math.min(found?.daysAgo ?? MAX_REST_DAYS, MAX_REST_DAYS) - (found?.recentSets ?? 0);
+    return Math.min(found?.daysAgo ?? MAX_REST_DAYS, MAX_REST_DAYS) 
+      - Math.min(found?.recentSets ?? 0, MAX_RECENT_SETS);
   };
 
   // Other muscles count only once trained as a primary muscle.

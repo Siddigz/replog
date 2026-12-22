@@ -640,6 +640,47 @@ describe('availableAt', () => {
   });
 });
 
+describe('candidates', () => {
+  it('lists every exercise that is not deleted, wherever it is available', async () => {
+    await store.put('exercises', {
+      id: 'legPress', primary_muscles: '["quadriceps"]', secondary_muscles: '["glutes"]', common: 3,
+    });
+    await store.put('exercise_gyms', { exercise_id: 'bench', gym_id: 'gymA', available: 0 });
+    await store.remove('exercises', 'pushUp');
+    const all = await store.candidates();
+    expect(all.map((c) => c.id).sort()).toEqual(['bench', 'hang', 'legPress', 'pulldown']);
+    expect(all[0]).toEqual(
+      { id: 'legPress', name: 'legPress', primary: ['quadriceps'], secondary: ['glutes'], common: 3 });
+  });
+});
+
+describe('workoutStarts', () => {
+  it('lists workouts with a set left, oldest first, and marks imported ones', async () => {
+    clock = 3000;
+    await workout('late', null, '2026-03-05');
+    clock = 2000;
+    await workout('early', 'gymA', '2026-03-05');
+    clock = 1000;
+    await workout('fn-w-2026-03-01', null, '2026-03-01');
+    for (const id of ['late', 'early', 'early', 'fn-w-2026-03-01']) await log(id, 'bench');
+    expect(await store.workoutStarts()).toEqual([
+      { id: 'fn-w-2026-03-01', date: '2026-03-01', started_at: 1000, imported: true },
+      { id: 'early', date: '2026-03-05', started_at: 2000, imported: false },
+      { id: 'late', date: '2026-03-05', started_at: 3000, imported: false },
+    ]);
+  });
+
+  it('leaves out empty and deleted workouts', async () => {
+    await workout('empty');
+    await workout('emptied');
+    await store.remove('sets', await log('emptied', 'bench'));
+    await workout('deleted');
+    await log('deleted', 'bench');
+    await store.remove('workouts', 'deleted');
+    expect(await store.workoutStarts()).toEqual([]);
+  });
+});
+
 describe('done', () => {
   it('counts sets per exercise and date from the given day on, oldest first', async () => {
     await workout('old', 'gymA', '2026-02-28');
