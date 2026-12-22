@@ -646,6 +646,12 @@ describe('seedLibrary', () => {
     expect(await store.get('exercises', 'Leg_Press')).toMatchObject({ kind: 'machine', everywhere: 0 });
   });
 
+  it('dates its rows before any edit, and leaves them to be backed up', async () => {
+    await store.seedLibrary();
+    const [row] = await db.all('SELECT updated_at, dirty FROM exercises WHERE id = ?', ['Leg_Press']);
+    expect(row).toEqual({ updated_at: 0, dirty: 1 });
+  });
+
   it('adds nothing the second time and keeps an edit', async () => {
     await store.seedLibrary();
     const seeded = await count();

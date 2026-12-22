@@ -1,0 +1,541 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Db, SqlValue } from './db';
+import { openNodeDb } from './nodeDb';
+import { migrate, TABLES } from './schema';
+import { createStore } from './store';
+import type { Store } from './store';
+import { BadBackupError, exportCsv, exportJson, importJson, mergeRows } from './transfer';
+import type { Row } from './transfer';
+
+let db: Db;
+let store: Store;
+let clock: number;
+let ids: number;
+
+const newStore = (on: Db): Store => createStore(on, { now: () => clock, newId: () => `id-${++ids}` });
+
+async function emptyDb(): Promise<Db> {
+  const made = openNodeDb();
+  await migrate(made);
+  return made;
+}
+
+beforeEach(async () => {
+  clock = 1000;
+  ids = 0;
+  db = await emptyDb();
+  store = newStore(db);
+});
+
+/** At least one row in every table. */
+async function fill(into: Store): Promise<void> {
+  await into.put('gyms', { id: 'gymA', name: 'Gym A', lat: 1.5, lon: -2.25 });
+  await into.put('exercises', {
+    id: 'press', name: 'Press', kind: 'machine', primary_muscles: '["chest"]', step: 2.5, step_unit: 'kg',
+  });
+  await into.put('machines', { id: 'm1', exercise_id: 'press' });
+  await into.put('machine_gyms', { id: 'mg1', machine_id: 'm1', gym_id: 'gymA' });
+  await into.put('exercise_gyms', { id: 'eg1', exercise_id: 'press', gym_id: 'gymA', available: 1 });
+  await into.put('workouts', { id: 'w1', gym_id: 'gymA', date: '2026-03-01', started_at: 500 });
+  await into.put('sets', {
+    id: 's1', workout_id: 'w1', exercise_id: 'press', machine_id: 'm1', position: 0, weight: 100, unit: 'lb',
+    reps: 10,
+  });
+  await into.put('visits', { id: 'v1', gym_id: 'gymA', arrived_at: 400 });
+  await into.put('body_weights', { id: 'b1', date: '2026-03-01', value: 70.5, unit: 'kg' });
+  await into.put('settings', { id: 'unit', value: '"lb"' });
+}
+
+/** Every column of every row, to show that nothing changed. */
+async function everything(of: Db = db): Promise<Record<string, unknown[]>> {
+  const found: Record<string, unknown[]> = {};
+  for (const table of TABLES) found[table] = await of.all(`SELECT * FROM ${table} ORDER BY rowid`);
+  return found;
+}
+
+const one = async (table: string, id: string, of: Db = db): Promise<Record<string, SqlValue> | undefined> =>
+  (await of.all<Record<string, SqlValue>>(`SELECT * FROM ${table} WHERE id = ?`, [id]))[0];
+
+interface Backup { app: string; version: number; tables: Record<string, Row[]> }
+const parse = (text: string): Backup => JSON.parse(text) as Backup;
+
+/**
+ * A backup that would change `db`: every row is newer than the one there, and the first table has a new
+ * one. It is spoiled by `spoil`, so that a partial import would show.
+ */
+async function spoiled(spoil: (backup: Backup) => void): Promise<string> {
+  await fill(store);
+  const other = await emptyDb();
+  clock = 2000;
+  await fill(newStore(other));
+  await newStore(other).put('gyms', { id: 'gymB', name: 'Gym B' });
+  const backup = parse(await exportJson(other));
+  spoil(backup);
+  return JSON.stringify(backup);
+}
+
+async function refuses(text: string, message: RegExp = /damaged/): Promise<void> {
+  const before = await everything();
+  const failure = await importJson(db, text).then(() => null, (error: unknown) => error);
+  expect(failure).toBeInstanceOf(BadBackupError);
+  expect((failure as Error).message).toMatch(message);
+  expect(await everything()).toEqual(before);
+}
+
+/** The database, noting every statement sent to it. */
+function watched(on: Db) {
+  const seen: { sql: string; params: number; inTransaction: boolean }[] = [];
+  let depth = 0;
+  const note = (sql: string, params: SqlValue[] = []) => {
+    seen.push({ sql, params: params.length, inTransaction: depth > 0 });
+  };
+  const watching: Db = {
+    run: (sql, params) => (note(sql, params), on.run(sql, params)),
+    all: <T>(sql: string, params?: SqlValue[]) => (note(sql, params), on.all<T>(sql, params)),
+    transaction: (work) => on.transaction(async () => {
+      depth++;
+      try {
+        return await work();
+      } finally {
+        depth--;
+      }
+    }),
+  };
+  return { db: watching, seen };
+}
+
+const gym = (id: string, more: Partial<Record<string, SqlValue>> = {}): Row =>
+  ({ id, updated_at: 5000, deleted: 0, name: id, lat: null, lon: null, ...more }) as Row;
+
+describe('exportJson', () => {
+  it('writes every table with every column but dirty', async () => {
+    await fill(store);
+    const backup = parse(await exportJson(db));
+    expect([backup.app, backup.version]).toEqual(['replog', 1]);
+    expect(Object.keys(backup.tables).sort()).toEqual([...TABLES].sort());
+    for (const table of TABLES) {
+      const columns = await db.all<{ name: string }>('SELECT name FROM pragma_table_info(?)', [table]);
+      expect(Object.keys(backup.tables[table][0]).sort())
+        .toEqual(columns.map((c) => c.name).filter((name) => name !== 'dirty').sort());
+    }
+  });
+
+  it('includes deleted rows', async () => {
+    await fill(store);
+    await store.remove('sets', 's1');
+    expect(parse(await exportJson(db)).tables.sets).toMatchObject([{ id: 's1', deleted: 1 }]);
+  });
+
+  it('lists rows by id', async () => {
+    for (const id of ['c', 'a', 'b']) await store.put('gyms', { id, name: id });
+    expect(parse(await exportJson(db)).tables.gyms.map((row) => row.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('reads everything in one transaction', async () => {
+    const { db: watching, seen } = watched(db);
+    await exportJson(watching);
+    expect(seen.length).toBeGreaterThanOrEqual(TABLES.length);
+    expect(seen.filter((statement) => !statement.inTransaction)).toEqual([]);
+  });
+});
+
+describe('importJson', () => {
+  it('gives an identical export after importing into an empty database', async () => {
+    await fill(store);
+    await store.remove('visits', 'v1');
+    const text = await exportJson(db);
+    const other = await emptyDb();
+    expect(await importJson(other, text)).toEqual({ added: TABLES.length, updated: 0 });
+    expect(await exportJson(other)).toBe(text);
+  });
+
+  it('does not undo a newer edit with an older file', async () => {
+    await fill(store);
+    const old = await exportJson(db);
+    clock = 2000;
+    await store.put('gyms', { id: 'gymA', name: 'Renamed' });
+    const before = await everything();
+    expect(await importJson(db, old)).toEqual({ added: 0, updated: 0 });
+    expect(await everything()).toEqual(before);
+  });
+
+  it('replaces a row with a newer one, keeping its time and marking it unsaved', async () => {
+    await fill(store);
+    const other = await emptyDb();
+    await importJson(other, await exportJson(db));
+    clock = 2000;
+    await newStore(other).put('gyms', { id: 'gymA', name: 'Renamed' });
+    await db.run('UPDATE gyms SET dirty = 0');
+
+    expect(await importJson(db, await exportJson(other))).toEqual({ added: 0, updated: 1 });
+    expect(await one('gyms', 'gymA')).toMatchObject({ name: 'Renamed', updated_at: 2000, dirty: 1 });
+  });
+
+  it('marks an added row unsaved and keeps its time', async () => {
+    await fill(store);
+    const other = await emptyDb();
+    clock = 9000;
+    await importJson(other, await exportJson(db));
+    expect(await one('gyms', 'gymA', other)).toMatchObject({ updated_at: 1000, dirty: 1 });
+  });
+
+  it('does not touch a row that is as new', async () => {
+    await fill(store);
+    const backup = parse(await exportJson(db));
+    backup.tables.gyms[0].name = 'Other';
+    await db.run('UPDATE gyms SET dirty = 0');
+    const before = await everything();
+    expect(await importJson(db, JSON.stringify(backup))).toEqual({ added: 0, updated: 0 });
+    expect(await everything()).toEqual(before);
+  });
+
+  it('keeps a deleted set deleted after importing an older file that still has it', async () => {
+    await fill(store);
+    const old = await exportJson(db);
+    clock = 2000;
+    await store.remove('sets', 's1');
+    await importJson(db, old);
+    expect(await one('sets', 's1')).toMatchObject({ deleted: 1 });
+  });
+
+  it('brings back an edit of a library exercise on a newly seeded database', async () => {
+    await store.seedLibrary();
+    await store.put('exercises', { id: 'Leg_Press', name: 'My press', rest_seconds: 180 });
+    const text = await exportJson(db);
+    const fresh = await emptyDb();
+    clock = 9000;
+    await newStore(fresh).seedLibrary();
+    expect(await importJson(fresh, text)).toEqual({ added: 0, updated: 1 });
+    expect(await one('exercises', 'Leg_Press', fresh)).toMatchObject({ name: 'My press', rest_seconds: 180 });
+  });
+
+  it('keeps a library exercise deleted on a newly seeded database', async () => {
+    await store.seedLibrary();
+    await store.remove('exercises', 'Leg_Press');
+    const text = await exportJson(db);
+    const fresh = await emptyDb();
+    clock = 9000;
+    await newStore(fresh).seedLibrary();
+    await importJson(fresh, text);
+    expect(await one('exercises', 'Leg_Press', fresh)).toMatchObject({ deleted: 1 });
+  });
+
+  it('refuses text that is not JSON', async () => {
+    await fill(store);
+    await refuses('not a backup {', /not a RepLog backup/);
+  });
+
+  it.each(['{}', 'null', '[]', '"replog"'])('refuses %s', async (text) => {
+    await fill(store);
+    await refuses(text, /not a RepLog backup/);
+  });
+
+  it('refuses the file of another app', async () => {
+    await refuses(await spoiled((b) => { b.app = 'other'; }), /not a RepLog backup/);
+  });
+
+  it('asks for an app update for a higher version', async () => {
+    await refuses(await spoiled((b) => { b.version = 2; }), /newer.*[Uu]pdate/);
+  });
+
+  it.each([0, -1, 0.5, 1.5, '1', null, undefined])('refuses the version %s', async (version) => {
+    await refuses(await spoiled((b) => { b.version = version as number; }));
+  });
+
+  it('refuses a row without an id in the last table', async () => {
+    const last = TABLES[TABLES.length - 1];
+    await refuses(await spoiled((b) => {
+      delete (b.tables[last][0] as Partial<Row>).id;
+    }));
+  });
+
+  it('refuses a file with no tables', async () => {
+    await refuses(await spoiled((b) => { delete (b as Partial<Backup>).tables; }));
+  });
+
+  it('refuses a file with a table missing', async () => {
+    await refuses(await spoiled((b) => { delete b.tables.visits; }));
+  });
+
+  it('refuses a file with an unknown table', async () => {
+    await refuses(await spoiled((b) => { b.tables.photos = []; }));
+  });
+
+  it('refuses a file with a table under another name', async () => {
+    await refuses(await spoiled((b) => {
+      b.tables.photos = b.tables.visits;
+      delete b.tables.visits;
+    }));
+  });
+
+  it('refuses a table that is not a list', async () => {
+    await refuses(await spoiled((b) => { b.tables.visits = {} as Row[]; }));
+  });
+
+  it.each([null, 3, 'row', []])('refuses the row %j', async (row) => {
+    await refuses(await spoiled((b) => { b.tables.visits.push(row as unknown as Row); }));
+  });
+
+  it('refuses a column that is not in the schema, without putting it into SQL', async () => {
+    const column = 'name" = 1, "x';
+    const text = await spoiled((b) => { b.tables.gyms[0][column] = 'x'; });
+    const { db: watching, seen } = watched(db);
+    await expect(importJson(watching, text)).rejects.toThrow(BadBackupError);
+    expect(seen.filter((statement) => statement.sql.includes(column))).toEqual([]);
+    await refuses(text);
+  });
+
+  it('refuses a dirty column', async () => {
+    await refuses(await spoiled((b) => { b.tables.gyms[0].dirty = 1; }));
+  });
+
+  it('refuses a row with a column missing', async () => {
+    await refuses(await spoiled((b) => { delete b.tables.gyms[0].lat; }));
+  });
+
+  it('refuses a row with a column under another name', async () => {
+    await refuses(await spoiled((b) => {
+      b.tables.gyms[0].latitude = b.tables.gyms[0].lat;
+      delete b.tables.gyms[0].lat;
+    }));
+  });
+
+  it.each<[string, string, unknown]>([
+    ['gyms', 'name', 5],
+    ['gyms', 'name', true],
+    ['gyms', 'name', null],
+    ['gyms', 'name', { first: 'a' }],
+    ['gyms', 'lat', 'north'],
+    ['gyms', 'updated_at', 1.5],
+    ['gyms', 'updated_at', '2000'],
+    ['gyms', 'updated_at', null],
+    ['sets', 'position', 0.5],
+    ['gyms', 'deleted', 2],
+    ['exercises', 'everywhere', -1],
+    ['exercises', 'custom', 2],
+    ['exercise_gyms', 'available', 2],
+    ['exercises', 'kind', 'rope'],
+    ['exercises', 'measure', 'distance'],
+    ['exercises', 'step_unit', 'stone'],
+    ['sets', 'unit', 'stone'],
+    ['body_weights', 'unit', ''],
+    ['workouts', 'date', '2026-02-30'],
+    ['workouts', 'date', 'today'],
+    ['body_weights', 'date', '2026-3-1'],
+    ['exercises', 'primary_muscles', 'chest'],
+    ['exercises', 'primary_muscles', '"chest"'],
+    ['exercises', 'primary_muscles', '["wings"]'],
+    ['exercises', 'secondary_muscles', '[["chest"]]'],
+    ['settings', 'value', 'lb'],
+    ['gyms', 'id', ''],
+    ['gyms', 'id', null],
+    ['gyms', 'id', 7],
+  ])('refuses %s.%s of %j', async (table, column, value) => {
+    await refuses(await spoiled((b) => { b.tables[table][0][column] = value as SqlValue; }));
+  });
+
+  it('refuses a number too large to be finite', async () => {
+    const text = await spoiled((b) => { b.tables.gyms[0].lat = 12345; });
+    await refuses(text.replace('12345', '1e999'));
+  });
+
+  it('accepts null where the schema and the settings allow it', async () => {
+    await fill(store);
+    await store.put('settings', { id: 'empty', value: null });
+    await store.put('exercises', { id: 'press', step: null, step_unit: null, primary_muscles: '[]' });
+    const other = await emptyDb();
+    await importJson(other, await exportJson(db));
+    expect(await exportJson(other)).toBe(await exportJson(db));
+  });
+
+  it('refuses an id repeated within a table', async () => {
+    await refuses(await spoiled((b) => { b.tables.gyms.push({ ...b.tables.gyms[0] }); }));
+  });
+
+  it('refuses a set with both reps and seconds', async () => {
+    await refuses(await spoiled((b) => { b.tables.sets[0].seconds = 30; }));
+  });
+
+  it('refuses a set with neither reps nor seconds', async () => {
+    await refuses(await spoiled((b) => { b.tables.sets[0].reps = null; }));
+  });
+
+  it('leaves the database unchanged when writing fails part way', async () => {
+    const text = await spoiled(() => {});
+    const before = await everything();
+    const failing: Db = {
+      ...db,
+      run: (sql, params) => (sql.includes('"settings"') ? Promise.reject(new Error('disk full')) : db.run(sql, params)),
+    };
+    await expect(importJson(failing, text)).rejects.toThrow('disk full');
+    expect(await everything()).toEqual(before);
+  });
+});
+
+describe('mergeRows', () => {
+  it('adds new rows, replaces older ones and counts only those', async () => {
+    await store.put('gyms', { id: 'a', name: 'a' });
+    await store.put('gyms', { id: 'b', name: 'b' });
+    const rows = [
+      gym('a', { name: 'newer' }),
+      gym('b', { name: 'tie', updated_at: 1000 }),
+      gym('c'),
+    ];
+    expect(await mergeRows(db, 'gyms', rows)).toEqual({ added: 1, updated: 1 });
+    expect((await one('gyms', 'a'))!.name).toBe('newer');
+    expect((await one('gyms', 'b'))!.name).toBe('b');
+  });
+
+  it.each<[string, Row]>([
+    ['a bad value', gym('bad', { deleted: 2 })],
+    ['a dirty column', gym('bad', { dirty: 0 })],
+    ['a repeated id', gym('good')],
+  ])('writes none of the rows when one has %s', async (_, bad) => {
+    await fill(store);
+    const before = await everything();
+    await expect(mergeRows(db, 'gyms', [gym('good'), bad])).rejects.toThrow(BadBackupError);
+    expect(await everything()).toEqual(before);
+  });
+
+  it('refuses a table that is not in the schema', async () => {
+    await expect(mergeRows(db, 'sqlite_master', [])).rejects.toThrow(BadBackupError);
+  });
+
+  it('writes none of the rows when writing fails part way', async () => {
+    let inserts = 0;
+    const failing: Db = {
+      ...db,
+      run: (sql, params) => (++inserts > 1 ? Promise.reject(new Error('disk full')) : db.run(sql, params)),
+    };
+    await expect(mergeRows(failing, 'gyms', [gym('a'), gym('b')])).rejects.toThrow('disk full');
+    expect((await everything()).gyms).toEqual([]);
+  });
+
+  it('looks up thousands of rows in batches within the parameter limit', async () => {
+    const rows = Array.from({ length: 2500 }, (_, i) => gym(`g${i}`));
+    const { db: watching, seen } = watched(db);
+    expect(await mergeRows(watching, 'gyms', rows)).toEqual({ added: 2500, updated: 0 });
+    expect(seen.filter((statement) => statement.sql.startsWith('SELECT')).length).toBeLessThan(10);
+    expect(Math.max(...seen.map((statement) => statement.params))).toBeLessThanOrEqual(999);
+    expect(await mergeRows(db, 'gyms', rows)).toEqual({ added: 0, updated: 0 });
+  });
+});
+
+describe('exportCsv', () => {
+  const HEADER = 'date,gym,exercise,machine,set,weight,unit,reps,seconds';
+  const lines = async (): Promise<string[]> => (await exportCsv(db)).split('\r\n').slice(1, -1);
+
+  async function exercise(id: string, name = id): Promise<void> {
+    await store.put('exercises', { id, name, kind: 'barbell' });
+  }
+
+  async function workout(id: string, date: string, startedAt = 0, gymId: string | null = null): Promise<void> {
+    await store.put('workouts', { id, date, started_at: startedAt, gym_id: gymId });
+  }
+
+  let sets = 0;
+  async function set(workoutId: string, exerciseId: string, more: Record<string, SqlValue> = {}): Promise<string> {
+    return store.put('sets', {
+      workout_id: workoutId, exercise_id: exerciseId, position: sets++, weight: 100, unit: 'lb', reps: 10,
+      ...more,
+    });
+  }
+
+  it('has only a header line when there are no sets', async () => {
+    expect(await exportCsv(db)).toBe(`${HEADER}\r\n`);
+  });
+
+  it('has a line for each set, with the weight as entered', async () => {
+    await store.put('gyms', { id: 'gymA', name: 'Gym A' });
+    await exercise('Squat');
+    await store.put('machines', { id: 'm1', exercise_id: 'Squat', name: 'Rack 2' });
+    await workout('w1', '2026-03-01', 0, 'gymA');
+    await set('w1', 'Squat', { machine_id: 'm1', weight: 62.5, unit: 'kg', reps: 8 });
+    await set('w1', 'Squat', { machine_id: 'm1', weight: 0, reps: null, seconds: 45 });
+    expect(await exportCsv(db)).toBe(`${HEADER}\r\n`
+      + '2026-03-01,Gym A,Squat,Rack 2,1,62.5,kg,8,\r\n'
+      + '2026-03-01,Gym A,Squat,Rack 2,2,0,lb,,45\r\n');
+  });
+
+  it('leaves out deleted sets and deleted workouts', async () => {
+    await exercise('Squat');
+    await workout('w1', '2026-03-01');
+    await workout('w2', '2026-03-02');
+    await set('w1', 'Squat', { reps: 1 });
+    await store.remove('sets', await set('w1', 'Squat', { reps: 2 }));
+    await set('w2', 'Squat', { reps: 3 });
+    await store.remove('workouts', 'w2');
+    expect(await lines()).toEqual(['2026-03-01,,Squat,,1,100,lb,1,']);
+  });
+
+  it('orders by date, start of workout and position', async () => {
+    await exercise('Squat');
+    await workout('a', '2026-03-02', 1);
+    await workout('b', '2026-03-01', 9);
+    await workout('c', '2026-03-01', 2);
+    await set('a', 'Squat', { reps: 5, position: 0 });
+    await set('b', 'Squat', { reps: 4, position: 0 });
+    await set('c', 'Squat', { reps: 3, position: 1 });
+    await set('c', 'Squat', { reps: 2, position: 0 });
+    expect((await lines()).map((line) => line.split(',')[7])).toEqual(['2', '3', '4', '5']);
+  });
+
+  it('counts sets within each exercise of each workout', async () => {
+    await exercise('Squat');
+    await exercise('Row');
+    await workout('w1', '2026-03-01', 1);
+    await workout('w2', '2026-03-01', 2);
+    for (const name of ['Squat', 'Row', 'Squat']) await set('w1', name);
+    await set('w2', 'Squat');
+    expect((await lines()).map((line) => [line.split(',')[2], line.split(',')[4]]))
+      .toEqual([['Squat', '1'], ['Row', '1'], ['Squat', '2'], ['Squat', '1']]);
+  });
+
+  it('keeps the names of deleted gyms, machines and exercises', async () => {
+    await store.put('gyms', { id: 'gymA', name: 'Gym A' });
+    await exercise('Squat');
+    await store.put('machines', { id: 'm1', exercise_id: 'Squat', name: 'Rack 2' });
+    await workout('w1', '2026-03-01', 0, 'gymA');
+    await set('w1', 'Squat', { machine_id: 'm1' });
+    await store.remove('gyms', 'gymA');
+    await store.remove('machines', 'm1');
+    await store.remove('exercises', 'Squat');
+    expect(await lines()).toEqual(['2026-03-01,Gym A,Squat,Rack 2,1,100,lb,10,']);
+  });
+
+  it('leaves the machine empty when it is unnamed or missing', async () => {
+    await exercise('Squat');
+    await store.put('machines', { id: 'm1', exercise_id: 'Squat' });
+    await workout('w1', '2026-03-01');
+    await set('w1', 'Squat', { machine_id: 'm1' });
+    await set('w1', 'Squat', { machine_id: 'gone' });
+    expect(await lines()).toEqual(['2026-03-01,,Squat,,1,100,lb,10,', '2026-03-01,,Squat,,2,100,lb,10,']);
+  });
+
+  it.each([
+    ['Curl, "strict"', '"Curl, ""strict"""'],
+    ['Curl, strict', '"Curl, strict"'],
+    ['The "strict" curl', '"The ""strict"" curl"'],
+    ['Curl\nstrict', '"Curl\nstrict"'],
+    ['Curl\rstrict', '"Curl\rstrict"'],
+    ['=1+1', "'=1+1"],
+    ['+Curl', "'+Curl"],
+    ['-Curl', "'-Curl"],
+    ['@Curl', "'@Curl"],
+    ['=A1,B1', `"'=A1,B1"`],
+  ])('writes the exercise name %j safely', async (name, field) => {
+    await exercise('e', name);
+    await workout('w1', '2026-03-01');
+    await set('w1', 'e');
+    expect(await exportCsv(db)).toBe(`${HEADER}\r\n2026-03-01,,${field},,1,100,lb,10,\r\n`);
+  });
+
+  it('guards gym and machine names too, but not a negative weight', async () => {
+    await store.put('gyms', { id: 'gymA', name: '=Gym' });
+    await exercise('Squat');
+    await store.put('machines', { id: 'm1', exercise_id: 'Squat', name: '@Rack' });
+    await workout('w1', '2026-03-01', 0, 'gymA');
+    await set('w1', 'Squat', { machine_id: 'm1', weight: -20 });
+    expect(await lines()).toEqual(["2026-03-01,'=Gym,Squat,'@Rack,1,-20,lb,10,"]);
+  });
+});

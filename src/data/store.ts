@@ -53,7 +53,10 @@ function checkTable(table: string): void {
 }
 
 export function createStore(db: Db, deps: { now(): number; newId(): string }): Store {
-  async function put(table: string, row: { id?: string } & Record<string, SqlValue>): Promise<string> {
+  /** As `put`, with the time of the change given. */
+  async function write(
+    table: string, row: { id?: string } & Record<string, SqlValue>, updatedAt: number,
+  ): Promise<string> {
     checkTable(table);
     const known = await db.all<{ name: string }>('SELECT name FROM pragma_table_info(?)', [table]);
     const unknown = Object.keys(row).find((column) => !known.some(({ name }) => name === column));
@@ -61,7 +64,7 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
 
     return db.transaction(async () => {
       const id = row.id ?? deps.newId();
-      const values: Record<string, SqlValue> = { deleted: 0, ...row, id, updated_at: deps.now(), dirty: 1 };
+      const values: Record<string, SqlValue> = { deleted: 0, ...row, id, updated_at: updatedAt, dirty: 1 };
       const columns = Object.keys(values).map((column) => `"${column}"`);
       const params = Object.values(values);
       const found = await db.all(`SELECT id FROM "${table}" WHERE id = ?`, [id]);
@@ -75,6 +78,9 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
       return id;
     });
   }
+
+  const put = (table: string, row: { id?: string } & Record<string, SqlValue>): Promise<string> =>
+    write(table, row, deps.now());
 
   async function get<T>(table: string, id: string): Promise<T | null> {
     checkTable(table);
@@ -271,12 +277,13 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
         const present = new Set((await db.all<{ id: string }>('SELECT id FROM exercises')).map((row) => row.id));
         for (const exercise of library) {
           if (present.has(exercise.id)) continue;
-          await put('exercises', {
+          // Older than any edit, so that restoring a backup brings the owner's changes back.
+          await write('exercises', {
             ...exercise,
             primary_muscles: JSON.stringify(exercise.primary_muscles),
             secondary_muscles: JSON.stringify(exercise.secondary_muscles),
             everywhere: exercise.everywhere ? 1 : 0,
-          });
+          }, 0);
         }
       });
     },

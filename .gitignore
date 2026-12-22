@@ -2,3 +2,4 @@ node_modules
 *.fitnotes
 *.db
 /private/
+replog-export-*
