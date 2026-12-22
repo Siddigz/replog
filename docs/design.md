@@ -1,0 +1,19 @@
+# RepLog: design decisions
+
+RepLog is a personal gym app: quick to use mid-workout, works offline, and helps with going
+consistently and lifting heavier over time.
+
+| Decision | Chose | Didn't choose, and why |
+|---|---|---|
+| Platform | One Expo codebase: Android app plus a web app for iPhone | Web only: can't send reminders or beep while locked. Two native apps: twice the work |
+| iPhone | Web app for now; the same code can become an iPhone app later | iPhone app now: free installs expire after 7 days, and the paid account is US$99 a year |
+| Suggested weights | Only the heaviest set goes up; lighter after a long break | Raising every set: lighter sets are mostly warm-up. AI: simple rules are enough and work offline |
+| Which gym | Checks location once when the app opens | Tracking in the background: more battery and permissions for little gain |
+| Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
+| Reminders | Weekly goal plus days since the last workout, timed from habits | Fixed gym days: they don't suit an irregular schedule |
+| Time at the gym | From arrival to End workout, shown live | Detecting when you leave: needs background tracking |
+| Widget | One on the Android home screen | Several: the lock screen already shows the rest timer |
+| Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
+| Backup | Cloudflare free plan | Supabase: free projects pause after a week unused |
+| Exercise pictures | Free public-domain library | Videos: large, and not needed to recognise a machine |
+| Left out | | Calories, social features, badges and ready-made programs: not what this app is for |
