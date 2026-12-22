@@ -462,6 +462,37 @@ describe('importFitnotes', () => {
     expect((await row('machines', 'fn-m-legPress')).deleted).toBe(0);
   });
 
+  it('writes a revived machine as just newer than its deletion', async () => {
+    await benchSets(1);
+    await run({ 1: 'legPress' });
+    await store.remove('machines', 'fn-m-legPress');      // the store's clock reads 5000
+    await store.remove('sets', 'fn-set-1');
+    await sourceSet(2);
+    await run({ 1: 'legPress' });
+    expect(await row('machines', 'fn-m-legPress')).toMatchObject({ deleted: 0, updated_at: 5001, dirty: 1 });
+    expect((await row('sets', 'fn-set-2')).updated_at).toBe(0);
+  });
+
+  it('skips new sets on a day whose workout was deleted', async () => {
+    await benchSets(1);
+    await run({ 1: 'bench' });
+    await store.remove('workouts', 'fn-w-2026-03-02');
+    await sourceSet(2);
+    await sourceSet(3, { date: '2026-03-04' });
+    expect(await run({ 1: 'bench' })).toEqual({ sets: 1, bodyWeights: 0, skipped: 1 });
+    expect(await ids('sets')).toEqual(['fn-set-1', 'fn-set-3']);
+  });
+
+  it.each(['new', 'legPress'])('creates nothing for a set on a deleted day, mapped to %s', async (choice) => {
+    await benchSets(1);
+    await run({ 1: 'bench' });
+    await store.remove('workouts', 'fn-w-2026-03-02');
+    await sourceSet(2);
+    const before = await snapshot();
+    expect(await run({ 1: choice })).toEqual({ sets: 0, bodyWeights: 0, skipped: 1 });
+    expect(await snapshot()).toEqual(before);
+  });
+
   const refused = async (choices: Choices, message: RegExp) => {
     const data: FitnotesData = await readFitnotes(source);
     const before = await snapshot();

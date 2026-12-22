@@ -213,7 +213,11 @@ export async function importFitnotes(
            GROUP BY m.id ORDER BY COUNT(*) DESC, m.rowid LIMIT 1`,
           [exerciseId]);
         if (moved) machineId = moved.id;
-        else await store.put('machines', { id: machineId });
+        else {
+          // Just newer than the deletion, so that syncing cannot bring the deletion back.
+          await target.run('UPDATE machines SET deleted = 0, updated_at = updated_at + 1, dirty = 1 WHERE id = ?',
+            [machineId]);
+        }
       }
       machines.set(exerciseId, machineId);
       return machineId;
@@ -230,6 +234,8 @@ export async function importFitnotes(
     for (const [date, sets] of days) {
       const noon = moment(date, '12:00', timeZone);
       const workoutId = `fn-w-${date}`;
+      // Sets added to a deleted day would never be seen.
+      const dayDeleted = Boolean((await find('workouts', workoutId))?.deleted);
       let position = -1;
       for (const set of sets) {
         const id = `fn-set-${set.id}`;
@@ -239,6 +245,10 @@ export async function importFitnotes(
         // A set already there keeps its place; one added by a later backup goes after it.
         position = present ? present.position : position + 1;
         if (present || skipped) continue;
+        if (dayDeleted) {
+          added.skipped++;
+          continue;
+        }
 
         const exerciseId = await exerciseFor(set.exerciseId);
         if (!await find('workouts', workoutId)) {
