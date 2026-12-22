@@ -66,7 +66,7 @@ export function suggestNext({ available, all, done: history, today }: NextInput)
   const trained = trainedMuscles(all, done, today);
   const score = (muscle: Muscle): number => {
     const found = trained.get(muscle);
-    return Math.min(found?.daysAgo ?? MAX_REST_DAYS, MAX_REST_DAYS) 
+    return Math.min(found?.daysAgo ?? MAX_REST_DAYS, MAX_REST_DAYS)
       - Math.min(found?.recentSets ?? 0, MAX_RECENT_SETS);
   };
 

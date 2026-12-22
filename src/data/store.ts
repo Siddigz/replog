@@ -150,7 +150,9 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     if (here.length > 0) return here.reduce((lowest, id) => (id < lowest ? id : lowest));
 
     if (unnamed.includes(usual)) return usual;            // taken out of this gym earlier
-    return put('machines', { id: groups.has(usual) ? `${usual}|${deps.newId()}` : usual, exercise_id: exerciseId });
+    if (groups.has(usual)) return put('machines', { id: `${usual}|${deps.newId()}`, exercise_id: exerciseId });
+    // Older than any edit, so that a phone that is out of date cannot blank a machine the owner has named or merged.
+    return write('machines', { id: usual, exercise_id: exerciseId }, 0);
   }
 
   /** Puts a machine in a gym, bringing back a removed link. */

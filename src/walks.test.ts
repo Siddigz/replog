@@ -336,6 +336,52 @@ describe('two phones', () => {
     }
   });
 
+  describe('one of them out of date, without the machine the other made', () => {
+    const usual = `um|${PRESS}|gymA`;
+    let two: Phone;
+
+    beforeEach(async () => {
+      two = await newPhone('two');
+      await importJson(two.db, await exportJson(phone.db));
+      await log(await start('2026-03-02'), [[200, 10]], { exerciseId: PRESS });
+    });
+
+    /** The second phone logs later, making the same machine, and then both get the changes of the other. */
+    async function logAndMerge(): Promise<void> {
+      two.clock = phone.clock + 1000;
+      const set = await log(await start('2026-03-05', 'gymA', two), [[210, 10]], { exerciseId: PRESS }, two);
+      expect(await machineOf(set, two)).toBe(usual);
+      const [fromOne, fromTwo] = [await exportJson(phone.db), await exportJson(two.db)];
+      await importJson(phone.db, fromTwo);
+      await importJson(two.db, fromOne);
+      expect(await exportJson(two.db)).toBe(await exportJson(phone.db));
+    }
+
+    const weights = async (store: Store, machineId: string) =>
+      (await store.history({ exerciseId: PRESS, machineId }, 'lb')).map((s) => s.sets.map((set) => set.weight));
+
+    it('keeps what the owner gave the machine', async () => {
+      const given = { name: 'Press 1', note: 'seat 4', unit: 'kg', step: 7, step_unit: 'kg' };
+      await phone.store.put('machines', { id: usual, ...given });
+      await logAndMerge();
+      for (const { store } of [phone, two]) {
+        expect(await store.machinesAt(PRESS, 'gymA')).toEqual([{ id: usual, ...given }]);
+        expect(await weights(store, usual)).toEqual([[200], [210]]);
+      }
+    });
+
+    it('keeps the machine merged into another', async () => {
+      const named = await phone.store.put('machines', { exercise_id: PRESS, name: 'Press 1' });
+      await log(await start('2026-03-03'), [[205, 10]], { exerciseId: PRESS, machineId: named });
+      await phone.store.mergeMachines(usual, named);
+      await logAndMerge();
+      for (const { store } of [phone, two]) {
+        expect((await store.machinesAt(PRESS, 'gymA')).map((m) => m.id)).toEqual([named]);
+        expect(await weights(store, named)).toEqual([[200], [205], [210]]);
+      }
+    });
+  });
+
   it('agree on one machine when they merged two into each other', async () => {
     const one = phone;
     const w = await start('2026-03-02');
