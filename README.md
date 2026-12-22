@@ -22,3 +22,12 @@ To rebuild `src/library/exercises.json` after changing the picks, download the s
 ```sh
 node scripts/build-library.ts path/to/exercises.json
 ```
+
+## FitNotes import
+
+To see what a FitNotes backup would import and how its exercise names match the library, without
+saving anything:
+
+```sh
+node scripts/try-fitnotes.ts path/to/backup.fitnotes
+```
