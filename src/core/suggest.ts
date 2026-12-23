@@ -22,7 +22,7 @@ export interface PlannedSet { weight: number; reps: number }
 /** Why the numbers are what they are. */
 export interface Reason<Mode> {
   mode: Mode;
-  daysAway: number | null;                                               // the gap that the mode comes from
+  daysAway: number | null;                                               // the break, or the gap when there was none
   rested: 'muscle' | 'exercise' | null;                                  // what had that gap, if it was a break
 }
 export interface Suggestion extends Reason<'none' | 'progress' | 'repeat' | 'lighter' | 'comeback'> {
@@ -145,7 +145,7 @@ export function suggestSets(input: SuggestInput): Suggestion {
 
 /** The top weight from before a long break that has not been reached again, if any. */
 export function comebackTarget(
-  { history, exerciseDates, muscleDates, step }: Pick<SuggestInput, 'history' | 'exerciseDates' | 'muscleDates' | 'step'>,
+  { history, exerciseDates, muscleDates, step }: Omit<SuggestInput, 'today' | 'repMin' | 'repMax' | 'minWeight'>,
 ): number | null {
   let target: number | null = null;
   counted(history, step).forEach((session, i, sessions) => {
