@@ -367,18 +367,24 @@ describe('a FitNotes import, then new workouts', () => {
     expect((await plan(w, '2026-03-05')).sets).toEqual([{ weight: 95, reps: 12 }, { weight: 115, reps: 10 }]);
     expect(await phone.store.workoutStarts()).toMatchObject([{ imported: true }]);
 
-    // The old machine has no gym, so it is not used until the owner attaches it.
+    // The old machine has no gym, so it is not used until the owner joins the new one to it.
     const [imported] = await phone.store.machinesAt(PRESS, null);
-    const machineId = await machineOf(await log(w, [[190, 8]], { exerciseId: PRESS }));
-    expect(machineId).not.toBe(imported.id);
-    await phone.store.mergeMachines(imported.id, machineId);
+    const unnamed = await machineOf(await log(w, [[190, 8]], { exerciseId: PRESS }));
+    expect(unnamed).not.toBe(imported.id);
+    await phone.store.mergeMachines(unnamed, imported.id);
     expect(await phone.store.machinesAt(PRESS, null)).toEqual([]);
-    expect(await plan(w, '2026-03-05', { exerciseId: PRESS, machineId })).toMatchObject({ sets: [{ weight: 180, reps: 11 }] });
+    expect(await phone.store.machinesAt(PRESS, 'gymA')).toMatchObject([{ id: imported.id, name: 'Seated Press' }]);
+    const what = { exerciseId: PRESS, machineId: imported.id };
+    expect(await plan(w, '2026-03-05', what)).toMatchObject({ sets: [{ weight: 180, reps: 11 }] });
 
     // A later backup adds its new sets to the same machine.
     const more = { ...fitnotes, sets: [...fitnotes.sets, { ...fitnotes.sets[2], id: 4, date: '2026-03-04', weightLb: 185 }] };
     expect(await importFitnotes(phone.db, more, choices, 'UTC')).toMatchObject({ sets: 1 });
-    expect((await plan(w, '2026-03-05', { exerciseId: PRESS, machineId })).sets).toEqual([{ weight: 185, reps: 11 }]);
+    expect((await plan(w, '2026-03-05', what)).sets).toEqual([{ weight: 185, reps: 11 }]);
+    // Sets logged without a machine still go to it.
+    const later = await start('2026-03-08');
+    await log(later, [[185, 11]], { exerciseId: PRESS });
+    expect((await plan(await start('2026-03-10'), '2026-03-10', what)).sets).toEqual([{ weight: 185, reps: 12 }]);
   });
 });
 
