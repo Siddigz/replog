@@ -203,6 +203,19 @@ describe('breaks by muscle', () => {
       .toMatchObject({ mode: 'progress', sets: [{}, { weight: 135, reps: 9 }] });
   });
 
+  it('bring back the old bench once the chest was trained again for 4 weeks', async () => {
+    await log(await start(first), [[45, 12], [135, 8]]);
+    const back = addDays(first, 40);
+    for (let days = 0; days < 28; days += 7) {
+      await log(await start(addDays(back, days)), [[60, 10]], { exerciseId: DUMBBELL });
+    }
+    const [before, on] = [addDays(back, 27), addDays(back, 28)];
+    expect(await plan(await start(before), before))
+      .toMatchObject({ mode: 'lighter', daysAway: 40, rested: 'muscle', sets: [{}, { weight: 120, reps: 8 }] });
+    expect(await plan(await start(on), on))
+      .toMatchObject({ mode: 'repeat', rested: 'exercise', sets: [{}, { weight: 135, reps: 8 }] });
+  });
+
   it('go lighter with no chest at all, then climb back', async () => {
     await log(await start(first), [[45, 12], [135, 8]]);
     await weekly(ROW);

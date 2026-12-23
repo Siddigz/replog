@@ -381,6 +381,56 @@ describe('breaks by muscle', () => {
   });
 });
 
+describe('a break the muscle has recovered from', () => {
+  const bench = [s('2026-01-01', [100, 12], [135, 8])];
+  const lastTime = [{ weight: 100, reps: 12 }, { weight: 135, reps: 8 }];
+  const backOn = addDays('2026-01-01', 40);
+  /** The chest trained weekly from the day it came back until the given number of days later. */
+  const weeklyFor = (days: number): LocalDate[] =>
+    Array.from({ length: Math.ceil(days / 7) }, (_, i) => addDays(backOn, 7 * i));
+  const after = (days: number) =>
+    go(bench, addDays(backOn, days), { muscleDates: ['2026-01-01', ...weeklyFor(days)] });
+
+  it('no longer makes the exercise lighter', () => {
+    expect(after(25 * 7)).toEqual({ sets: lastTime, topIndex: 1, daysAway: 215, rested: 'exercise', mode: 'repeat' });
+  });
+
+  it('is one with training again for 28 days, not 27', () => {
+    expect(after(27)).toMatchObject({
+      mode: 'lighter', daysAway: 40, rested: 'muscle', sets: [{ weight: 90, reps: 12 }, { weight: 120, reps: 8 }],
+    });
+    expect(after(28)).toMatchObject({ mode: 'repeat', daysAway: 68, rested: 'exercise', sets: lastTime });
+  });
+
+  it('leaves a later break to decide, though it was shorter', () => {
+    // 60 days off, 5 weeks of training, 35 days off, then training again for a week.
+    const weeks = [60, 67, 74, 81, 88, 95, 130, 137].map((days) => addDays('2026-01-01', days));
+    expect(go(bench, addDays('2026-01-01', 138), { muscleDates: ['2026-01-01', ...weeks] }))
+      .toMatchObject({ mode: 'lighter', daysAway: 35, rested: 'muscle', sets: [{}, { weight: 120 }] });
+  });
+
+  it('is not made by one session with another month off after it', () => {
+    expect(go(bench, addDays(backOn, 31), { muscleDates: ['2026-01-01', backOn] }))
+      .toMatchObject({ mode: 'lighter', daysAway: 31, rested: 'muscle', sets: [{}, { weight: 120 }] });
+  });
+
+  it('leaves a comeback already started to go on step by step', () => {
+    const history = [...bench, s(backOn, [110, 8, 8])];
+    const today = addDays(backOn, 35);
+    const more = { exerciseDates: [...datesOf(history), addDays(backOn, 30)], muscleDates: weeklyFor(35) };
+    expect(go(history, today, more)).toMatchObject({ mode: 'comeback', sets: [{ weight: 115, reps: 8 }] });
+  });
+
+  it('no longer makes a hold shorter', () => {
+    const hold = (days: number) => suggestHold({
+      last: { date: '2026-01-01', seconds: [60] }, exerciseDates: ['2026-01-01'],
+      muscleDates: ['2026-01-01', ...weeklyFor(days)], today: addDays(backOn, days),
+    });
+    expect(hold(27)).toEqual({ seconds: 55, daysAway: 40, rested: 'muscle', mode: 'lighter' });
+    expect(hold(28)).toEqual({ seconds: 60, daysAway: 68, rested: 'exercise', mode: 'repeat' });
+  });
+});
+
 describe('shareMuscle', () => {
   it('takes one muscle in common', () => {
     expect(shareMuscle(['chest'], ['triceps', 'chest'])).toBe(true);

@@ -19,11 +19,15 @@ export interface SuggestInput extends Training {
   minWeight?: number | null;                                             // with no plates on, if it takes them
 }
 export interface PlannedSet { weight: number; reps: number }
-/** Why the numbers are what they are. */
+/**
+ * Why the numbers are what they are. `daysAway` is the length in days of the gap in training that decided,
+ * and `rested` is what had it, or null if it was too short to be a break. The gap may already be over, so say
+ * "after 40 days without chest", never "40 days since you last trained chest".
+ */
 export interface Reason<Mode> {
   mode: Mode;
-  daysAway: number | null;                                               // the break, or the gap when there was none
-  rested: 'muscle' | 'exercise' | null;                                  // what had that gap, if it was a break
+  daysAway: number | null;                                               // null with no history
+  rested: 'muscle' | 'exercise' | null;
 }
 export interface Suggestion extends Reason<'none' | 'progress' | 'repeat' | 'lighter' | 'comeback'> {
   sets: PlannedSet[];                                                    // empty with no history
@@ -37,6 +41,8 @@ export interface HoldSuggestion extends Reason<'none' | 'progress' | 'repeat' | 
 const SHORT_BREAK_DAYS = 14;
 // A break longer than this makes the weights lighter and starts a comeback.
 const LONG_BREAK_DAYS = 28;
+// Training again for this long makes up for a break.
+const RECOVERY_DAYS = 28;
 const HOLD_STEP = 5;                      // seconds
 
 /** The first of the heaviest sets. */
@@ -55,7 +61,7 @@ function loadable(set: PastSet, step: number): PastSet {
 }
 
 /** The sessions as suggestions see them: only sets with reps, and only sessions with such sets. */
-function counted(history: PastSession[], step: number): PastSession[] {
+function counted({ history, step }: Pick<SuggestInput, 'history' | 'step'>): PastSession[] {
   return history
     .map(({ date, sets }) => ({ date, sets: sets.filter((set) => set.reps > 0).map((set) => loadable(set, step)) }))
     .filter((session) => session.sets.length > 0);
@@ -70,11 +76,15 @@ export function shareMuscle(a: Muscle[], b: Muscle[]): boolean {
   return a.some((muscle) => b.includes(muscle)) || (a.some(isBack) && b.some(isBack));
 }
 
-/** The most days between training from one date to another, however short the rest of the gaps. */
-function longestGap(from: LocalDate, to: LocalDate, trained: LocalDate[]): number {
-  const dates = [from, ...trained.filter((date) => date > from && date < to), to];
-  return dates.reduce((longest, date, i) => (i === 0 ? 0 : Math.max(longest, daysBetween(dates[i - 1], date))), 0);
+interface Gap { days: number; end: LocalDate }
+
+/** The gaps in training from one date to another. The last one ends at the second date. */
+function gapsBetween(from: LocalDate, to: LocalDate, trained: LocalDate[]): Gap[] {
+  const ends = [...trained.filter((date) => date > from && date < to), to];
+  return ends.map((end, i) => ({ days: daysBetween(ends[i - 1] ?? from, end), end }));
 }
+
+const longest = (gaps: Gap[]): number => Math.max(0, ...gaps.map(({ days }) => days));
 
 function lighterFactor(daysAway: number): number {
   if (daysAway > 112) return 0.7;
@@ -82,11 +92,15 @@ function lighterFactor(daysAway: number): number {
   return 0.9;
 }
 
-/** The break since a session, or 'progress' if there was none. Only the muscle's rest makes the weights lighter. */
+/**
+ * The break since a session, or 'progress' if there was none. Only the muscle's rest makes the weights lighter,
+ * and only until it has been trained again for long enough.
+ */
 function breakSince(
   last: LocalDate, { exerciseDates, muscleDates, today }: Training,
 ): Reason<'progress' | 'repeat' | 'lighter'> {
-  const muscleGap = longestGap(last, today, muscleDates ?? exerciseDates);
+  const gaps = gapsBetween(last, today, muscleDates ?? exerciseDates);
+  const muscleGap = longest(gaps.filter(({ end }) => daysBetween(end, today) < RECOVERY_DAYS));
   if (muscleGap > SHORT_BREAK_DAYS) {
     return {
       mode: muscleGap > LONG_BREAK_DAYS ? 'lighter' : 'repeat',
@@ -102,7 +116,7 @@ function breakSince(
 
 export function suggestSets(input: SuggestInput): Suggestion {
   const { repMin, repMax, step } = input;
-  const last = counted(input.history, step).at(-1);
+  const last = counted(input).at(-1);
   if (!last) return { sets: [], topIndex: -1, mode: 'none', daysAway: null, rested: null };
 
   const reason = breakSince(last.date, input);
@@ -145,12 +159,12 @@ export function suggestSets(input: SuggestInput): Suggestion {
 
 /** The top weight from before a long break that has not been reached again, if any. */
 export function comebackTarget(
-  { history, exerciseDates, muscleDates, step }: Omit<SuggestInput, 'today' | 'repMin' | 'repMax' | 'minWeight'>,
+  { exerciseDates, muscleDates, ...past }: Omit<SuggestInput, 'today' | 'repMin' | 'repMax' | 'minWeight'>,
 ): number | null {
   let target: number | null = null;
-  counted(history, step).forEach((session, i, sessions) => {
+  counted(past).forEach((session, i, sessions) => {
     const previous = sessions[i - 1];
-    if (previous && longestGap(previous.date, session.date, muscleDates ?? exerciseDates) > LONG_BREAK_DAYS) {
+    if (previous && longest(gapsBetween(previous.date, session.date, muscleDates ?? exerciseDates)) > LONG_BREAK_DAYS) {
       target = Math.max(target ?? 0, topWeight(previous));
     }
     if (target !== null && topWeight(session) >= target) target = null;
@@ -171,12 +185,12 @@ export function nextPlanned(planned: PlannedSet[], logged: PlannedSet[]): Planne
 export function suggestHold(
   { last, ...training }: Training & { last: { date: LocalDate; seconds: number[] } | null },
 ): HoldSuggestion {
-  const longest = Math.max(0, ...(last?.seconds ?? []));
-  if (!last || longest === 0) return { seconds: null, mode: 'none', daysAway: null, rested: null };
+  const held = Math.max(0, ...(last?.seconds ?? []));
+  if (!last || held === 0) return { seconds: null, mode: 'none', daysAway: null, rested: null };
   const reason = breakSince(last.date, training);
-  if (reason.mode === 'progress') return { seconds: longest + HOLD_STEP, ...reason };
-  if (reason.mode === 'repeat') return { seconds: longest, ...reason };
+  if (reason.mode === 'progress') return { seconds: held + HOLD_STEP, ...reason };
+  if (reason.mode === 'repeat') return { seconds: held, ...reason };
   // A short hold can round to nothing; last time's is kept instead.
-  const shorter = roundToStep(longest * lighterFactor(reason.daysAway!), HOLD_STEP) || longest;
-  return { seconds: Math.min(shorter, longest), ...reason };
+  const shorter = roundToStep(held * lighterFactor(reason.daysAway!), HOLD_STEP) || held;
+  return { seconds: Math.min(shorter, held), ...reason };
 }
