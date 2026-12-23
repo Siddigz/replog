@@ -310,6 +310,15 @@ describe('kilograms and pounds', () => {
     expect(exact[1].weight).toBeCloseTo(132.277, 3);
   });
 
+  it('never suggests less than the empty weight of a machine marked in kg', async () => {
+    const machineId = await phone.store.put('machines', {
+      exercise_id: PRESS, name: 'Press 1', plates: 1, empty_weight: 17, empty_unit: 'kg',
+    });
+    const what = { exerciseId: PRESS, machineId };
+    await log(await start('2026-03-02'), [[17, 10]], { ...what, unit: 'kg' });
+    expect((await plan(await start('2026-03-05'), '2026-03-05', what)).sets).toEqual([{ weight: 37.5, reps: 11 }]);
+  });
+
   it('uses the unit and step of a machine marked in kg', async () => {
     const machineId = await phone.store.put('machines', {
       exercise_id: PRESS, name: 'Press 1', unit: 'kg', step: 7, step_unit: 'kg',

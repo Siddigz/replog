@@ -1,4 +1,5 @@
 import { daysBetween } from './dates';
+import { SMALLEST } from './setup';
 import type { LocalDate, Muscle } from './types';
 import { roundToStep } from './units';
 
@@ -55,15 +56,19 @@ function topWeight(session: PastSession): number {
 }
 
 /** A converted weight can fall between steps, so it is rounded to one a machine or bar can be set to. */
-function loadable(set: PastSet, step: number): PastSet {
+function loadable(set: PastSet, step: number, minWeight: number): PastSet {
   if (!set.converted || set.weight <= 0) return set;
-  return { ...set, weight: Math.max(roundToStep(set.weight, step), step) };
+  // The empty weight may itself be converted, so the two are compared as finely as that is rounded.
+  const least = roundToStep(set.weight, SMALLEST) >= minWeight ? minWeight : 0;
+  return { ...set, weight: Math.max(roundToStep(set.weight, step), step, least) };
 }
 
 /** The sessions as suggestions see them: only sets with reps, and only sessions with such sets. */
-function counted({ history, step }: Pick<SuggestInput, 'history' | 'step'>): PastSession[] {
+function counted({ history, step, minWeight }: Pick<SuggestInput, 'history' | 'step' | 'minWeight'>): PastSession[] {
   return history
-    .map(({ date, sets }) => ({ date, sets: sets.filter((set) => set.reps > 0).map((set) => loadable(set, step)) }))
+    .map(({ date, sets }) => ({
+      date, sets: sets.filter((set) => set.reps > 0).map((set) => loadable(set, step, minWeight ?? 0)),
+    }))
     .filter((session) => session.sets.length > 0);
 }
 
@@ -159,7 +164,7 @@ export function suggestSets(input: SuggestInput): Suggestion {
 
 /** The top weight from before a long break that has not been reached again, if any. */
 export function comebackTarget(
-  { exerciseDates, muscleDates, ...past }: Omit<SuggestInput, 'today' | 'repMin' | 'repMax' | 'minWeight'>,
+  { exerciseDates, muscleDates, ...past }: Omit<SuggestInput, 'today' | 'repMin' | 'repMax'>,
 ): number | null {
   let target: number | null = null;
   counted(past).forEach((session, i, sessions) => {

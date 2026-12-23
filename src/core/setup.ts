@@ -22,7 +22,7 @@ export interface Setup {
 export const DEFAULT_STEP: Record<Unit, number> = { lb: 5, kg: 2.5 };
 export const DEFAULT_BAR: Record<Unit, number> = { lb: 45, kg: 20 };
 
-const SMALLEST = 0.25;                    // converted steps and empty weights are rounded to this
+export const SMALLEST = 0.25;             // converted steps and empty weights are rounded to this
 
 /** A weight given in one unit, as a sensible one in another. With no unit it is already in the other. */
 function inUnit(weight: number, from: Unit | null, to: Unit): number {

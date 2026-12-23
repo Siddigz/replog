@@ -272,6 +272,21 @@ describe('converted weights', () => {
     expect(target([s('2026-01-01', [135, 8]), converted('2026-03-01', [134.48, 8])])).toBeNull();
   });
 
+  it('are not rounded below the empty weight', () => {
+    // 17 kg is 37.48 lb, and as an empty weight it is taken as 37.5 lb.
+    const history = [converted('2026-01-01', [37.48, 10])];
+    const weight = (today: LocalDate) => go(history, today, { minWeight: 37.5 }).sets[0].weight;
+    expect([weight('2026-01-04'), weight('2026-01-16'), weight('2026-01-30')]).toEqual([37.5, 37.5, 37.5]);
+    expect(comebackTarget({
+      history: [...history, s('2026-03-01', [35, 8])], exerciseDates: [], muscleDates: null, step: 5, minWeight: 37.5,
+    })).toBe(37.5);
+  });
+
+  it('stay below the empty weight when they were lighter than it', () => {
+    expect(go([converted('2026-07-02', [22.05, 10], [110.23, 10])], '2026-07-05', { minWeight: 45 }).sets[0].weight)
+      .toBe(20);
+  });
+
   it('leave a weight entered in the asked unit as it is', () => {
     expect(go([s('2026-07-02', [52, 10])], '2026-07-05').sets).toEqual([{ weight: 52, reps: 11 }]);
   });
