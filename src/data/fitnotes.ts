@@ -206,20 +206,30 @@ export async function importFitnotes(
       return id;
     }
 
-    const machines = new Set<string>();                    // those made or brought back already
-    async function machineFor(exerciseId: string): Promise<string | null> {
+    const machines = new Map<number, string>();            // those made or brought back already
+    /** The machine a set goes to. The owner names machines in FitNotes, so each exercise there has its own. */
+    async function machineFor(fitnotesId: number, exerciseId: string): Promise<string | null> {
       // The kind as it is now: the owner may have changed that of an exercise added earlier.
       const { kind } = (await store.get<{ kind: Kind }>('exercises', exerciseId))!;
       if (!usesMachines(kind)) return null;
-      const machineId = `fn-m-${exerciseId}`;
-      if (machines.has(machineId)) return machineId;
-      machines.add(machineId);
+      const ready = machines.get(fitnotesId);
+      if (ready !== undefined) return ready;
 
-      const group = (await machineGroups(target, exerciseId)).get(machineId);
-      if (!group) await store.put('machines', { id: machineId, exercise_id: exerciseId });
-      // The sets would not be seen on a deleted machine, or on one merged into a deleted one. The time is
-      // just newer than the deletion's, so that syncing cannot bring the deletion back.
-      else {
+      const groups = await machineGroups(target);
+      let machineId = `fn-m-${fitnotesId}`;
+      let group = groups.get(machineId);
+      // Matched to another exercise earlier, or moved to one. That machine keeps its sets, and another is used.
+      while (group && group.end.exercise_id !== exerciseId) {
+        machineId += `|${exerciseId}`;
+        group = groups.get(machineId);
+      }
+      machines.set(fitnotesId, machineId);
+
+      if (!group) {
+        await store.put('machines', { id: machineId, exercise_id: exerciseId, name: names.get(fitnotesId)! });
+      } else {
+        // The sets would not be seen on a deleted machine, or on one merged into a deleted one. The time is
+        // just newer than the deletion's, so that syncing cannot bring the deletion back.
         await target.run(
           'UPDATE machines SET deleted = 0, updated_at = updated_at + 1, dirty = 1 WHERE id IN (?, ?) AND deleted = 1',
           [machineId, group.end.id]);
@@ -267,8 +277,8 @@ export async function importFitnotes(
         }
         // A workout already there keeps its ended_at, so a set added later can be logged just after it.
         await store.put('sets', {
-          id, workout_id: workoutId, exercise_id: exerciseId, machine_id: await machineFor(exerciseId), position,
-          weight: set.weightLb, unit: 'lb', reps: set.reps, seconds: set.seconds,
+          id, workout_id: workoutId, exercise_id: exerciseId, machine_id: await machineFor(set.exerciseId, exerciseId),
+          position, weight: set.weightLb, unit: 'lb', reps: set.reps, seconds: set.seconds,
           suggested_reps: null, logged_at: noon + position,
         });
         added.sets++;

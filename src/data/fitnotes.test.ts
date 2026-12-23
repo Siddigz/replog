@@ -440,16 +440,92 @@ describe('importFitnotes', () => {
     await store.put('exercises', { id: 'fn-ex-1', kind });
     await sourceSet(2);
     await run({ 1: 'new' });
-    expect(await row('machines', 'fn-m-fn-ex-1')).toMatchObject({ exercise_id: 'fn-ex-1', deleted: 0 });
-    expect((await row('sets', 'fn-set-2')).machine_id).toBe('fn-m-fn-ex-1');
+    expect(await row('machines', 'fn-m-1')).toMatchObject({ exercise_id: 'fn-ex-1', name: 'Flat Press', deleted: 0 });
+    expect((await row('sets', 'fn-set-2')).machine_id).toBe('fn-m-1');
   });
 
-  it.each(['legPress', 'pulldown'])('puts sets of %s on an unnamed machine', async (chosen) => {
-    await benchSets(1);
+  const pressWeights = async (machineId: string) =>
+    (await store.history({ exerciseId: 'legPress', machineId }, 'lb')).map((s) => s.sets.map((set) => set.weight));
+
+  it.each(['legPress', 'pulldown'])('puts sets of %s on a machine named as in FitNotes, in no gym', async (chosen) => {
+    const name = ' Blue  press (row 2) ';
+    await sourceExercise(1, name);
+    await sourceSet(1);
     await run({ 1: chosen });
-    expect(await row('machines', `fn-m-${chosen}`)).toMatchObject({ exercise_id: chosen, name: null });
-    expect((await row('sets', 'fn-set-1')).machine_id).toBe(`fn-m-${chosen}`);
+    expect(await rows('machines')).toMatchObject([{ id: 'fn-m-1', exercise_id: chosen, name }]);
+    expect((await row('sets', 'fn-set-1')).machine_id).toBe('fn-m-1');
     expect(await rows('machine_gyms')).toEqual([]);
+    expect(await store.machinesAt(chosen, null)).toMatchObject([{ id: 'fn-m-1', name }]);
+  });
+
+  it('gives two FitNotes exercises of one exercise a machine each, with separate histories', async () => {
+    await sourceExercise(1, 'Press Blue');
+    await sourceExercise(2, 'Press Red');
+    await sourceSet(1);
+    await sourceSet(2, { exercise_id: 2, metric_weight: 40 });
+    await sourceSet(3);
+    await run({ 1: 'legPress', 2: 'legPress' });
+    expect((await store.machinesAt('legPress', null)).map(({ id, name }) => [id, name]))
+      .toEqual([['fn-m-1', 'Press Blue'], ['fn-m-2', 'Press Red']]);
+    expect(await pressWeights('fn-m-1')).toEqual([[44, 44]]);
+    expect(await pressWeights('fn-m-2')).toEqual([[88]]);
+  });
+
+  it('never renames a machine that the owner renamed', async () => {
+    await benchSets(1);
+    await run({ 1: 'legPress' });
+    await store.put('machines', { id: 'fn-m-1', name: 'Mine' });
+    await sourceSet(2);
+    await run({ 1: 'legPress' });
+    expect(await rows('machines')).toMatchObject([{ id: 'fn-m-1', name: 'Mine', updated_at: 5000 }]);
+    expect(await pressWeights('fn-m-1')).toEqual([[44, 44]]);
+  });
+
+  it('leaves a deleted machine deleted when there are no new sets', async () => {
+    await benchSets(1);
+    await run({ 1: 'legPress' });
+    await store.remove('machines', 'fn-m-1');
+    await run({ 1: 'legPress' });
+    expect(await row('machines', 'fn-m-1')).toMatchObject({ deleted: 1 });
+  });
+
+  it('uses a machine of the new exercise after a change of match, and the first one after a change back', async () => {
+    await benchSets(1);
+    await run({ 1: 'legPress' });
+    await sourceSet(2);
+    await run({ 1: 'pulldown' });
+    await sourceSet(3);
+    await run({ 1: 'pulldown' });
+    await sourceSet(4);
+    await run({ 1: 'legPress' });
+    expect((await rows('sets')).map((s) => [s.exercise_id, s.machine_id])).toEqual([
+      ['legPress', 'fn-m-1'], ['pulldown', 'fn-m-1|pulldown'], ['pulldown', 'fn-m-1|pulldown'], ['legPress', 'fn-m-1'],
+    ]);
+    expect(await rows('machines')).toMatchObject([
+      { id: 'fn-m-1', exercise_id: 'legPress', name: 'Flat Press' },
+      { id: 'fn-m-1|pulldown', exercise_id: 'pulldown', name: 'Flat Press' },
+    ]);
+  });
+
+  it('does not touch the deleted machine of another exercise', async () => {
+    await benchSets(1);
+    await run({ 1: 'legPress' });
+    await store.remove('machines', 'fn-m-1');
+    await sourceSet(2);
+    await run({ 1: 'pulldown' });
+    expect(await row('machines', 'fn-m-1')).toMatchObject({ exercise_id: 'legPress', deleted: 1 });
+    expect((await row('sets', 'fn-set-2')).machine_id).toBe('fn-m-1|pulldown');
+  });
+
+  it('never uses a machine that the owner moved to another exercise', async () => {
+    await benchSets(1);
+    await run({ 1: 'legPress' });
+    await store.put('machines', { id: 'fn-m-1', exercise_id: 'pulldown' });
+    await store.put('machines', { id: 'fn-m-1|legPress', exercise_id: 'pulldown' });
+    await sourceSet(2);
+    await run({ 1: 'legPress' });
+    const { machine_id: machineId } = await row('sets', 'fn-set-2');
+    expect(await row('machines', String(machineId))).toMatchObject({ exercise_id: 'legPress' });
   });
 
   it('gives a free weight no machine', async () => {
@@ -495,17 +571,14 @@ describe('importFitnotes', () => {
     expect(await rows('workouts')).toEqual([]);
   });
 
-  const pressWeights = async (machineId: string) =>
-    (await store.history({ exerciseId: 'legPress', machineId }, 'lb')).map((s) => s.sets.map((set) => set.weight));
-
   it('keeps using a merged machine, whose sets show on the other', async () => {
     await benchSets(1);
     await run({ 1: 'legPress' });
     await store.put('machines', { id: 'mine', exercise_id: 'legPress', name: 'Mine' });
-    await store.mergeMachines('fn-m-legPress', 'mine');
+    await store.mergeMachines('fn-m-1', 'mine');
     await sourceSet(2);
     await run({ 1: 'legPress' });
-    expect((await row('sets', 'fn-set-2')).machine_id).toBe('fn-m-legPress');
+    expect((await row('sets', 'fn-set-2')).machine_id).toBe('fn-m-1');
     expect(await pressWeights('mine')).toEqual([[44, 44]]);
   });
 
@@ -513,7 +586,7 @@ describe('importFitnotes', () => {
     await benchSets(1);
     await run({ 1: 'legPress' });
     await store.put('machines', { id: 'mine', exercise_id: 'legPress', name: 'Mine' });
-    await store.mergeMachines('fn-m-legPress', 'mine');
+    await store.mergeMachines('fn-m-1', 'mine');
     await store.remove('machines', 'mine');
     const before = await row('machines', 'mine');
     await sourceSet(2);
@@ -525,11 +598,11 @@ describe('importFitnotes', () => {
   it('writes a revived machine as just newer than its deletion', async () => {
     await benchSets(1);
     await run({ 1: 'legPress' });
-    await store.remove('machines', 'fn-m-legPress');      // the store's clock reads 5000
+    await store.remove('machines', 'fn-m-1');      // the store's clock reads 5000
     await store.remove('sets', 'fn-set-1');
     await sourceSet(2);
     await run({ 1: 'legPress' });
-    expect(await row('machines', 'fn-m-legPress')).toMatchObject({ deleted: 0, updated_at: 5001, dirty: 1 });
+    expect(await row('machines', 'fn-m-1')).toMatchObject({ deleted: 0, updated_at: 5001, dirty: 1 });
     expect((await row('sets', 'fn-set-2')).updated_at).toBe(0);
   });
 

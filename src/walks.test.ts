@@ -369,6 +369,53 @@ describe('a FitNotes import, then new workouts', () => {
   });
 });
 
+describe('a FitNotes import of two machines of one exercise', () => {
+  it('keeps them apart, by the names the owner gave them there', async () => {
+    const press = (id: number, exerciseId: number, date: LocalDate, weightLb: number) =>
+      ({ id, exerciseId, date, weightLb, reps: 10, seconds: null });
+    const backup: FitnotesData = {
+      exercises: [
+        { id: 7, name: 'Leg Press Blue', measure: 'reps', sets: 2 },
+        { id: 8, name: 'Leg Press Red', measure: 'reps', sets: 1 },
+      ],
+      sets: [press(1, 7, '2026-03-02', 180), press(2, 8, '2026-03-04', 250), press(3, 7, '2026-03-06', 185)],
+      bodyWeights: [],
+    };
+    const choices = new Map([[7, PRESS], [8, PRESS]]);
+    await importFitnotes(phone.db, backup, choices, 'UTC');
+    const [blue, red] = await phone.store.machinesAt(PRESS, null);
+    expect([blue.name, red.name]).toEqual(['Leg Press Blue', 'Leg Press Red']);
+
+    // Each goes on from its own last time, and is at a gym once used there.
+    const w = await start('2026-03-09');
+    const top = async (machineId: string) => (await plan(w, '2026-03-09', { exerciseId: PRESS, machineId })).sets;
+    expect(await top(blue.id)).toEqual([{ weight: 185, reps: 11 }]);
+    expect(await top(red.id)).toEqual([{ weight: 250, reps: 11 }]);
+    await log(w, [[185, 11, 11]], { exerciseId: PRESS, machineId: blue.id });
+    expect((await phone.store.machinesAt(PRESS, 'gymA')).map((m) => m.id)).toEqual([blue.id]);
+    expect((await phone.store.machinesAt(PRESS, null)).map((m) => m.id)).toEqual([red.id]);
+
+    // The owner used the other without picking it, then joins the two. The name stays.
+    const unnamed = await machineOf(await log(w, [[255, 8]], { exerciseId: PRESS }));
+    await phone.store.mergeMachines(unnamed, red.id);
+    expect((await phone.store.machinesAt(PRESS, 'gymA')).map((m) => m.name)).toEqual(['Leg Press Blue', 'Leg Press Red']);
+
+    // A later backup adds to each, and changes no name.
+    await phone.store.put('machines', { id: blue.id, name: 'Blue' });
+    const later = { ...backup, sets: [...backup.sets, press(4, 7, '2026-03-10', 190), press(5, 8, '2026-03-10', 260)] };
+    expect(await importFitnotes(phone.db, later, choices, 'UTC')).toMatchObject({ sets: 2 });
+    const weights = async (machineId: string) => (await phone.store.history({ exerciseId: PRESS, machineId }, 'lb'))
+      .map((session) => session.sets.map((set) => set.weight));
+    expect(await weights(blue.id)).toEqual([[180], [185], [185], [190]]);
+    expect(await weights(red.id)).toEqual([[250], [255], [260]]);
+    expect((await phone.store.machinesAt(PRESS, 'gymA')).map((m) => m.name)).toEqual(['Blue', 'Leg Press Red']);
+
+    const restored = await newPhone('two');
+    await importJson(restored.db, await exportJson(phone.db));
+    expect(await exportJson(restored.db)).toBe(await exportJson(phone.db));
+  });
+});
+
 describe('two phones', () => {
   it('end up the same after both changed things offline', async () => {
     const one = phone;

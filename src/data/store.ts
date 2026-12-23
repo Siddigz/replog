@@ -152,7 +152,7 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
 
     const links = await db.all<{ machine_id: string }>(
       'SELECT machine_id FROM machine_gyms WHERE gym_id = ? AND deleted = 0', [gymId]);
-    // With no gym, only those made here count, so that an imported one is never picked silently.
+    // With no gym, only those made here count, so that no other machine without a gym is picked silently.
     const here = unnamed.filter((id) => (gymId === null
       ? id === usual || id.startsWith(`${usual}|`)
       : links.some((link) => link.machine_id === id)));
