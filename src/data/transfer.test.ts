@@ -34,7 +34,9 @@ async function fill(into: Store): Promise<void> {
   await into.put('exercises', {
     id: 'press', name: 'Press', kind: 'machine', primary_muscles: '["chest"]', step: 2.5, step_unit: 'kg',
   });
-  await into.put('machines', { id: 'm1', exercise_id: 'press', plates: 1, empty_weight: 17.5, empty_unit: 'kg' });
+  await into.put('machines', {
+    id: 'm1', exercise_id: 'press', plates: 1, empty_weight: 17.5, empty_unit: 'kg', photo: 'm1.jpg',
+  });
   await into.put('machine_gyms', { machine_id: 'm1', gym_id: 'gymA' });
   await into.put('exercise_gyms', { exercise_id: 'press', gym_id: 'gymA', available: 1 });
   await into.put('workouts', { id: 'w1', gym_id: 'gymA', date: '2026-03-01', started_at: 500 });
@@ -387,6 +389,10 @@ describe('importJson', () => {
     ['machines', 'plates', 2],
     ['machines', 'empty_weight', -1],
     ['machines', 'empty_unit', 'stone'],
+    ['machines', 'photo', '../m1.jpg'],
+    ['machines', 'photo', 'a\\b.jpg'],
+    ['machines', 'photo', '..'],
+    ['machines', 'photo', 5],
     ['machines', 'step', 0],
     ['machines', 'step_unit', 'stone'],
     ['gyms', 'lat', 90.5],

@@ -21,6 +21,8 @@ type Rule = (value: unknown) => boolean;
 
 const within = (allowed: object): Rule => (value) => typeof value === 'string' && Object.hasOwn(allowed, value);
 const flag: Rule = (value) => value === 0 || value === 1;
+// A name with no folder, so that it cannot point elsewhere on the phone. Its type is checked first.
+const fileName: Rule = (value) => /^[^/\\]+$/.test(value as string) && value !== '.' && value !== '..';
 // Used for number columns only, whose type is checked first.
 const notNegative: Rule = (value) => (value as number) >= 0;
 const positive: Rule = (value) => (value as number) > 0;
@@ -71,6 +73,7 @@ const RULES: Record<string, Rule> = {
   bar_weight: positive,
   rep_min: positive,
   rep_max: positive,
+  photo: fileName,
   lat: upTo(90),
   lon: upTo(180),
   primary_muscles: muscles,
