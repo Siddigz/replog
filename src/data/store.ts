@@ -1,6 +1,7 @@
 import type { Candidate, DoneExercise } from '../core/next';
+import { shareMuscle } from '../core/suggest';
 import type { PastSession } from '../core/suggest';
-import type { Kind, LocalDate, Unit } from '../core/types';
+import type { Kind, LocalDate, Muscle, Unit } from '../core/types';
 import { convert } from '../core/units';
 import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
@@ -40,6 +41,11 @@ export interface Store {
   holds(of: { exerciseId: string; exceptWorkoutId?: string }): Promise<{ date: LocalDate; seconds: number[] }[]>;
   /** The dates an exercise was done on, on any machine, oldest first. */
   exerciseDates(exerciseId: string, exceptWorkoutId?: string): Promise<LocalDate[]>;
+  /**
+   * The dates its main muscles were trained on, by any exercise that mainly trains one of them, oldest
+   * first. Its own dates are among them. Null when it has no main muscles.
+   */
+  muscleDates(exerciseId: string, exceptWorkoutId?: string): Promise<LocalDate[] | null>;
   /** An exercise's machines at a gym, or those in no gym: unnamed ones first, then by name. */
   machinesAt(exerciseId: string, gymId: string | null): Promise<MachineChoice[]>;
   availableAt(gymId: string): Promise<Candidate[]>;
@@ -188,6 +194,18 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     return groups;
   }
 
+  /** The dates any of the exercises was done on, oldest first. */
+  async function datesOf(exerciseIds: string[], exceptWorkoutId: string | null): Promise<LocalDate[]> {
+    // A set of 0 reps or 0 seconds trains nothing, so it does not end a break.
+    const rows = await db.all<{ date: LocalDate }>(
+      `SELECT DISTINCT w.date FROM sets s JOIN workouts w ON w.id = s.workout_id
+       WHERE s.exercise_id IN (SELECT value FROM json_each(?))
+         AND s.deleted = 0 AND w.deleted = 0 AND w.id IS NOT ? AND (s.reps > 0 OR s.seconds > 0)
+       ORDER BY w.date`,
+      [JSON.stringify(exerciseIds), exceptWorkoutId]);
+    return rows.map((row) => row.date);
+  }
+
   async function exercisesWhere(condition: string, params: SqlValue[] = []): Promise<Candidate[]> {
     const rows = await db.all<{
       id: string; name: string; primary_muscles: string; secondary_muscles: string; common: number;
@@ -278,15 +296,16 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
       return sessions.map((sets) => ({ date: sets[0].date, seconds: sets.map((set) => set.seconds) }));
     },
 
-    async exerciseDates(exerciseId, exceptWorkoutId) {
-      // A set of 0 reps or 0 seconds trains nothing, so it does not end a break.
-      const rows = await db.all<{ date: LocalDate }>(
-        `SELECT DISTINCT w.date FROM sets s JOIN workouts w ON w.id = s.workout_id
-         WHERE s.exercise_id = ? AND s.deleted = 0 AND w.deleted = 0 AND w.id IS NOT ?
-           AND (s.reps > 0 OR s.seconds > 0)
-         ORDER BY w.date`,
-        [exerciseId, exceptWorkoutId ?? null]);
-      return rows.map((row) => row.date);
+    exerciseDates: (exerciseId, exceptWorkoutId) => datesOf([exerciseId], exceptWorkoutId ?? null),
+
+    async muscleDates(exerciseId, exceptWorkoutId) {
+      // Deleted exercises count too: the muscle was trained all the same.
+      const rows = await db.all<{ id: string; primary_muscles: string }>('SELECT id, primary_muscles FROM exercises');
+      const muscles = new Map(rows.map((row) => [row.id, JSON.parse(row.primary_muscles) as Muscle[]]));
+      const own = muscles.get(exerciseId) ?? [];
+      if (own.length === 0) return null;
+      const trainers = [...muscles].filter(([, primary]) => shareMuscle(own, primary)).map(([id]) => id);
+      return datesOf(trainers, exceptWorkoutId ?? null);
     },
 
     async machinesAt(exerciseId, gymId) {

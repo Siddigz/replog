@@ -1,6 +1,6 @@
 // Walks through whole weeks at the gym: the real store and the core rules, joined as the screens will join them.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addDays, daysBetween } from './core/dates';
+import { addDays } from './core/dates';
 import { suggestNext } from './core/next';
 import { platesPerSide, DEFAULT_PLATES } from './core/plates';
 import { isHoldRecord, isRecord } from './core/records';
@@ -57,6 +57,7 @@ async function plan(workoutId: string, today: LocalDate, what: What = {}, on = p
   return suggestSets({
     history: await on.store.history({ exerciseId, machineId, exceptWorkoutId: workoutId }, unit),
     exerciseDates: await on.store.exerciseDates(exerciseId, workoutId),
+    muscleDates: await on.store.muscleDates(exerciseId, workoutId),
     today, repMin: exercise.rep_min, repMax: exercise.rep_max, step, minWeight: bar,
   });
 }
@@ -178,6 +179,56 @@ describe('a long break and the way back', () => {
   });
 });
 
+describe('breaks by muscle', () => {
+  const [DUMBBELL, PULLDOWN, ROW, CURL] =
+    ['Dumbbell_Bench_Press', 'Wide-Grip_Lat_Pulldown', 'Bent_Over_Barbell_Row', 'Barbell_Curl'];
+  const first = '2026-01-05';
+  const today = addDays(first, 42);
+  /** Something each week, up to the week before today. */
+  const weekly = async (exerciseId: string): Promise<void> => {
+    for (let days = 7; days < 42; days += 7) await log(await start(addDays(first, days)), [[60, 10]], { exerciseId });
+  };
+
+  it('repeat the last bench while the chest was kept up, then go on as usual', async () => {
+    await log(await start(first), [[45, 12], [135, 8]]);
+    await weekly(DUMBBELL);
+    const w = await start(today);
+    const again = await plan(w, today);
+    expect(again).toMatchObject({
+      mode: 'repeat', daysAway: 42, rested: 'exercise', sets: [{ weight: 45, reps: 12 }, { weight: 135, reps: 8 }],
+    });
+    await log(w, again.sets.map(({ weight, reps }): Done => [weight, reps, reps]));
+    const next = addDays(today, 3);
+    expect(await plan(await start(next), next)).toMatchObject({ mode: 'progress', sets: [{}, { weight: 135, reps: 9 }] });
+  });
+
+  it('go lighter with no chest at all, then climb back', async () => {
+    await log(await start(first), [[45, 12], [135, 8]]);
+    await weekly(ROW);
+    const w = await start(today);
+    const lighter = await plan(w, today);
+    expect(lighter).toMatchObject({ mode: 'lighter', daysAway: 42, rested: 'muscle', sets: [{}, { weight: 120, reps: 8 }] });
+    // Other chest work earlier in the same workout does not end the break.
+    await log(w, [[50, 10]], { exerciseId: DUMBBELL });
+    expect(await plan(w, today)).toEqual(lighter);
+    await log(w, lighter.sets.map(({ weight, reps }): Done => [weight, reps, reps]));
+    const next = addDays(today, 3);
+    expect(await plan(await start(next), next)).toMatchObject({ mode: 'comeback', sets: [{}, { weight: 125, reps: 8 }] });
+  });
+
+  it('take rows as keeping up a pulldown, but not a curl', async () => {
+    const w = await start(first);
+    const machineId = await machineOf(await log(w, [[120, 10]], { exerciseId: PULLDOWN }));
+    await log(w, [[60, 10]], { exerciseId: CURL });
+    await weekly(ROW);
+    const back = await start(today);
+    expect(await plan(back, today, { exerciseId: PULLDOWN, machineId }))
+      .toMatchObject({ mode: 'repeat', rested: 'exercise', sets: [{ weight: 120, reps: 10 }] });
+    expect(await plan(back, today, { exerciseId: CURL }))
+      .toMatchObject({ mode: 'lighter', rested: 'muscle', sets: [{ weight: 55, reps: 10 }] });
+  });
+});
+
 describe('one exercise on machines at two gyms', () => {
   it('keeps their weights apart, but not their breaks', async () => {
     const atA = { exerciseId: PRESS, machineId: await machineOf(await log(await start('2026-01-05'), [[200, 10]], { exerciseId: PRESS })) };
@@ -239,8 +290,12 @@ describe('timed holds', () => {
     await holdFor(first, 30);
 
     const suggested = async (workoutId: string, today: LocalDate) => {
-      const last = (await phone.store.holds({ exerciseId: HANG, exceptWorkoutId: workoutId })).at(-1)!;
-      return suggestHold(last.seconds, daysBetween(last.date, today));
+      return suggestHold({
+        last: (await phone.store.holds({ exerciseId: HANG, exceptWorkoutId: workoutId })).at(-1)!,
+        exerciseDates: await phone.store.exerciseDates(HANG, workoutId),
+        muscleDates: await phone.store.muscleDates(HANG, workoutId),
+        today,
+      }).seconds;
     };
     const second = await start('2026-03-05');
     expect(await suggested(second, '2026-03-05')).toBe(45);

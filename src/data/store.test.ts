@@ -692,6 +692,70 @@ describe('exerciseDates', () => {
   });
 });
 
+describe('muscleDates', () => {
+  const trains = (id: string, primary: string[], secondary: string[] = []) => store.put('exercises', {
+    id, primary_muscles: JSON.stringify(primary), secondary_muscles: JSON.stringify(secondary),
+  });
+  const on = async (date: string, exerciseId: string, more: Partial<LogSet> = {}): Promise<string> =>
+    log(await workout(`w-${date}`, 'gymA', date), exerciseId, more);
+
+  beforeEach(async () => {
+    await trains('bench', ['chest'], ['triceps']);
+    await trains('pushUp', ['triceps', 'chest']);
+    await trains('legPress', ['quadriceps']);
+    await trains('pulldown', ['lats'], ['biceps']);
+  });
+
+  it('lists each date that a main muscle was trained on, by any exercise, oldest first', async () => {
+    await on('2026-03-05', 'bench');
+    await on('2026-03-05', 'pushUp');
+    await on('2026-03-01', 'pushUp');
+    await on('2026-03-03', 'legPress');
+    expect(await store.muscleDates('bench')).toEqual(['2026-03-01', '2026-03-05']);
+  });
+
+  it('leaves out exercises that only help with the muscle', async () => {
+    await exercise('curl', 'dumbbell', 1, { primary_muscles: '["biceps"]' });
+    await on('2026-03-01', 'curl');
+    await on('2026-03-03', 'pulldown');
+    expect(await store.muscleDates('curl')).toEqual(['2026-03-01']);
+  });
+
+  it('takes the lats, middle back and traps as one', async () => {
+    await exercise('row', 'barbell', 1, { primary_muscles: '["middle back"]' });
+    await exercise('shrug', 'barbell', 1, { primary_muscles: '["traps"]' });
+    await on('2026-03-01', 'row');
+    await on('2026-03-03', 'shrug');
+    await on('2026-03-05', 'pulldown');
+    for (const id of ['row', 'shrug', 'pulldown']) {
+      expect(await store.muscleDates(id)).toEqual(['2026-03-01', '2026-03-03', '2026-03-05']);
+    }
+  });
+
+  it('is null for an exercise with no main muscles, whose own dates count instead', async () => {
+    await on('2026-03-01', 'hang', { reps: null, seconds: 30 });
+    expect(await store.muscleDates('hang')).toBeNull();
+    expect(await store.muscleDates('nothing')).toBeNull();
+  });
+
+  it('counts holds and exercises since deleted, but no empty or deleted sets', async () => {
+    await on('2026-03-01', 'pushUp', { reps: null, seconds: 30 });
+    await on('2026-03-02', 'pushUp', { reps: 0 });
+    await on('2026-03-03', 'pushUp', { reps: null, seconds: 0 });
+    await store.remove('sets', await on('2026-03-04', 'pushUp'));
+    await on('2026-03-05', 'pushUp');
+    await store.remove('workouts', 'w-2026-03-05');
+    await store.remove('exercises', 'pushUp');
+    expect(await store.muscleDates('bench')).toEqual(['2026-03-01']);
+  });
+
+  it('can leave out a workout', async () => {
+    await on('2026-03-01', 'pushUp');
+    await on('2026-03-04', 'pushUp');
+    expect(await store.muscleDates('bench', 'w-2026-03-04')).toEqual(['2026-03-01']);
+  });
+});
+
 describe('sets on a deleted machine', () => {
   it('still count in done and holds', async () => {
     await workout('w1');

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { addDays } from './dates';
 import {
-  comebackTarget, nextPlanned, suggestHold, suggestSets, type PastSession, type SuggestInput,
+  comebackTarget, nextPlanned, shareMuscle, suggestHold, suggestSets, type PastSession, type SuggestInput,
 } from './suggest';
 import type { LocalDate } from './types';
 
@@ -11,15 +12,18 @@ const s = (date: LocalDate, ...sets: Set[]): PastSession => ({
   sets: sets.map(([weight, reps, suggestedReps = null]) => ({ weight, reps, suggestedReps })),
 });
 
-// Unless told otherwise, the exercise was done only on this machine.
+// Unless told otherwise, the exercise was done only on this machine, and nothing else trained its muscle.
 const datesOf = (history: PastSession[]): LocalDate[] =>
   history.filter((session) => session.sets.some((set) => set.reps > 0)).map((session) => session.date);
 
 const go = (history: PastSession[], today: LocalDate, more: Partial<SuggestInput> = {}) =>
-  suggestSets({ history, exerciseDates: datesOf(history), today, repMin: 8, repMax: 12, step: 5, ...more });
+  suggestSets({
+    history, exerciseDates: datesOf(history), muscleDates: more.exerciseDates ?? datesOf(history), today,
+    repMin: 8, repMax: 12, step: 5, ...more,
+  });
 
-const target = (history: PastSession[], exerciseDates = datesOf(history)) =>
-  comebackTarget({ history, exerciseDates, step: 5 });
+const target = (history: PastSession[], exerciseDates = datesOf(history), muscleDates: LocalDate[] | null = exerciseDates) =>
+  comebackTarget({ history, exerciseDates, muscleDates, step: 5 });
 
 const old = [s('2026-01-01', [100, 12], [135, 8])];
 const back = [...old, s('2026-03-01', [110, 8, 8])];
@@ -150,7 +154,7 @@ describe('comebackTarget', () => {
 
 describe('with no history', () => {
   it('suggests nothing', () => {
-    expect(go([], '2026-07-05')).toEqual({ sets: [], topIndex: -1, daysAway: null, mode: 'none' });
+    expect(go([], '2026-07-05')).toEqual({ sets: [], topIndex: -1, daysAway: null, rested: null, mode: 'none' });
   });
 });
 
@@ -168,7 +172,7 @@ describe('sessions with no sets', () => {
 
   it('count as no history when there is nothing else', () => {
     const empty = [s('2026-01-01'), s('2026-03-01')];
-    expect(go(empty, '2026-07-05')).toEqual({ sets: [], topIndex: -1, daysAway: null, mode: 'none' });
+    expect(go(empty, '2026-07-05')).toEqual({ sets: [], topIndex: -1, daysAway: null, rested: null, mode: 'none' });
     expect(target(empty)).toBeNull();
   });
 });
@@ -309,34 +313,122 @@ describe('sets with 0 reps', () => {
 
   it('are no history on their own', () => {
     const failed = [s('2026-07-02', [100, 0])];
-    expect(go(failed, '2026-07-05')).toEqual({ sets: [], topIndex: -1, daysAway: null, mode: 'none' });
+    expect(go(failed, '2026-07-05')).toEqual({ sets: [], topIndex: -1, daysAway: null, rested: null, mode: 'none' });
     expect(target(failed)).toBeNull();
   });
 });
 
+describe('breaks by muscle', () => {
+  const bench = [s('2026-01-01', [100, 12], [135, 8])];
+  // The chest pressed on a machine each week, up to 6 weeks after the last bench.
+  const weekly = ['2026-01-01', '2026-01-08', '2026-01-15', '2026-01-22', '2026-01-29', '2026-02-05'];
+  const lastTime = [{ weight: 100, reps: 12 }, { weight: 135, reps: 8 }];
+
+  it('repeat last time when only the exercise was left out, however long', () => {
+    expect(go(bench, '2026-02-12', { muscleDates: weekly }))
+      .toEqual({ sets: lastTime, topIndex: 1, daysAway: 42, rested: 'exercise', mode: 'repeat' });
+  });
+
+  it('go lighter when the muscle rested', () => {
+    expect(go(bench, '2026-02-12')).toMatchObject({
+      mode: 'lighter', daysAway: 42, rested: 'muscle', sets: [{ weight: 90, reps: 12 }, { weight: 120, reps: 8 }],
+    });
+  });
+
+  it('go by the longest rest of the muscle, though it was trained since', () => {
+    expect(go(bench, '2026-02-12', { muscleDates: ['2026-01-01', '2026-02-05', '2026-02-09'] }))
+      .toMatchObject({ mode: 'lighter', daysAway: 35, rested: 'muscle' });
+  });
+
+  it('name the muscle when it rested over 2 weeks and the exercise longer', () => {
+    expect(go(bench, '2026-02-12', { muscleDates: ['2026-01-01', '2026-01-22'] }))
+      .toMatchObject({ mode: 'repeat', daysAway: 21, rested: 'muscle', sets: lastTime });
+  });
+
+  it.each([['2026-01-15', 'progress', 7, null], ['2026-01-16', 'repeat', 15, 'exercise']])(
+    'start for the exercise alone after more than 14 days: %s', (today, mode, daysAway, rested) => {
+      expect(go(bench, today, { muscleDates: ['2026-01-01', '2026-01-08'] })).toMatchObject({ mode, daysAway, rested });
+    });
+
+  it('are none when the exercise was done lately on another machine', () => {
+    expect(go(bench, '2026-02-12', { exerciseDates: ['2026-01-01', '2026-02-05'], muscleDates: weekly }))
+      .toMatchObject({ mode: 'progress', daysAway: 7, rested: null });
+  });
+
+  it('are followed by a normal session, as only the exercise rested', () => {
+    const returned = [...bench, s('2026-02-12', [100, 12, 12], [135, 8, 8])];
+    const more = { muscleDates: [...weekly, '2026-02-12'] };
+    expect(go(returned, '2026-02-15', more)).toMatchObject({ mode: 'progress', rested: null, sets: [{}, { weight: 135, reps: 9 }] });
+    expect(target(returned, datesOf(returned), more.muscleDates)).toBeNull();
+  });
+
+  it('start a comeback when the muscle rested, and pause it when only the exercise did', () => {
+    const muscleDates = ['2026-01-01', '2026-03-01', '2026-03-08', '2026-03-15'];
+    expect(target(back, datesOf(back), muscleDates)).toBe(135);
+    expect(go(back, '2026-03-04', { muscleDates })).toMatchObject({ mode: 'comeback', rested: null, sets: [{ weight: 115 }] });
+    expect(go(back, '2026-03-20', { muscleDates }))
+      .toMatchObject({ mode: 'repeat', daysAway: 19, rested: 'exercise', sets: [{ weight: 110, reps: 8 }] });
+  });
+
+  it('go by the exercise when its muscles are not known, and say so', () => {
+    expect(go(bench, '2026-02-12', { muscleDates: null })).toMatchObject({ mode: 'lighter', daysAway: 42, rested: 'exercise' });
+    expect(go(bench, '2026-01-16', { muscleDates: null })).toMatchObject({ mode: 'repeat', daysAway: 15, rested: 'exercise' });
+    expect(target(back, datesOf(back), null)).toBe(135);
+  });
+});
+
+describe('shareMuscle', () => {
+  it('takes one muscle in common', () => {
+    expect(shareMuscle(['chest'], ['triceps', 'chest'])).toBe(true);
+    expect(shareMuscle(['chest'], ['triceps'])).toBe(false);
+    expect(shareMuscle([], ['chest'])).toBe(false);
+  });
+
+  it('takes the lats, middle back and traps as one, but not the lower back', () => {
+    expect(shareMuscle(['lats'], ['middle back'])).toBe(true);
+    expect(shareMuscle(['traps'], ['lats'])).toBe(true);
+    expect(shareMuscle(['lats'], ['lower back'])).toBe(false);
+  });
+});
+
 describe('suggestHold', () => {
+  const day = '2026-01-01';
+  const after = (seconds: number[], days: number, muscleDates: LocalDate[] | null = [day]) =>
+    suggestHold({ last: { date: day, seconds }, exerciseDates: [day], muscleDates, today: addDays(day, days) });
+
   it('adds 5 seconds to the longest hold up to 14 days later', () => {
-    expect(suggestHold([60, 45], 3)).toBe(65);
-    expect(suggestHold([60, 45], 14)).toBe(65);
-    expect(suggestHold([60, 45], null)).toBe(65);
+    expect(after([60, 45], 3)).toEqual({ seconds: 65, daysAway: 3, rested: null, mode: 'progress' });
+    expect(after([60, 45], 14)).toMatchObject({ seconds: 65, mode: 'progress' });
   });
 
   it.each([[15, 60], [28, 60], [29, 55], [56, 55], [57, 50], [112, 50], [113, 40]])(
     'after %i days suggests %i of 60 seconds', (daysAway, seconds) => {
-      expect(suggestHold([45, 60], daysAway)).toBe(seconds);
+      expect(after([45, 60], daysAway))
+        .toEqual({ seconds, daysAway, rested: 'muscle', mode: daysAway > 28 ? 'lighter' : 'repeat' });
     });
 
+  it('repeats last time when only the exercise was left out', () => {
+    expect(after([45, 60], 42, [day, '2026-01-12', '2026-01-24', '2026-02-05']))
+      .toEqual({ seconds: 60, daysAway: 42, rested: 'exercise', mode: 'repeat' });
+  });
+
+  it('goes by the exercise when its muscles are not known', () => {
+    expect(after([60], 42, null)).toEqual({ seconds: 55, daysAway: 42, rested: 'exercise', mode: 'lighter' });
+  });
+
   it('never goes above last time or to 0', () => {
-    expect(suggestHold([3], 29)).toBe(3);
-    expect(suggestHold([2], 113)).toBe(2);
+    expect(after([3], 29).seconds).toBe(3);
+    expect(after([2], 113).seconds).toBe(2);
   });
 
   it('suggests nothing with no holds', () => {
-    expect(suggestHold([], null)).toBeNull();
+    const none = { seconds: null, daysAway: null, rested: null, mode: 'none' };
+    expect(suggestHold({ last: null, exerciseDates: [], muscleDates: [], today: day })).toEqual(none);
+    expect(after([], 3)).toEqual(none);
   });
 
   it('ignores holds of 0 seconds', () => {
-    expect(suggestHold([0, 30], 3)).toBe(35);
-    expect(suggestHold([0], 3)).toBeNull();
+    expect(after([0, 30], 3).seconds).toBe(35);
+    expect(after([0], 3)).toMatchObject({ seconds: null, mode: 'none' });
   });
 });
