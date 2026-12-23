@@ -424,9 +424,33 @@ describe('a break the muscle has recovered from', () => {
       .toMatchObject({ mode: 'lighter', daysAway: 35, rested: 'muscle', sets: [{}, { weight: 120 }] });
   });
 
-  it('is not made by one session with another month off after it', () => {
-    expect(go(bench, addDays(backOn, 31), { muscleDates: ['2026-01-01', backOn] }))
-      .toMatchObject({ mode: 'lighter', daysAway: 31, rested: 'muscle', sets: [{}, { weight: 120 }] });
+  it.each([27, 28, 29])('needs more than one session, even %i days after it', (days) => {
+    const muscleDates = ['2026-01-01', addDays('2026-01-01', 60)];
+    expect(go(bench, addDays('2026-01-01', 60 + days), { muscleDates }))
+      .toMatchObject({ mode: 'lighter', daysAway: 60, rested: 'muscle', sets: [{}, { weight: 110, reps: 8 }] });
+  });
+
+  it('never suggests more the longer the wait after one session', () => {
+    const muscleDates = ['2026-01-01', addDays('2026-01-01', 60)];
+    const tops = Array.from({ length: 200 }, (_, days) =>
+      go(bench, addDays('2026-01-01', 61 + days), { muscleDates }).sets[1].weight);
+    expect(tops).toEqual([...tops].sort((x, y) => y - x));
+    expect(tops[0]).toBe(110);
+  });
+
+  it('stays recovered from through a shorter rest later', () => {
+    const lastChest = addDays(backOn, 25 * 7);
+    const muscleDates = ['2026-01-01', ...weeklyFor(25 * 7), lastChest];
+    expect(go(bench, addDays(lastChest, 20), { muscleDates }))
+      .toMatchObject({ mode: 'repeat', daysAway: 20, rested: 'muscle', sets: lastTime });
+  });
+
+  it('takes training at most 14 days apart', () => {
+    const every = (days: number) => go(bench, addDays(backOn, 2 * days), {
+      muscleDates: ['2026-01-01', backOn, addDays(backOn, days)],
+    });
+    expect(every(14)).toMatchObject({ mode: 'repeat', rested: 'exercise', sets: lastTime });
+    expect(every(15)).toMatchObject({ mode: 'lighter', daysAway: 40, sets: [{}, { weight: 120 }] });
   });
 
   it('leaves a comeback already started to go on step by step', () => {
@@ -443,6 +467,11 @@ describe('a break the muscle has recovered from', () => {
     });
     expect(hold(27)).toEqual({ seconds: 55, daysAway: 40, rested: 'muscle', mode: 'lighter' });
     expect(hold(28)).toEqual({ seconds: 60, daysAway: 68, rested: 'exercise', mode: 'repeat' });
+    const oneSession = suggestHold({
+      last: { date: '2026-01-01', seconds: [60] }, exerciseDates: ['2026-01-01'],
+      muscleDates: ['2026-01-01', backOn], today: addDays(backOn, 28),
+    });
+    expect(oneSession).toEqual({ seconds: 55, daysAway: 40, rested: 'muscle', mode: 'lighter' });
   });
 });
 

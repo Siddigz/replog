@@ -40,10 +40,9 @@ export interface HoldSuggestion extends Reason<'none' | 'progress' | 'repeat' | 
 
 // A break longer than this repeats last time.
 const SHORT_BREAK_DAYS = 14;
-// A break longer than this makes the weights lighter and starts a comeback.
+// A break longer than this makes the weights lighter and starts a comeback. Regular training for this long
+// makes up for one.
 const LONG_BREAK_DAYS = 28;
-// Training again for this long makes up for a break.
-const RECOVERY_DAYS = 28;
 const HOLD_STEP = 5;                      // seconds
 
 /** The first of the heaviest sets. */
@@ -91,6 +90,18 @@ function gapsBetween(from: LocalDate, to: LocalDate, trained: LocalDate[]): Gap[
 
 const longest = (gaps: Gap[]): number => Math.max(0, ...gaps.map(({ days }) => days));
 
+/** The longest gap that regular training, with no break in it, has not made up for since. */
+function longestUnrecovered(gaps: Gap[], from: LocalDate): number {
+  let regularSince = from;
+  let days = 0;
+  for (const gap of gaps) {
+    if (gap.days > SHORT_BREAK_DAYS) regularSince = gap.end;
+    const recovered = days > SHORT_BREAK_DAYS && daysBetween(regularSince, gap.end) >= LONG_BREAK_DAYS;
+    days = recovered ? gap.days : Math.max(days, gap.days);
+  }
+  return days;
+}
+
 function lighterFactor(daysAway: number): number {
   if (daysAway > 112) return 0.7;
   if (daysAway > 56) return 0.8;
@@ -99,13 +110,12 @@ function lighterFactor(daysAway: number): number {
 
 /**
  * The break since a session, or 'progress' if there was none. Only the muscle's rest makes the weights lighter,
- * and only until it has been trained again for long enough.
+ * and only until it has been trained regularly again for long enough.
  */
 function breakSince(
   last: LocalDate, { exerciseDates, muscleDates, today }: Training,
 ): Reason<'progress' | 'repeat' | 'lighter'> {
-  const gaps = gapsBetween(last, today, muscleDates ?? exerciseDates);
-  const muscleGap = longest(gaps.filter(({ end }) => daysBetween(end, today) < RECOVERY_DAYS));
+  const muscleGap = longestUnrecovered(gapsBetween(last, today, muscleDates ?? exerciseDates), last);
   if (muscleGap > SHORT_BREAK_DAYS) {
     return {
       mode: muscleGap > LONG_BREAK_DAYS ? 'lighter' : 'repeat',
