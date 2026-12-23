@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { setupFor } from '../core/setup';
+import type { ExerciseSetup } from '../core/setup';
 import type { Db } from './db';
 import { openNodeDb } from './nodeDb';
 import { migrate, TABLES } from './schema';
@@ -1127,6 +1129,8 @@ describe('seedLibrary', () => {
     });
     expect(await store.get('exercises', 'Leg_Press')).toMatchObject({ kind: 'machine', everywhere: 0, plates: 0 });
     expect(await store.get('exercises', 'EZ-Bar_Curl')).toMatchObject({ plates: 1, bar_weight: 20, bar_unit: 'lb' });
+    const trapBar = (await store.get<ExerciseSetup>('exercises', 'Trap_Bar_Deadlift'))!;
+    expect(setupFor(trapBar, null, 'lb')).toMatchObject({ plates: true, emptyWeight: 45 });
   });
 
   it('dates its rows before any edit, and leaves them to be backed up', async () => {
