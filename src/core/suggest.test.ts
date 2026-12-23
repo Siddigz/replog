@@ -358,21 +358,25 @@ describe('breaks by muscle', () => {
   it('are followed by a normal session, as only the exercise rested', () => {
     const returned = [...bench, s('2026-02-12', [100, 12, 12], [135, 8, 8])];
     const more = { muscleDates: [...weekly, '2026-02-12'] };
-    expect(go(returned, '2026-02-15', more)).toMatchObject({ mode: 'progress', rested: null, sets: [{}, { weight: 135, reps: 9 }] });
+    expect(go(returned, '2026-02-15', more))
+      .toMatchObject({ mode: 'progress', rested: null, sets: [{}, { weight: 135, reps: 9 }] });
     expect(target(returned, datesOf(returned), more.muscleDates)).toBeNull();
   });
 
   it('start a comeback when the muscle rested, and pause it when only the exercise did', () => {
     const muscleDates = ['2026-01-01', '2026-03-01', '2026-03-08', '2026-03-15'];
     expect(target(back, datesOf(back), muscleDates)).toBe(135);
-    expect(go(back, '2026-03-04', { muscleDates })).toMatchObject({ mode: 'comeback', rested: null, sets: [{ weight: 115 }] });
+    expect(go(back, '2026-03-04', { muscleDates }))
+      .toMatchObject({ mode: 'comeback', rested: null, sets: [{ weight: 115 }] });
     expect(go(back, '2026-03-20', { muscleDates }))
       .toMatchObject({ mode: 'repeat', daysAway: 19, rested: 'exercise', sets: [{ weight: 110, reps: 8 }] });
   });
 
   it('go by the exercise when its muscles are not known, and say so', () => {
-    expect(go(bench, '2026-02-12', { muscleDates: null })).toMatchObject({ mode: 'lighter', daysAway: 42, rested: 'exercise' });
-    expect(go(bench, '2026-01-16', { muscleDates: null })).toMatchObject({ mode: 'repeat', daysAway: 15, rested: 'exercise' });
+    expect(go(bench, '2026-02-12', { muscleDates: null }))
+      .toMatchObject({ mode: 'lighter', daysAway: 42, rested: 'exercise' });
+    expect(go(bench, '2026-01-16', { muscleDates: null }))
+      .toMatchObject({ mode: 'repeat', daysAway: 15, rested: 'exercise' });
     expect(target(back, datesOf(back), null)).toBe(135);
   });
 });

@@ -53,12 +53,12 @@ async function plan(workoutId: string, today: LocalDate, what: What = {}, on = p
   const exercise = (await on.store.get<ExerciseSetup & { rep_min: number; rep_max: number }>('exercises', exerciseId))!;
   const { gym_id: gymId } = (await on.store.get<{ gym_id: string | null }>('workouts', workoutId))!;
   const machine = (await on.store.machinesAt(exerciseId, gymId)).find((m) => m.id === machineId) ?? null;
-  const { unit, step, bar } = setupFor(exercise, machine, defaultUnit);
+  const { unit, step, emptyWeight } = setupFor(exercise, machine, defaultUnit);
   return suggestSets({
     history: await on.store.history({ exerciseId, machineId, exceptWorkoutId: workoutId }, unit),
     exerciseDates: await on.store.exerciseDates(exerciseId, workoutId),
     muscleDates: await on.store.muscleDates(exerciseId, workoutId),
-    today, repMin: exercise.rep_min, repMax: exercise.rep_max, step, minWeight: bar,
+    today, repMin: exercise.rep_min, repMax: exercise.rep_max, step, minWeight: emptyWeight,
   });
 }
 
@@ -199,7 +199,8 @@ describe('breaks by muscle', () => {
     });
     await log(w, again.sets.map(({ weight, reps }): Done => [weight, reps, reps]));
     const next = addDays(today, 3);
-    expect(await plan(await start(next), next)).toMatchObject({ mode: 'progress', sets: [{}, { weight: 135, reps: 9 }] });
+    expect(await plan(await start(next), next))
+      .toMatchObject({ mode: 'progress', sets: [{}, { weight: 135, reps: 9 }] });
   });
 
   it('go lighter with no chest at all, then climb back', async () => {
@@ -207,13 +208,15 @@ describe('breaks by muscle', () => {
     await weekly(ROW);
     const w = await start(today);
     const lighter = await plan(w, today);
-    expect(lighter).toMatchObject({ mode: 'lighter', daysAway: 42, rested: 'muscle', sets: [{}, { weight: 120, reps: 8 }] });
+    expect(lighter)
+      .toMatchObject({ mode: 'lighter', daysAway: 42, rested: 'muscle', sets: [{}, { weight: 120, reps: 8 }] });
     // Other chest work earlier in the same workout does not end the break.
     await log(w, [[50, 10]], { exerciseId: DUMBBELL });
     expect(await plan(w, today)).toEqual(lighter);
     await log(w, lighter.sets.map(({ weight, reps }): Done => [weight, reps, reps]));
     const next = addDays(today, 3);
-    expect(await plan(await start(next), next)).toMatchObject({ mode: 'comeback', sets: [{}, { weight: 125, reps: 8 }] });
+    expect(await plan(await start(next), next))
+      .toMatchObject({ mode: 'comeback', sets: [{}, { weight: 125, reps: 8 }] });
   });
 
   it('take rows as keeping up a pulldown, but not a curl', async () => {
@@ -253,6 +256,30 @@ describe('one exercise on machines at two gyms', () => {
     const today = addDays('2026-01-05', 46);
     expect(await plan(await start(today), today, { exerciseId: PRESS, machineId }))
       .toMatchObject({ mode: 'lighter', daysAway: 40, sets: [{ weight: 180, reps: 10 }] });
+  });
+});
+
+describe('plates', () => {
+  it('are shown for one machine of an exercise, whose empty weight is the least suggested', async () => {
+    const atGym = async (name: string, more: Record<string, string | number> = {}): Promise<string> => {
+      const machineId = await phone.store.put('machines', { exercise_id: PRESS, name, ...more });
+      await log(await start('2026-01-05'), [[80, 10], [200, 10]], { exerciseId: PRESS, machineId });
+      return machineId;
+    };
+    const loaded = await atGym('Press 1', { plates: 1, empty_weight: 75, empty_unit: 'lb' });
+    const stack = await atGym('Press 2');
+    const exercise = (await phone.store.get<ExerciseSetup>('exercises', PRESS))!;
+    const shown = (await phone.store.machinesAt(PRESS, 'gymA'))
+      .map((machine) => [machine.id, setupFor(exercise, machine, 'lb').plates]);
+    expect(shown).toEqual([[loaded, true], [stack, false]]);
+
+    const today = '2026-05-10';                           // 125 days later, so 70%
+    const w = await start(today);
+    const { sets } = await plan(w, today, { exerciseId: PRESS, machineId: loaded });
+    expect(sets.map((set) => set.weight)).toEqual([75, 140]);
+    expect(platesPerSide(sets[1].weight, 75, DEFAULT_PLATES.lb)).toEqual({ plates: [25, 5, 2.5], total: 140 });
+    const { sets: onStack } = await plan(w, today, { exerciseId: PRESS, machineId: stack });
+    expect(onStack.map((set) => set.weight)).toEqual([55, 140]);
   });
 });
 
@@ -416,7 +443,9 @@ describe('two phones', () => {
       (await store.history({ exerciseId: PRESS, machineId }, 'lb')).map((s) => s.sets.map((set) => set.weight));
 
     it('keeps what the owner gave the machine', async () => {
-      const given = { name: 'Press 1', note: 'seat 4', unit: 'kg', step: 7, step_unit: 'kg' };
+      const given = {
+        name: 'Press 1', note: 'seat 4', unit: 'kg', step: 7, step_unit: 'kg', plates: 1, empty_weight: 20, empty_unit: 'kg',
+      };
       await phone.store.put('machines', { id: usual, ...given });
       await logAndMerge();
       for (const { store } of [phone, two]) {

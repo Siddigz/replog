@@ -16,7 +16,7 @@ export interface Training {
 export interface SuggestInput extends Training {
   history: PastSession[];                                                // oldest first, one unit
   repMin: number; repMax: number; step: number;
-  minWeight?: number | null;                                             // the empty bar, for a barbell
+  minWeight?: number | null;                                             // with no plates on, if it takes them
 }
 export interface PlannedSet { weight: number; reps: number }
 /** Why the numbers are what they are. */

@@ -189,6 +189,20 @@ describe('put, get and remove', () => {
     expect(await store.get('gyms', 'gymA')).toMatchObject({ updated_at: 5003 });
   });
 
+  it('starts a new exercise with plates on for a barbell only, unless told otherwise', async () => {
+    const plates = async (id: string) => (await store.get<{ plates: number }>('exercises', id))!.plates;
+    expect([await plates('bench'), await plates('legPress'), await plates('pushUp')]).toEqual([1, 0, 0]);
+    await exercise('smith', 'machine', 0, { plates: 1 });
+    await exercise('fixedBar', 'barbell', 1, { plates: 0 });
+    expect([await plates('smith'), await plates('fixedBar')]).toEqual([1, 0]);
+  });
+
+  it('keeps the plates setting of an exercise through other edits', async () => {
+    await store.put('exercises', { id: 'bench', plates: 0 });
+    await store.put('exercises', { id: 'bench', kind: 'barbell', name: 'Bench' });
+    expect(await store.get('exercises', 'bench')).toMatchObject({ plates: 0 });
+  });
+
   it('stores a value that looks like SQL as text', async () => {
     const name = "'); DROP TABLE gyms; --";
     const id = await store.put('gyms', { name });
@@ -853,9 +867,11 @@ describe('machinesAt', () => {
   const listed = async (gymId: string | null) => (await store.machinesAt('legPress', gymId)).map((m) => m.id);
 
   it('gives what is needed to pick a machine and load it', async () => {
-    await machine('m1', { name: 'Press 1', unit: 'kg', step: 7, step_unit: 'lb', note: 'seat 4' }, 'gymA');
-    expect(await store.machinesAt('legPress', 'gymA')).toEqual(
-      [{ id: 'm1', name: 'Press 1', unit: 'kg', step: 7, step_unit: 'lb', note: 'seat 4' }]);
+    const given = {
+      name: 'Press 1', unit: 'kg', step: 7, step_unit: 'lb', plates: 1, empty_weight: 35, empty_unit: 'lb', note: 'seat 4',
+    };
+    await machine('m1', given, 'gymA');
+    expect(await store.machinesAt('legPress', 'gymA')).toEqual([{ id: 'm1', ...given }]);
   });
 
   it('lists the machines of that gym, the unnamed one first, then by name and id', async () => {
@@ -1042,6 +1058,9 @@ describe('put checks its values', () => {
     ['negative seconds', 'sets', { ...press, seconds: -5 }],
     ['a body weight of 0', 'body_weights', { date: '2026-03-01', value: 0, unit: 'lb' }],
     ['a step of 0', 'exercises', { id: 'bench', step: 0 }],
+    ['no plates setting for an exercise', 'exercises', { id: 'bench', plates: null }],
+    ['a plates setting that is not 0 or 1', 'machines', { exercise_id: 'legPress', plates: 2 }],
+    ['an empty weight below 0', 'machines', { exercise_id: 'legPress', empty_weight: -1 }],
     ['a place that is not on earth', 'gyms', { id: 'gymA', lat: 91 }],
     ['a time before 1970', 'workouts', { date: '2026-03-01', started_at: -1 }],
     ['more reps at least than at most', 'exercises', { id: 'bench', rep_min: 10, rep_max: 9 }],
@@ -1059,6 +1078,7 @@ describe('put checks its values', () => {
     await store.put('sets', { ...press, reps: 0, weight: 0, suggested_reps: 0, logged_at: 0 });
     await store.put('gyms', { id: 'gymA', lat: 90, lon: -180 });
     await store.put('exercises', { id: 'bench', rep_min: 1, rep_max: 1, rest_seconds: 0, bar_weight: 0.5, bar_unit: 'kg' });
+    await store.put('machines', { id: 'm1', exercise_id: 'legPress', empty_weight: 0, empty_unit: 'lb', plates: 0 });
     expect(await store.get('exercises', 'bench')).toMatchObject({ rep_min: 1, rep_max: 1 });
   });
 
@@ -1088,9 +1108,10 @@ describe('seedLibrary', () => {
     expect(await count()).toBeGreaterThan(own + 100);
     expect(await store.get('exercises', 'Dead_Hang')).toMatchObject({
       name: 'Dead Hang', kind: 'bodyweight', measure: 'time', everywhere: 1, custom: 0,
-      primary_muscles: '["forearms"]', rep_min: 8, rep_max: 12, rest_seconds: 90, step: null,
+      primary_muscles: '["forearms"]', rep_min: 8, rep_max: 12, rest_seconds: 90, step: null, plates: 0,
     });
-    expect(await store.get('exercises', 'Leg_Press')).toMatchObject({ kind: 'machine', everywhere: 0 });
+    expect(await store.get('exercises', 'Leg_Press')).toMatchObject({ kind: 'machine', everywhere: 0, plates: 0 });
+    expect(await store.get('exercises', 'EZ-Bar_Curl')).toMatchObject({ plates: 1, bar_weight: 20, bar_unit: 'lb' });
   });
 
   it('dates its rows before any edit, and leaves them to be backed up', async () => {

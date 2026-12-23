@@ -1,14 +1,11 @@
 // The owner can merge machines. Each keeps its row, sets and gyms, and points at the other through `merged_into`.
-import type { Unit } from '../core/types';
+import type { MachineSetup } from '../core/setup';
 import type { Db } from './db';
 
-export interface Machine {
+export interface Machine extends MachineSetup {
   id: string;
   exercise_id: string;
   name: string | null;
-  unit: Unit | null;
-  step: number | null;
-  step_unit: Unit | null;
   note: string | null;
   merged_into: string | null;
   deleted: number;
@@ -34,7 +31,8 @@ function endOf(machine: Machine, byId: Map<string, Machine>): Machine {
 /** The group of each machine by its id, for one exercise or all. Machines are in order of id. */
 export async function machineGroups(db: Db, exerciseId: string | null = null): Promise<Map<string, MachineGroup>> {
   const machines = await db.all<Machine>(
-    `SELECT id, exercise_id, name, unit, step, step_unit, note, merged_into, deleted FROM machines
+    `SELECT id, exercise_id, name, unit, step, step_unit, plates, empty_weight, empty_unit, note, merged_into, deleted
+     FROM machines
      WHERE ? IS NULL OR exercise_id = ? ORDER BY id`,
     [exerciseId, exerciseId]);
   const byId = new Map(machines.map((machine) => [machine.id, machine]));

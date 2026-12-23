@@ -2,18 +2,23 @@ import { describe, expect, it } from 'vitest';
 import { setupFor } from './setup';
 import type { ExerciseSetup, MachineSetup } from './setup';
 
-const barbell: ExerciseSetup = { kind: 'barbell', step: null, step_unit: null, bar_weight: null, bar_unit: null };
-const press: ExerciseSetup = { ...barbell, kind: 'machine' };
-const machine = (more: Partial<MachineSetup> = {}): MachineSetup => ({ unit: null, step: null, step_unit: null, ...more });
+const barbell: ExerciseSetup = {
+  kind: 'barbell', step: null, step_unit: null, plates: 1, bar_weight: null, bar_unit: null,
+};
+const press: ExerciseSetup = { ...barbell, kind: 'machine', plates: 0 };
+const machine = (more: Partial<MachineSetup> = {}): MachineSetup => ({
+  unit: null, step: null, step_unit: null, plates: null, empty_weight: null, empty_unit: null, ...more,
+});
 
 describe('setupFor', () => {
-  it('has a default step and bar for each unit', () => {
-    expect(setupFor(barbell, null, 'lb')).toEqual({ unit: 'lb', step: 5, bar: 45 });
-    expect(setupFor(barbell, null, 'kg')).toEqual({ unit: 'kg', step: 2.5, bar: 20 });
+  it('has a default step and empty bar for each unit', () => {
+    expect(setupFor(barbell, null, 'lb')).toEqual({ unit: 'lb', step: 5, plates: true, emptyWeight: 45 });
+    expect(setupFor(barbell, null, 'kg')).toEqual({ unit: 'kg', step: 2.5, plates: true, emptyWeight: 20 });
   });
 
   it('takes the unit of the machine before the one in settings', () => {
-    expect(setupFor(press, machine({ unit: 'kg' }), 'lb')).toEqual({ unit: 'kg', step: 2.5, bar: null });
+    expect(setupFor(press, machine({ unit: 'kg' }), 'lb'))
+      .toEqual({ unit: 'kg', step: 2.5, plates: false, emptyWeight: null });
     expect(setupFor(press, machine(), 'lb').unit).toBe('lb');
   });
 
@@ -39,11 +44,47 @@ describe('setupFor', () => {
 
   it('takes the bar of the exercise, converted when its unit differs', () => {
     const ezBar = { ...barbell, bar_weight: 20, bar_unit: 'lb' as const };
-    expect(setupFor(ezBar, null, 'lb').bar).toBe(20);
-    expect(setupFor(ezBar, null, 'kg').bar).toBe(9);
+    expect(setupFor(ezBar, null, 'lb').emptyWeight).toBe(20);
+    expect(setupFor(ezBar, null, 'kg').emptyWeight).toBe(9);
   });
 
-  it.each(['dumbbell', 'bodyweight', 'machine', 'cable', 'other'] as const)('has no bar for kind %s', (kind) => {
-    expect(setupFor({ ...barbell, kind, bar_weight: 20, bar_unit: 'lb' }, null, 'lb').bar).toBeNull();
+  it('has no empty weight when plates are off, whatever is stored', () => {
+    const off = { ...barbell, plates: 0, bar_weight: 20, bar_unit: 'lb' as const };
+    expect(setupFor(off, null, 'lb')).toMatchObject({ plates: false, emptyWeight: null });
+    expect(setupFor(press, machine({ empty_weight: 30, empty_unit: 'lb' }), 'lb'))
+      .toMatchObject({ plates: false, emptyWeight: null });
+  });
+
+  it.each(['dumbbell', 'bodyweight', 'machine', 'cable', 'other'] as const)(
+    'counts from 0 for kind %s switched on, unless a weight is stored', (kind) => {
+      const on = { ...barbell, kind };
+      expect(setupFor(on, null, 'lb')).toMatchObject({ plates: true, emptyWeight: 0 });
+      expect(setupFor({ ...on, bar_weight: 25, bar_unit: 'lb' }, null, 'lb').emptyWeight).toBe(25);
+    });
+
+  it('shows plates on a Smith machine once switched on, from 0 until its empty weight is entered', () => {
+    const smith = { ...press, plates: 1 };
+    expect(setupFor(smith, machine(), 'lb')).toMatchObject({ plates: true, emptyWeight: 0 });
+    expect(setupFor(smith, machine({ empty_weight: 15, empty_unit: 'lb' }), 'lb').emptyWeight).toBe(15);
+  });
+
+  it('lets each machine of an exercise differ from it', () => {
+    expect(setupFor(press, machine({ plates: 1, empty_weight: 35, empty_unit: 'lb' }), 'lb'))
+      .toMatchObject({ plates: true, emptyWeight: 35 });
+    expect(setupFor(press, machine(), 'lb').plates).toBe(false);
+    expect(setupFor({ ...press, plates: 1 }, machine({ plates: 0 }), 'lb').plates).toBe(false);
+  });
+
+  it('takes the empty weight of the machine before that of the exercise, even 0', () => {
+    const own = { ...press, plates: 1, bar_weight: 25, bar_unit: 'lb' as const };
+    expect(setupFor(own, machine({ empty_weight: 40, empty_unit: 'lb' }), 'lb').emptyWeight).toBe(40);
+    expect(setupFor(own, machine({ empty_weight: 0, empty_unit: 'kg' }), 'lb').emptyWeight).toBe(0);
+    expect(setupFor(own, machine(), 'lb').emptyWeight).toBe(25);
+  });
+
+  it('converts the empty weight of a machine when its unit differs', () => {
+    const empty = (unit: 'lb' | 'kg' | null) =>
+      setupFor(press, machine({ unit: 'kg', plates: 1, empty_weight: 20, empty_unit: unit }), 'lb').emptyWeight;
+    expect([empty('lb'), empty('kg'), empty(null)]).toEqual([9, 20, 20]);
   });
 });

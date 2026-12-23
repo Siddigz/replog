@@ -23,7 +23,7 @@ export interface LogSet {
 
 export interface OpenWorkout { id: string; gym_id: string | null; started_at: number; last_set_at: number | null }
 
-export type MachineChoice = Pick<Machine, 'id' | 'name' | 'unit' | 'step' | 'step_unit' | 'note'>;
+export type MachineChoice = Omit<Machine, 'exercise_id' | 'merged_into' | 'deleted'>;
 
 export interface WorkoutStart { id: string; date: LocalDate; started_at: number; imported: boolean }
 
@@ -90,8 +90,11 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     return db.transaction(async () => {
       const id = row.id ?? pairId(table, row) ?? deps.newId();
       const [held] = await db.all<{ updated_at: number }>(`SELECT updated_at FROM "${table}" WHERE id = ?`, [id]);
+      // A new barbell exercise shows plates until the owner turns them off.
+      const start: Record<string, SqlValue> =
+        table === 'exercises' && !held && row.kind === 'barbell' ? { plates: 1 } : {};
       const values: Record<string, SqlValue> = {
-        deleted: 0, ...row, id, dirty: 1,
+        ...start, deleted: 0, ...row, id, dirty: 1,
         updated_at: held ? Math.max(updatedAt, held.updated_at + 1) : updatedAt,
       };
       for (const column of known) {
@@ -323,7 +326,7 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
       };
       return [...new Set(groups.values())]
         .filter((group) => !group.end.deleted && isHere(group))
-        .map(({ end: { id, name, unit, step, step_unit, note } }) => ({ id, name, unit, step, step_unit, note }))
+        .map(({ end: { exercise_id, merged_into, deleted, ...choice } }) => choice)
         .sort((a, b) => Number(a.name !== null) - Number(b.name !== null)
           || (a.name ?? '').localeCompare(b.name ?? '', 'en')
           || (a.id < b.id ? -1 : 1));
