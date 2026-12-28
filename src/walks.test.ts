@@ -7,7 +7,7 @@ import { isHoldRecord, isRecord } from './core/records';
 import { planReminders, usualTime } from './core/reminders';
 import { setupFor } from './core/setup';
 import type { ExerciseSetup } from './core/setup';
-import { nextPlanned, suggestHold, suggestSets } from './core/suggest';
+import { nextAfterGuess, nextPlanned, suggestHold, suggestSets } from './core/suggest';
 import type { LocalDate, Unit } from './core/types';
 import type { Db } from './data/db';
 import { importFitnotes } from './data/fitnotes';
@@ -58,6 +58,7 @@ async function plan(workoutId: string, today: LocalDate, what: What = {}, on = p
     history: await on.store.history({ exerciseId, machineId, exceptWorkoutId: workoutId }, unit),
     exerciseDates: await on.store.exerciseDates(exerciseId, workoutId),
     muscleDates: await on.store.muscleDates(exerciseId, workoutId),
+    elsewhere: await on.store.lastElsewhere({ exerciseId, machineId, exceptWorkoutId: workoutId }, unit),
     today, repMin: exercise.rep_min, repMax: exercise.rep_max, step, minWeight: emptyWeight,
   });
 }
@@ -269,6 +270,69 @@ describe('one exercise on machines at two gyms', () => {
     const today = addDays('2026-01-05', 46);
     expect(await plan(await start(today), today, { exerciseId: PRESS, machineId }))
       .toMatchObject({ mode: 'lighter', daysAway: 40, sets: [{ weight: 180, reps: 10 }] });
+  });
+});
+
+describe('a machine used for the first time', () => {
+  const machine = (id: string, more: Record<string, string | number> = {}) =>
+    phone.store.put('machines', { id, exercise_id: PRESS, name: id, ...more });
+  const on = (machineId: string) => ({ exerciseId: PRESS, machineId });
+
+  it('starts from a guess that follows the reps, sets no record, and then has its own history', async () => {
+    await machine('A');
+    await machine('B');
+    await log(await start('2026-03-02'), [[100, 12], [140, 10]], on('A'));
+
+    const w = await start('2026-03-05', 'gymB');
+    const guess = await plan(w, '2026-03-05', on('B'));
+    expect(guess).toMatchObject({ mode: 'guess', sets: [{ weight: 110, reps: 10 }] });
+    const logged: { weight: number; reps: number }[] = [];
+    for (const [reps, next] of [[13, 115], [12, 120], [8, 115], [10, 115]]) {
+      const { weight } = nextAfterGuess(guess.sets[0], logged, { step: 5 });
+      logged.push({ weight, reps });
+      await log(w, [[weight, reps, 10]], on('B'));
+      // The guess stays while the workout goes on.
+      expect(await plan(w, '2026-03-05', on('B'))).toEqual(guess);
+      expect(nextAfterGuess(guess.sets[0], logged, { step: 5 })).toEqual({ weight: next, reps: 10 });
+    }
+
+    const before = await phone.store.history({ ...on('B'), exceptWorkoutId: w }, 'lb');
+    expect(logged.map((set) => isRecord(before.flatMap((session) => session.sets), set))).toEqual([false, false, false, false]);
+
+    const later = await start('2026-03-08', 'gymB');
+    expect(await plan(later, '2026-03-08', on('B'))).toMatchObject({
+      mode: 'progress', sets: [{ weight: 110, reps: 13 }, { weight: 115, reps: 12 }, { weight: 120, reps: 9 }, { weight: 115, reps: 10 }],
+    });
+  });
+
+  it('is guessed for before it is added, in its own unit and above its empty weight', async () => {
+    await machine('A');
+    await log(await start('2026-03-02'), [[140, 10]], on('A'));
+    const w = await start('2026-03-05', 'gymB');
+    const { store } = phone;
+    expect(await store.lastElsewhere({ exerciseId: PRESS, machineId: null }, 'lb')).toMatchObject({ sets: [{ weight: 140 }] });
+    // At the gym, as the exercise screen finds a machine there.
+    for (const [id, more] of [['B', { unit: 'kg' }], ['C', { plates: 1, empty_weight: 118, empty_unit: 'lb' }]] as const) {
+      await machine(id, more);
+      await store.put('machine_gyms', { machine_id: id, gym_id: 'gymB' });
+    }
+    expect(await plan(w, '2026-03-05', on('B'))).toMatchObject({ mode: 'guess', sets: [{ weight: 50, reps: 10 }] });
+    expect(await plan(w, '2026-03-05', on('C'))).toMatchObject({ mode: 'guess', sets: [{ weight: 118, reps: 10 }] });
+  });
+
+  it('leaves the first machine its own numbers after 6 months on the second', async () => {
+    await machine('A');
+    await machine('B');
+    await log(await start('2026-01-05'), [[140, 10]], on('A'));
+    let date = '2026-01-05';
+    for (let week = 1; week <= 26; week++) {
+      date = addDays('2026-01-05', 7 * week);
+      await log(await start(date, 'gymB'), [[Math.min(180, 110 + 5 * Math.floor(week / 1.5)), 10]], on('B'));
+    }
+    const today = addDays(date, 3);
+    expect(await plan(await start(today, 'gymB'), today, on('B'))).toMatchObject({ sets: [{ weight: 180, reps: 11 }] });
+    expect(await plan(await start(today), today, on('A')))
+      .toMatchObject({ mode: 'progress', sets: [{ weight: 140, reps: 11 }] });
   });
 });
 

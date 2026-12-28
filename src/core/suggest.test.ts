@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays } from './dates';
 import {
-  comebackTarget, nextPlanned, shareMuscle, suggestHold, suggestSets, type PastSession, type SuggestInput,
+  comebackTarget, nextAfterGuess, nextPlanned, shareMuscle, suggestHold, suggestSets, type PastSession, type SuggestInput,
 } from './suggest';
 import type { LocalDate } from './types';
 
@@ -200,6 +200,113 @@ describe('nextPlanned', () => {
 
   it('returns null with no plan and nothing logged', () => {
     expect(nextPlanned([], [])).toBeNull();
+  });
+});
+
+describe('the first guess on a new machine', () => {
+  const guess = (elsewhere: PastSession | null, more: Partial<SuggestInput> = {}, today = '2026-07-05') =>
+    go([], today, { elsewhere, exerciseDates: elsewhere ? [elsewhere.date] : [], ...more });
+  const weightFrom = (weight: number, more: Partial<SuggestInput> = {}, converted = false) =>
+    guess({
+      date: '2026-07-02', sets: [{ weight, reps: 10, suggestedReps: null, ...(converted && { converted: true as const }) }],
+    }, more).sets[0].weight;
+
+  it('is one set at 80% of the top weight there, for the same reps', () => {
+    expect(guess(s('2026-07-02', [70, 12], [140, 10], [140, 7], [100, 12])))
+      .toEqual({ sets: [{ weight: 110, reps: 10 }], topIndex: 0, daysAway: 3, rested: null, mode: 'guess' });
+  });
+
+  it('asks for no more reps than the top of the range, but keeps fewer than the bottom', () => {
+    expect(guess(s('2026-07-02', [100, 15])).sets).toEqual([{ weight: 80, reps: 12 }]);
+    expect(guess(s('2026-07-02', [100, 5])).sets).toEqual([{ weight: 80, reps: 5 }]);
+  });
+
+  it('gives way to any history of the machine itself', () => {
+    const more = { elsewhere: s('2026-07-03', [140, 10]) };
+    expect(go([s('2026-07-02', [50, 10])], '2026-07-05', more))
+      .toMatchObject({ mode: 'progress', sets: [{ weight: 50, reps: 11 }] });
+    expect(go([s('2026-07-02', [50, 0])], '2026-07-05', more))
+      .toMatchObject({ mode: 'guess', sets: [{ weight: 110, reps: 10 }] });
+  });
+
+  it('leaves out sets with 0 reps', () => {
+    expect(guess(s('2026-07-02', [100, 10], [200, 0])).sets).toEqual([{ weight: 80, reps: 10 }]);
+    expect(guess(s('2026-07-02', [200, 0]))).toMatchObject({ mode: 'none', sets: [] });
+    expect(guess(null)).toMatchObject({ mode: 'none', sets: [] });
+  });
+
+  it.each([
+    [14, 160, null], [15, 160, 'muscle'], [28, 160, 'muscle'],
+    [29, 145, 'muscle'], [57, 130, 'muscle'], [113, 110, 'muscle'],
+  ])('after %i days without the muscle starts 200 at %i', (days, weight, rested) => {
+    expect(guess(s('2026-01-01', [200, 10]), {}, addDays('2026-01-01', days)))
+      .toEqual({ sets: [{ weight, reps: 10 }], topIndex: 0, daysAway: days, rested, mode: 'guess' });
+  });
+
+  it('is rounded only once after a break', () => {
+    // 72% of 130 is 93.6. Rounding the 90% first would give 115, and then 90.
+    expect(guess(s('2026-01-01', [130, 10]), {}, '2026-01-30').sets[0].weight).toBe(95);
+  });
+
+  it('is no lighter when only the exercise was left out', () => {
+    expect(guess(s('2026-01-01', [200, 10]), { muscleDates: ['2026-01-01', '2026-01-12', '2026-01-24'] }, '2026-02-02'))
+      .toMatchObject({ mode: 'guess', rested: 'exercise', sets: [{ weight: 160 }] });
+  });
+
+  it('is never below the empty weight, even when that is more than the weight there', () => {
+    expect(weightFrom(100, { minWeight: 85 })).toBe(85);
+    expect(weightFrom(50, { minWeight: 75 })).toBe(75);
+    expect(weightFrom(200, { minWeight: 75 })).toBe(160);
+  });
+
+  it('is never above the weight there, nor 0 unless that was', () => {
+    expect(weightFrom(9.5)).toBe(5);                      // 7.6 would round up to 10
+    expect(weightFrom(4)).toBe(4);
+    expect(weightFrom(2)).toBe(2);
+    expect(weightFrom(0)).toBe(0);
+  });
+
+  it('is rounded to a step from a converted weight', () => {
+    expect(weightFrom(132.28, {}, true)).toBe(105);       // 60 kg
+    expect(weightFrom(63.5, { step: 2.5 }, true)).toBe(50);
+    expect(weightFrom(9.92, {}, true)).toBe(5);
+    expect(weightFrom(2.2046, {}, true)).toBe(2);         // too light for a step, so to a quarter below
+  });
+});
+
+describe('nextAfterGuess', () => {
+  const guess = { weight: 110, reps: 10 };
+  const next = (logged: [weight: number, reps: number][], minWeight: number | null = null) =>
+    nextAfterGuess(guess, logged.map(([weight, reps]) => ({ weight, reps })), { step: 5, minWeight });
+
+  it('starts with the guess', () => {
+    expect(next([])).toEqual(guess);
+  });
+
+  it.each([[13, 115], [12, 115], [11, 110], [10, 110], [9, 110], [8, 105], [0, 105]])(
+    'after %i reps of 10 suggests %i', (reps, weight) => {
+      expect(next([[110, reps]])).toEqual({ weight, reps: 10 });
+    });
+
+  it('goes by the last set, however many there were', () => {
+    expect(next([[110, 14], [115, 12]])).toEqual({ weight: 120, reps: 10 });
+    expect(next([[110, 14], [115, 12], [120, 10]])).toEqual({ weight: 120, reps: 10 });
+    expect(next([[110, 14], [115, 12], [120, 10], [120, 7]])).toEqual({ weight: 115, reps: 10 });
+  });
+
+  it('goes from the weight done, not the one suggested', () => {
+    expect(next([[90, 12]]).weight).toBe(95);
+    expect(next([[90, 10]]).weight).toBe(90);
+    expect(next([[90, 6]]).weight).toBe(85);
+  });
+
+  it('never goes down below the empty weight, or to 0', () => {
+    expect(next([[47, 5]], 45).weight).toBe(45);
+    expect(next([[45, 5]], 45).weight).toBe(45);
+    expect(next([[40, 5]], 45).weight).toBe(40);          // done with less, so not made heavier
+    expect(next([[5, 5]]).weight).toBe(5);
+    expect(next([[3, 5]]).weight).toBe(3);
+    expect(next([[0, 5]]).weight).toBe(0);
   });
 });
 

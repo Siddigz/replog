@@ -636,6 +636,104 @@ describe('history', () => {
   });
 });
 
+describe('lastElsewhere', () => {
+  const press = (machineId: string | null) => ({ exerciseId: 'legPress', machineId });
+  const elsewhere = async (machineId: string | null, exceptWorkoutId?: string) => {
+    const session = await store.lastElsewhere({ ...press(machineId), exceptWorkoutId }, 'lb');
+    return session && [session.date, ...session.sets.map((set) => set.weight)];
+  };
+  const on = (workoutId: string, machineId: string, weight: number, more: Partial<LogSet> = {}) =>
+    log(workoutId, 'legPress', { machineId, weight, ...more });
+
+  beforeEach(async () => {
+    for (const id of ['m1', 'm2', 'm3']) await store.put('machines', { id, exercise_id: 'legPress', name: id });
+    await workout('w1', 'gymA', '2026-03-01');
+    await workout('w2', 'gymB', '2026-03-05');
+  });
+
+  it('is the last session on the other machine used last', async () => {
+    await on('w2', 'm2', 150);
+    await on('w2', 'm2', 160);
+    await on('w1', 'm1', 200);                            // entered later, for an earlier day
+    expect(await elsewhere('m3')).toEqual(['2026-03-05', 150, 160]);
+    expect(await elsewhere('m2')).toEqual(['2026-03-01', 200]);
+  });
+
+  it('holds the sets of one machine when a workout used two', async () => {
+    await on('w1', 'm1', 200);
+    await on('w1', 'm2', 150);
+    expect(await elsewhere('m3')).toEqual(['2026-03-01', 150]);
+  });
+
+  it('is null with nothing on another machine', async () => {
+    expect(await elsewhere('m1')).toBeNull();
+    await on('w1', 'm1', 200);
+    expect(await elsewhere('m1')).toBeNull();
+  });
+
+  it('takes every machine as another when this one is not added yet', async () => {
+    await on('w1', 'm1', 200);
+    expect(await elsewhere(null)).toEqual(['2026-03-01', 200]);
+  });
+
+  it('takes merged machines as one', async () => {
+    await on('w1', 'm1', 200);
+    await on('w1', 'm2', 210);
+    await store.mergeMachines('m1', 'm2');
+    expect(await elsewhere('m1')).toBeNull();
+    expect(await elsewhere('m2')).toBeNull();
+    expect(await elsewhere('m3')).toEqual(['2026-03-01', 200, 210]);
+  });
+
+  it('leaves out deleted sets, workouts and machines, and gives a deleted machine nothing', async () => {
+    await on('w1', 'm1', 200);
+    const set = await on('w2', 'm2', 150);
+    await store.remove('sets', set);
+    expect(await elsewhere('m3')).toEqual(['2026-03-01', 200]);
+    await store.put('sets', { id: set });
+    await store.remove('workouts', 'w2');
+    expect(await elsewhere('m3')).toEqual(['2026-03-01', 200]);
+    await store.put('workouts', { id: 'w2' });
+    expect(await elsewhere('m3')).toEqual(['2026-03-05', 150]);
+    await store.remove('machines', 'm2');
+    expect(await elsewhere('m3')).toEqual(['2026-03-01', 200]);
+    expect(await elsewhere('m2')).toBeNull();
+  });
+
+  it('leaves out sets of 0 reps and timed sets', async () => {
+    await on('w1', 'm1', 200);
+    await on('w2', 'm2', 150, { reps: 0 });
+    await on('w2', 'm2', 150, { reps: null, seconds: 30 });
+    expect(await elsewhere('m3')).toEqual(['2026-03-01', 200]);
+  });
+
+  it('can leave out the workout in progress', async () => {
+    await on('w1', 'm1', 200);
+    await on('w2', 'm2', 150);
+    expect(await elsewhere('m3', 'w2')).toEqual(['2026-03-01', 200]);
+  });
+
+  it('never comes from another exercise, even with the same muscles', async () => {
+    for (const id of ['press', 'fly']) await exercise(id, 'machine', 0, { primary_muscles: '["chest"]' });
+    await log('w1', 'press', { weight: 140 });
+    expect(await store.lastElsewhere({ exerciseId: 'fly', machineId: null }, 'lb')).toBeNull();
+  });
+
+  it('is null for an exercise without machines', async () => {
+    await log('w1', 'bench');
+    await log('w1', 'pushUp', { weight: 0 });
+    for (const exerciseId of ['bench', 'pushUp']) {
+      expect(await store.lastElsewhere({ exerciseId, machineId: null }, 'lb')).toBeNull();
+    }
+  });
+
+  it('converts to the unit asked for, and marks it', async () => {
+    await on('w1', 'm1', 100, { unit: 'kg' });
+    const session = await store.lastElsewhere(press('m2'), 'lb');
+    expect(session?.sets).toEqual([{ weight: expect.closeTo(220.46, 2), reps: 10, suggestedReps: null, converted: true }]);
+  });
+});
+
 describe('holds', () => {
   it('lists the seconds of each session, oldest first', async () => {
     await workout('w1', 'gymA', '2026-03-05');

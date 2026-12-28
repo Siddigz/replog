@@ -16,6 +16,7 @@ export interface Training {
 }
 export interface SuggestInput extends Training {
   history: PastSession[];                                                // oldest first, one unit
+  elsewhere?: PastSession | null;                                        // the last on another machine, in that unit
   repMin: number; repMax: number; step: number;
   minWeight?: number | null;                                             // with no plates on, if it takes them
 }
@@ -30,7 +31,8 @@ export interface Reason<Mode> {
   daysAway: number | null;                                               // null with no history
   rested: 'muscle' | 'exercise' | null;
 }
-export interface Suggestion extends Reason<'none' | 'progress' | 'repeat' | 'lighter' | 'comeback'> {
+/** A 'guess' is one set taken from another machine. Its `daysAway` may have made it lighter as well. */
+export interface Suggestion extends Reason<'none' | 'guess' | 'progress' | 'repeat' | 'lighter' | 'comeback'> {
   sets: PlannedSet[];                                                    // empty with no history
   topIndex: number;                                                      // -1 with no history
 }
@@ -43,6 +45,8 @@ const SHORT_BREAK_DAYS = 14;
 // A break longer than this makes the weights lighter and starts a comeback. Regular training for this long
 // makes up for one.
 const LONG_BREAK_DAYS = 28;
+// The part of the weight on another machine that a first time on this one starts at.
+const GUESS_FACTOR = 0.8;
 const HOLD_STEP = 5;                      // seconds
 
 /** The first of the heaviest sets. */
@@ -129,10 +133,28 @@ function breakSince(
   return { mode: 'progress', daysAway: muscleGap, rested: null };
 }
 
+/** One set for a machine with no history, from the last session on another one. */
+function firstGuess({ elsewhere, repMax, step, minWeight, ...training }: SuggestInput): Suggestion | null {
+  const done = elsewhere?.sets.filter((set) => set.reps > 0) ?? [];
+  if (!elsewhere || done.length === 0) return null;
+
+  const top = done[topIndexOf(done)];
+  const { mode, daysAway, rested } = breakSince(elsewhere.date, training);
+  const factor = GUESS_FACTOR * (mode === 'lighter' ? lighterFactor(daysAway!) : 1);
+  let weight = roundToStep(top.weight * factor, step);
+  if (weight > top.weight) weight -= step;
+  // Too light for a step: the weight itself, to the quarter below as it may be converted.
+  if (weight <= 0) weight = Math.floor(top.weight / SMALLEST) * SMALLEST || top.weight;
+  const set = { weight: Math.max(weight, minWeight ?? 0), reps: Math.min(top.reps, repMax) };
+  return { sets: [set], topIndex: 0, mode: 'guess', daysAway, rested };
+}
+
 export function suggestSets(input: SuggestInput): Suggestion {
   const { repMin, repMax, step } = input;
   const last = counted(input).at(-1);
-  if (!last) return { sets: [], topIndex: -1, mode: 'none', daysAway: null, rested: null };
+  if (!last) {
+    return firstGuess(input) ?? { sets: [], topIndex: -1, mode: 'none', daysAway: null, rested: null };
+  }
 
   const reason = breakSince(last.date, input);
   const topIndex = topIndexOf(last.sets);
@@ -174,7 +196,7 @@ export function suggestSets(input: SuggestInput): Suggestion {
 
 /** The top weight from before a long break that has not been reached again, if any. */
 export function comebackTarget(
-  { exerciseDates, muscleDates, ...past }: Omit<SuggestInput, 'today' | 'repMin' | 'repMax'>,
+  { exerciseDates, muscleDates, ...past }: Omit<SuggestInput, 'elsewhere' | 'today' | 'repMin' | 'repMax'>,
 ): number | null {
   let target: number | null = null;
   counted(past).forEach((session, i, sessions) => {
@@ -194,6 +216,23 @@ export function nextPlanned(planned: PlannedSet[], logged: PlannedSet[]): Planne
   if (i === 0) return planned[0];
   const shift = logged[i - 1].weight - planned[i - 1].weight;
   return { weight: Math.max(0, planned[i].weight + shift), reps: planned[i].reps };
+}
+
+/** The set after the logged ones in a session that started from a guess: a step up or down if the reps were far off. */
+export function nextAfterGuess(
+  guess: PlannedSet, logged: PlannedSet[], { step, minWeight }: Pick<SuggestInput, 'step' | 'minWeight'>,
+): PlannedSet {
+  const last = logged.at(-1);
+  if (!last) return guess;
+  let { weight } = last;
+  if (last.reps >= guess.reps + 2) {
+    weight += step;
+  } else if (last.reps <= guess.reps - 2) {
+    const lighter = Math.max(weight - step, minWeight ?? 0);
+    // Never 0, nor heavier when less than the empty weight was done.
+    if (lighter > 0) weight = Math.min(lighter, weight);
+  }
+  return { weight, reps: guess.reps };
 }
 
 /** Seconds to hold, given the last session with a hold. */

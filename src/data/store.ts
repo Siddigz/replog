@@ -38,6 +38,13 @@ export interface Store {
   history(
     of: { exerciseId: string; machineId: string | null; exceptWorkoutId?: string }, unit: Unit,
   ): Promise<PastSession[]>;
+  /**
+   * The last session of an exercise on the other machine used last, for a first guess. Null if there is none,
+   * or if the exercise uses no machines. The machine is null for one that is not added yet.
+   */
+  lastElsewhere(
+    of: { exerciseId: string; machineId: string | null; exceptWorkoutId?: string }, unit: Unit,
+  ): Promise<PastSession | null>;
   holds(of: { exerciseId: string; exceptWorkoutId?: string }): Promise<{ date: LocalDate; seconds: number[] }[]>;
   /** The dates an exercise was done on, on any machine, oldest first. */
   exerciseDates(exerciseId: string, exceptWorkoutId?: string): Promise<LocalDate[]>;
@@ -60,6 +67,7 @@ export interface Store {
 
 interface SetRow {
   workout_id: string;
+  machine_id: string | null;
   date: LocalDate;
   weight: number | null;
   unit: Unit | null;
@@ -75,6 +83,16 @@ export const usesMachines = (kind: Kind | undefined): boolean => kind === 'machi
 function checkTable(table: string): void {
   if (!TABLES.includes(table)) throw new Error(`Unknown table: ${table}`);
 }
+
+const toSession = (sets: SetRow[], unit: Unit): PastSession => ({
+  date: sets[0].date,
+  sets: sets.map((set) => ({
+    weight: convert(set.weight ?? 0, set.unit ?? unit, unit),
+    reps: set.reps,
+    suggestedReps: set.suggested_reps,
+    ...(set.unit !== null && set.unit !== unit && { converted: true as const }),
+  })),
+});
 
 export function createStore(db: Db, deps: { now(): number; newId(): string }): Store {
   /** As `put`, with the time of the change given. A row already there is dated after its last change. */
@@ -183,7 +201,7 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     condition: string, params: SqlValue[] = [],
   ): Promise<SetRow[][]> {
     const rows = await db.all<SetRow>(
-      `SELECT s.workout_id, w.date, s.weight, s.unit, s.reps, s.seconds, s.suggested_reps
+      `SELECT s.workout_id, s.machine_id, w.date, s.weight, s.unit, s.reps, s.seconds, s.suggested_reps
        FROM sets s JOIN workouts w ON w.id = s.workout_id
        WHERE s.exercise_id = ? AND s.deleted = 0 AND w.deleted = 0 AND w.id IS NOT ? AND ${condition}
        ORDER BY w.date, w.started_at, w.id, s.position, s.logged_at`,
@@ -283,15 +301,24 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
         condition += ` AND s.machine_id IN (${machineIds.map(() => '?').join(', ')})`;
       }
       const sessions = await workoutSets(of, condition, machineIds);
-      return sessions.map((sets) => ({
-        date: sets[0].date,
-        sets: sets.map((set) => ({
-          weight: convert(set.weight ?? 0, set.unit ?? unit, unit),
-          reps: set.reps,
-          suggestedReps: set.suggested_reps,
-          ...(set.unit !== null && set.unit !== unit && { converted: true as const }),
-        })),
-      }));
+      return sessions.map((sets) => toSession(sets, unit));
+    },
+
+    async lastElsewhere(of, unit) {
+      const exercise = await get<{ kind: Kind }>('exercises', of.exerciseId);
+      if (!usesMachines(exercise?.kind)) return null;
+      const groups = await machineGroups(db, of.exerciseId);
+      const isDeleted = (id: string | null): boolean => id !== null && groups.get(id)?.end.deleted === 1;
+      const endOf = (id: string | null): string | null => (id === null ? null : groups.get(id)?.end.id ?? id);
+      if (isDeleted(of.machineId)) return null;
+
+      const sessions = await workoutSets(of, 's.reps > 0 AND s.seconds IS NULL AND s.machine_id IS NOT NULL');
+      const others = sessions.flat()
+        .filter((set) => !isDeleted(set.machine_id) && endOf(set.machine_id) !== endOf(of.machineId));
+      const last = others.at(-1);
+      if (!last) return null;
+      return toSession(others.filter(
+        (set) => set.workout_id === last.workout_id && endOf(set.machine_id) === endOf(last.machine_id)), unit);
     },
 
     async holds(of) {
