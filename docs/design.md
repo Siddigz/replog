@@ -10,6 +10,7 @@ consistently and lifting heavier over time.
 | Suggested weights | Only the heaviest set goes up; lighter after a long break | Raising every set: lighter sets are mostly warm-up. AI: simple rules are enough and work offline |
 | Which gym | Checks location once when the app opens | Tracking in the background: more battery and permissions for little gain |
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
+| First time on a machine | A guess at 80% of the weight on a similar machine, then its own history | Empty boxes: no help. The full weight: it may be far too heavy on another model |
 | Merged machines | One points at the other, and both count as one | Moving the sets: another phone may still be logging on the old machine, and it can't be undone |
 | Reminders | Weekly goal plus days since the last workout, timed from habits | Fixed gym days: they don't suit an irregular schedule |
 | Time at the gym | From arrival to End workout, shown live | Detecting when you leave: needs background tracking |
@@ -17,4 +18,5 @@ consistently and lifting heavier over time.
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused |
 | Exercise pictures | Free public-domain library | Videos: large, and not needed to recognise a machine |
-| Left out | | Calories, social features, badges and ready-made programs: not what this app is for |
+| Machine pictures | Simple drawings of each type of equipment | Own photos: not wanted in the app. Pictures from the web: usually not free to share |
+| Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |
