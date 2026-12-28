@@ -43,6 +43,16 @@ function checkRows(table: string, rows: unknown, columns: Column[]): Row[] {
   return rows as Row[];
 }
 
+/** Backups made during development name a photo for each machine, which is no longer kept. */
+function withoutPhotos(machines: unknown): unknown {
+  if (!Array.isArray(machines)) return machines;
+  return (machines as unknown[]).map((row) => {
+    if (!isObject(row)) return row;
+    const { photo, ...rest } = row;
+    return rest;
+  });
+}
+
 /** Writes checked rows, keeping of each the newer of the two, or the one already there on a tie. */
 async function write(db: Db, table: string, rows: Row[], columns: Column[]): Promise<Counts> {
   const held = new Map<string, number>();
@@ -121,7 +131,8 @@ export async function importJson(db: Db, text: string): Promise<Counts> {
     const checked: { table: string; rows: Row[]; columns: Column[] }[] = [];
     for (const table of TABLES) {
       const columns = await columnsOf(db, table);
-      checked.push({ table, rows: checkRows(table, tables[table], columns), columns });
+      const rows = table === 'machines' ? withoutPhotos(tables[table]) : tables[table];
+      checked.push({ table, rows: checkRows(table, rows, columns), columns });
     }
 
     const total = { added: 0, updated: 0 };

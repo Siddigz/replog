@@ -1062,11 +1062,6 @@ describe('put checks its values', () => {
     ['a step of 0', 'exercises', { id: 'bench', step: 0 }],
     ['no plates setting for an exercise', 'exercises', { id: 'bench', plates: null }],
     ['a plates setting that is not 0 or 1', 'machines', { exercise_id: 'legPress', plates: 2 }],
-    ['a photo in a folder', 'machines', { exercise_id: 'legPress', photo: 'photos/m1.jpg' }],
-    ['a photo in a Windows folder', 'machines', { exercise_id: 'legPress', photo: 'photos\\m1.jpg' }],
-    ['a photo that is this folder', 'machines', { exercise_id: 'legPress', photo: '.' }],
-    ['a photo that is the folder above', 'machines', { exercise_id: 'legPress', photo: '..' }],
-    ['a photo with no name', 'machines', { exercise_id: 'legPress', photo: '' }],
     ['an empty weight below 0', 'machines', { exercise_id: 'legPress', empty_weight: -1 }],
     ['a place that is not on earth', 'gyms', { id: 'gymA', lat: 91 }],
     ['a time before 1970', 'workouts', { date: '2026-03-01', started_at: -1 }],
@@ -1089,14 +1084,8 @@ describe('put checks its values', () => {
     expect(await store.get('exercises', 'bench')).toMatchObject({ rep_min: 1, rep_max: 1 });
   });
 
-  it('keeps the file name of a photo of a machine, and lets it be taken away', async () => {
-    const photo = async () => (await store.get<{ photo: string | null }>('machines', 'm1'))!.photo;
-    await store.put('machines', { id: 'm1', exercise_id: 'legPress' });
-    expect(await photo()).toBeNull();
-    await store.put('machines', { id: 'm1', photo: 'leg press..1.jpg' });
-    expect(await photo()).toBe('leg press..1.jpg');
-    await store.put('machines', { id: 'm1', photo: null });
-    expect(await photo()).toBeNull();
+  it('has no photo for a machine', async () => {
+    await expect(store.put('machines', { exercise_id: 'legPress', photo: 'm1.jpg' })).rejects.toThrow(/Unknown column/);
   });
 
   it('names the column and the value it refuses', async () => {

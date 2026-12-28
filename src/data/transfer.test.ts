@@ -35,7 +35,7 @@ async function fill(into: Store): Promise<void> {
     id: 'press', name: 'Press', kind: 'machine', primary_muscles: '["chest"]', step: 2.5, step_unit: 'kg',
   });
   await into.put('machines', {
-    id: 'm1', exercise_id: 'press', plates: 1, empty_weight: 17.5, empty_unit: 'kg', photo: 'm1.jpg',
+    id: 'm1', exercise_id: 'press', plates: 1, empty_weight: 17.5, empty_unit: 'kg',
   });
   await into.put('machine_gyms', { machine_id: 'm1', gym_id: 'gymA' });
   await into.put('exercise_gyms', { exercise_id: 'press', gym_id: 'gymA', available: 1 });
@@ -322,6 +322,25 @@ describe('importJson', () => {
     await refuses(text);
   });
 
+  it.each([null, 'm1.jpg'])('takes a backup that still has the photo of a machine, without it: %j', async (photo) => {
+    await fill(store);
+    const text = await exportJson(db);
+    const backup = parse(text);
+    expect(backup.tables.machines[0]).not.toHaveProperty('photo');
+    backup.tables.machines[0].photo = photo;
+    const other = await emptyDb();
+    await importJson(other, JSON.stringify(backup));
+    expect(await exportJson(other)).toBe(text);
+  });
+
+  it('refuses a photo in place of another column, or in another table', async () => {
+    await refuses(await spoiled((b) => {
+      delete b.tables.machines[0].note;
+      b.tables.machines[0].photo = 'm1.jpg';
+    }));
+    await refuses(await spoiled((b) => { b.tables.gyms[0].photo = 'm1.jpg'; }));
+  });
+
   it('refuses a dirty column', async () => {
     await refuses(await spoiled((b) => { b.tables.gyms[0].dirty = 1; }));
   });
@@ -389,10 +408,6 @@ describe('importJson', () => {
     ['machines', 'plates', 2],
     ['machines', 'empty_weight', -1],
     ['machines', 'empty_unit', 'stone'],
-    ['machines', 'photo', '../m1.jpg'],
-    ['machines', 'photo', 'a\\b.jpg'],
-    ['machines', 'photo', '..'],
-    ['machines', 'photo', 5],
     ['machines', 'step', 0],
     ['machines', 'step_unit', 'stone'],
     ['gyms', 'lat', 90.5],
