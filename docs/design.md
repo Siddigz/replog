@@ -18,6 +18,7 @@ consistently and lifting heavier over time.
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
 | Overlapping saves | One at a time, in a queue | Letting them mix: a double tap could make two machines, and a failed sync could undo a logged set |
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
+| Android's own backup | Off | On: the data would also go to a Google account, outside the owner's own store |
 | Records | Separate for each machine | One for all: a big number on an easy machine hides progress on a harder one |
 | Pictures | Everkinetic's free drawings (CC BY-SA 4.0), recoloured with the main muscle in red | Own photos: not wanted in the app. Other sites' drawings: not free to use. Videos: large |
 | Look | Dark slate with gym plates as the theme | Bright or neon styles: tiring in a gym |

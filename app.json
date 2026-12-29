@@ -10,6 +10,7 @@
     "android": {
       "package": "com.siddigz.replog",
       "versionCode": 1,
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#1B2027",
         "foregroundImage": "./assets/icon-foreground.png"

@@ -16,7 +16,7 @@ npx expo prebuild --platform android --clean --no-install
 # Made once and never overwritten: with another key, a new version can't be installed over the old one.
 if [ ! -f keys/replog.keystore ]; then
   mkdir -p keys
-  [ -f keys/password ] || (umask 077 && openssl rand -hex 16 > keys/password)
+  [ -s keys/password ] || (umask 077 && openssl rand -hex 16 > keys/password)
   "$JAVA_HOME/bin/keytool" -genkeypair -keystore keys/replog.keystore -alias replog \
     -storepass:file keys/password -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=RepLog"
 fi
