@@ -589,6 +589,32 @@ describe('a workout moved to another gym', () => {
   });
 });
 
+describe('a deleted set of a workout that moved', () => {
+  it('comes back when another phone undid the deletion before the move', async () => {
+    const online = fakeOnline();
+    await store.put('exercises', { id: 'press', name: 'Press', kind: 'machine' });
+    for (const id of ['A', 'B']) await store.put('gyms', { id, name: id });
+    await store.put('workouts', { id: 'w', gym_id: 'A', date: '2026-01-10', started_at: clock });
+    const setId = await createStore(db, { now: () => clock, newId: () => 'set' }).logSet({
+      workoutId: 'w', exerciseId: 'press', machineId: null, weight: 100, unit: 'lb', reps: 8, seconds: null, suggestedReps: null,
+    });
+    clock += 1000;
+    await store.remove('sets', setId);
+    await sync(online);
+    const otherDb = await emptyDb();
+    await sync(online, otherDb);
+    clock += 1000;
+    await newStore(otherDb).put('sets', { id: setId });
+    clock += 1000;
+    await store.moveWorkout('w', 'B');
+    expect(await one('sets', setId)).toMatchObject({ deleted: 1, machine_id: 'um|press|B' });
+
+    for (const on of [db, otherDb, db]) expect(await sync(online, on)).toEqual({ ok: true });
+    expect(await everything(otherDb)).toEqual(await everything());
+    expect(await one('sets', setId)).toMatchObject({ deleted: 0 });
+  });
+});
+
 describe('local bookkeeping', () => {
   it('is not exported, and importing a file does not touch it', async () => {
     await store.put('gyms', { id: 'a', name: 'a' });

@@ -25,6 +25,30 @@ export interface OpenWorkout { id: string; gym_id: string | null; started_at: nu
 
 export type MachineChoice = Omit<Machine, 'exercise_id' | 'merged_into' | 'deleted'>;
 
+/** A set of a workout, as it was logged. */
+export interface LoggedSet {
+  id: string;
+  exercise_id: string;
+  machine_id: string | null;
+  weight: number | null;
+  unit: Unit | null;
+  reps: number | null;
+  seconds: number | null;
+}
+
+/** What a machine is called and where it is. Merged machines share one, with the id of the one they count as. */
+export interface MachineName { id: string; name: string | null; gyms: string[]; deleted: boolean }
+
+/** A row that "Not at this gym" changed. */
+export interface HiddenRow {
+  table: 'machine_gyms' | 'exercise_gyms';
+  id: string;
+  /** A row dated otherwise was changed since. */
+  updatedAt: number;
+  /** Null when there was none. */
+  before: { available?: number } | null;
+}
+
 export interface WorkoutStart { id: string; date: LocalDate; started_at: number; imported: boolean }
 
 export interface Store {
@@ -64,12 +88,17 @@ export interface Store {
   muscleDates(exerciseId: string, exceptWorkoutId?: string): Promise<LocalDate[] | null>;
   /** An exercise's machines at a gym, or those in no gym: unnamed ones first, then by name. */
   machinesAt(exerciseId: string, gymId: string | null): Promise<MachineChoice[]>;
-  availableAt(gymId: string): Promise<Candidate[]>;
+  /** The machine to offer for an exercise: the one used last of those at the gym, else the only one there. */
+  usualMachine(exerciseId: string, gymId: string): Promise<MachineChoice | null>;
+  machineNames(): Promise<Map<string, MachineName>>;                                       // by id, also of deleted ones
+  availableAt(gymId: string | null): Promise<Candidate[]>;                                 // without a gym, what is everywhere
   /**
    * "Not at this gym": takes a machine out of a gym, and hides the exercise there when none of its machines
-   * is left, or when no machine is given. Logging a set undoes it.
+   * is left, or when no machine is given. Logging a set undoes it, and so does `undoHide` with what this gives.
    */
-  hideAt(exerciseId: string, machineId: string | null, gymId: string): Promise<void>;
+  hideAt(exerciseId: string, machineId: string | null, gymId: string): Promise<HiddenRow[]>;
+  undoHide(hidden: HiddenRow[]): Promise<void>;
+  setsOf(workoutId: string): Promise<LoggedSet[]>;                                         // in the order logged
   /** Every set counted in reps, with its date, oldest first. Takes what `history` takes. */
   setsWith(
     of: { exerciseId: string; machineId: string | null }, unit: Unit,
@@ -393,10 +422,9 @@ function createSteps(db: Db, deps: Deps): Steps {
     }
     for (const row of of('exercise_gyms')) {
       const link = await untouched<{ exercise_id: string; gym_id: string }>(row);
-      if (!link || (await machinesAt(link.exercise_id, link.gym_id)).length > 0) continue;
-      if (isUsed(row, row.id)) continue;
+      if (!link || isUsed(row, row.id)) continue;
       if (row.hidden) await write('exercise_gyms', { id: row.id, available: 0 }, 0);
-      else await takeOut(row);
+      else if ((await machinesAt(link.exercise_id, link.gym_id)).length === 0) await takeOut(row);
     }
   }
 
@@ -460,7 +488,7 @@ function createSteps(db: Db, deps: Deps): Steps {
 
     moveWorkout(workoutId, gymId) {
       return db.transaction(async (tx) => {
-        const { get, put, useAt, added, takeBack, readAdded, saveAdded } = createSteps(tx, deps);
+        const { get, put, write, useAt, added, takeBack, readAdded, saveAdded } = createSteps(tx, deps);
         const workout = await get<{ gym_id: string | null }>('workouts', workoutId);
         if (!workout) throw new Error(`No workout ${workoutId}`);
         if (workout.gym_id === gymId) return;
@@ -476,7 +504,10 @@ function createSteps(db: Db, deps: Deps): Steps {
           const unnamed = group !== undefined && group.end.name === null
             && group.machines.find((machine) => machine.id === machineId)?.name === null;
           const now = await useAt({ exerciseId, machineId: unnamed ? null : machineId, usesMachine: unnamed }, gymId);
-          if (now !== machineId) await put('sets', { id, machine_id: now, deleted });
+          if (now === machineId) continue;
+          // A deleted one is dated just after its last change, so that an Undo on another phone wins.
+          if (deleted) await write('sets', { id, machine_id: now, deleted }, 0);
+          else await put('sets', { id, machine_id: now });
         }
         await takeBack(old);
         await saveAdded(workoutId, added);
@@ -485,6 +516,35 @@ function createSteps(db: Db, deps: Deps): Steps {
 
     history,
     machinesAt,
+
+    async usualMachine(exerciseId, gymId) {
+      const here = await machinesAt(exerciseId, gymId);
+      if (here.length < 2) return here[0] ?? null;
+      const groups = await machineGroups(db, exerciseId);
+      const used = await db.all<{ machine_id: string }>(
+        `SELECT s.machine_id FROM sets s JOIN workouts w ON w.id = s.workout_id
+         WHERE s.exercise_id = ? AND s.machine_id IS NOT NULL AND s.deleted = 0 AND w.deleted = 0
+         ORDER BY w.date DESC, w.started_at DESC, s.position DESC`,
+        [exerciseId]);
+      for (const { machine_id: id } of used) {
+        const machine = here.find((choice) => choice.id === groups.get(id)?.end.id);
+        if (machine) return machine;
+      }
+      return null;
+    },
+
+    async machineNames() {
+      const links = await db.all<{ machine_id: string; name: string }>(
+        `SELECT l.machine_id, g.name FROM machine_gyms l JOIN gyms g ON g.id = l.gym_id
+         WHERE l.deleted = 0 AND g.deleted = 0 ORDER BY g.rowid`);
+      const names = new Map<string, MachineName>();
+      for (const { end, machines } of new Set((await machineGroups(db)).values())) {
+        const ids = machines.map(({ id }) => id);
+        const gyms = [...new Set(links.filter((link) => ids.includes(link.machine_id)).map(({ name }) => name))];
+        for (const id of ids) names.set(id, { id: end.id, name: end.name, gyms, deleted: end.deleted === 1 });
+      }
+      return names;
+    },
 
     async lastElsewhere(of, unit) {
       const exercise = await get<{ kind: Kind }>('exercises', of.exerciseId);
@@ -531,21 +591,48 @@ function createSteps(db: Db, deps: Deps): Steps {
     hideAt(exerciseId, machineId, gymId) {
       return db.transaction(async (tx) => {
         const { get, write, remove, machinesAt } = createSteps(tx, deps);
+        const hidden: HiddenRow[] = [];
+        const note = async (table: HiddenRow['table'], id: string, before: HiddenRow['before']) => {
+          const [row] = await tx.all<{ updated_at: number }>(`SELECT updated_at FROM "${table}" WHERE id = ?`, [id]);
+          hidden.push({ table, id, updatedAt: row.updated_at, before });
+        };
         if (machineId !== null) {
           const group = (await machineGroups(tx, exerciseId)).get(machineId);
           if (!group) throw new Error(`No machine ${machineId} for exercise ${exerciseId}`);
           for (const { id } of group.machines) {
             const linkId = pairId('machine_gyms', { machine_id: id, gym_id: gymId })!;
-            if (await get('machine_gyms', linkId)) await remove('machine_gyms', linkId);
+            if (!await get('machine_gyms', linkId)) continue;
+            await remove('machine_gyms', linkId);
+            await note('machine_gyms', linkId, {});
           }
-          if ((await machinesAt(exerciseId, gymId)).length > 0) return;
+          if ((await machinesAt(exerciseId, gymId)).length > 0) return hidden;
         }
         const link = { exercise_id: exerciseId, gym_id: gymId };
         // As in `remove`: a set dated in the future must not bring it back.
-        const lastSet = (await lastSetTimes(tx)).get(pairId('exercise_gyms', link)!) ?? 0;
+        const linkId = pairId('exercise_gyms', link)!;
+        const lastSet = (await lastSetTimes(tx)).get(linkId) ?? 0;
+        const before = await get<{ available: number }>('exercise_gyms', linkId);
         await write('exercise_gyms', { ...link, available: 0 }, Math.max(deps.now(), lastSet));
+        await note('exercise_gyms', linkId, before && { available: before.available });
+        return hidden;
       });
     },
+
+    undoHide(hidden) {
+      return db.transaction(async (tx) => {
+        const { put, remove } = createSteps(tx, deps);
+        for (const { table, id, updatedAt, before } of hidden) {
+          const [row] = await tx.all<{ updated_at: number }>(`SELECT updated_at FROM "${table}" WHERE id = ?`, [id]);
+          if (row?.updated_at !== updatedAt) continue;
+          if (before) await put(table, { id, ...before });
+          else await remove(table, id);
+        }
+      });
+    },
+
+    setsOf: (workoutId) => db.all<LoggedSet>(
+      `SELECT id, exercise_id, machine_id, weight, unit, reps, seconds FROM sets
+       WHERE workout_id = ? AND deleted = 0 ORDER BY position, logged_at`, [workoutId]),
 
     async setsWith(of, unit) {
       const sessions = await history(of, unit);

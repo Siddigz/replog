@@ -936,6 +936,13 @@ describe('availableAt', () => {
   });
 });
 
+describe('availableAt without a gym', () => {
+  it('has what is everywhere', async () => {
+    await store.put('exercise_gyms', { exercise_id: 'legPress', gym_id: 'gymA', available: 1 });
+    expect((await store.availableAt(null)).map(({ id }) => id).sort()).toEqual(['bench', 'hang', 'pushUp']);
+  });
+});
+
 describe('candidates', () => {
   it('lists every exercise that is not deleted, wherever it is available', async () => {
     await store.put('exercises', {
@@ -1345,6 +1352,49 @@ describe('hideAt', () => {
     expect(await availableIds('gymA')).toContain('legPress');
   });
 
+  describe('undone', () => {
+    const everything = async () => {
+      const links = [...await live('machine_gyms'), ...await live('exercise_gyms')];
+      return links.map(({ id, available }) => ({ id, available }));
+    };
+
+    it.each([['one of two machines', 'm1'], ['the exercise', null]])('gives back %s', async (_, machineId) => {
+      const before = await everything();
+      clock = 2000;
+      const hidden = await store.hideAt('legPress', machineId, 'gymA');
+      expect(await everything()).not.toEqual(before);
+      await store.undoHide(hidden);
+      expect(await everything()).toEqual(before);
+    });
+
+    it('gives back the last machine and its exercise', async () => {
+      await store.hideAt('legPress', 'm2', 'gymA');
+      await store.undoHide(await store.hideAt('legPress', 'm1', 'gymA'));
+      expect(await machinesHere()).toEqual(['m1']);
+      expect(await availableIds('gymA')).toContain('legPress');
+    });
+
+    it('leaves no mark on an exercise that is everywhere', async () => {
+      await store.undoHide(await store.hideAt('bench', null, 'gymA'));
+      expect(await availableIds('gymA')).toContain('bench');
+      expect((await live('exercise_gyms')).map((row) => row.exercise_id)).not.toContain('bench');
+    });
+
+    it('keeps an exercise hidden that was hidden before', async () => {
+      await store.hideAt('bench', null, 'gymA');
+      await store.undoHide(await store.hideAt('bench', null, 'gymA'));
+      expect(await availableIds('gymA')).not.toContain('bench');
+    });
+
+    it('does not take back a set logged in between', async () => {
+      await workout('w1');
+      const hidden = await store.hideAt('pulldown', null, 'gymA');
+      await log('w1', 'pulldown');
+      await store.undoHide(hidden);
+      expect(await availableIds('gymA')).toContain('pulldown');
+    });
+  });
+
   it('refuses a machine of another exercise, and hides nothing', async () => {
     await expect(store.hideAt('pulldown', 'm1', 'gymA')).rejects.toThrow(/No machine/);
     expect(await machinesHere()).toEqual(['m1', 'm2']);
@@ -1461,6 +1511,18 @@ describe('moveWorkout', () => {
     expect(await weights(exerciseId, old)).toContainEqual([100]);
   });
 
+  it('hides an exercise again whose machine stayed at the old gym', async () => {
+    await workout('old');
+    await log('old', 'legPress');
+    clock = 2000;
+    await store.hideAt('legPress', null, 'gymA');
+    clock = 3000;
+    await log('w', 'legPress');
+    expect(await availableIds('gymA')).toContain('legPress');
+    await store.moveWorkout('w', 'gymB');
+    expect(await availableIds('gymA')).not.toContain('legPress');
+  });
+
   it('keeps an exercise that another workout used after it was hidden', async () => {
     await store.hideAt('bench', null, 'gymA');
     clock = 2000;
@@ -1507,6 +1569,75 @@ describe('moveWorkout', () => {
     const before = [await rows('sets'), await rows('machines'), await rows('workouts'), await rows('exercise_gyms')];
     await expect(newStore(failingOn('UPDATE "sets"')).moveWorkout('w', 'gymB')).rejects.toThrow('disk full');
     expect([await rows('sets'), await rows('machines'), await rows('workouts'), await rows('exercise_gyms')]).toEqual(before);
+  });
+});
+
+describe('setsOf', () => {
+  it('lists the sets of one workout in the order logged, without deleted ones', async () => {
+    await workout('w1');
+    await workout('w2');
+    const first = await log('w1', 'bench', { weight: 45, unit: 'kg', reps: 8 });
+    await log('w2', 'bench');
+    await store.remove('sets', await log('w1', 'bench'));
+    const last = await hold('w1', 30);
+    expect(await store.setsOf('w1')).toEqual([
+      { id: first, exercise_id: 'bench', machine_id: null, weight: 45, unit: 'kg', reps: 8, seconds: null },
+      { id: last, exercise_id: 'hang', machine_id: null, weight: 0, unit: 'lb', reps: null, seconds: 30 },
+    ]);
+  });
+});
+
+describe('usualMachine', () => {
+  const usual = async (gymId = 'gymA') => (await store.usualMachine('legPress', gymId))?.id;
+  const add = async (id: string, ...gymIds: string[]) => {
+    await store.put('machines', { id, exercise_id: 'legPress', name: id });
+    for (const gymId of gymIds) await store.put('machine_gyms', { machine_id: id, gym_id: gymId });
+  };
+
+  it('is the only one at the gym, also when never used', async () => {
+    expect(await usual()).toBeUndefined();
+    await add('m1', 'gymA');
+    await add('m2', 'gymB');
+    expect(await usual()).toBe('m1');
+  });
+
+  it('is the one used last of several, and none while none was used', async () => {
+    for (const id of ['m1', 'm2', 'm3']) await add(id, 'gymA');
+    expect(await usual()).toBeUndefined();
+    await workout('new', 'gymA', '2026-03-05');
+    await workout('old', 'gymA', '2026-03-01');
+    await log('new', 'legPress', { machineId: 'm1' });
+    await log('new', 'legPress', { machineId: 'm2' });
+    clock = 2000;
+    await log('old', 'legPress', { machineId: 'm3' });
+    expect(await usual()).toBe('m2');
+    await store.hideAt('legPress', 'm2', 'gymA');
+    expect(await usual()).toBe('m1');
+  });
+
+  it('counts a merged machine as the one it was merged into', async () => {
+    for (const id of ['m1', 'm2', 'm3']) await add(id, 'gymA');
+    await workout('w1');
+    await log('w1', 'legPress', { machineId: 'm1' });
+    await store.mergeMachines('m1', 'm3');
+    expect(await usual()).toBe('m3');
+  });
+});
+
+describe('machineNames', () => {
+  it('gives the name and gyms of each machine, with merged ones as one', async () => {
+    for (const id of ['m1', 'm2', 'm3']) await store.put('machines', { id, exercise_id: 'legPress', name: `Press ${id}` });
+    await store.put('machine_gyms', { machine_id: 'm1', gym_id: 'gymB' });
+    await store.put('machine_gyms', { machine_id: 'm2', gym_id: 'gymA' });
+    await store.mergeMachines('m1', 'm2');
+    await store.remove('machines', 'm3');
+    const names = await store.machineNames();
+    const merged = { id: 'm2', name: 'Press m2', gyms: ['Gym A', 'Gym B'], deleted: false };
+    expect(names.get('m1')).toEqual(merged);
+    expect(names.get('m2')).toEqual(merged);
+    expect(names.get('m3')).toEqual({ id: 'm3', name: 'Press m3', gyms: [], deleted: true });
+    await store.remove('gyms', 'gymA');
+    expect((await store.machineNames()).get('m1')?.gyms).toEqual(['Gym B']);
   });
 });
 
