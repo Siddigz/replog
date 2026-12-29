@@ -1,7 +1,7 @@
 # The online backup
 
 Steps marked **(not tried)** have only been checked against Wrangler's own help and code, because trying
-them needs a Cloudflare account. Wrangler is Cloudflare's command-line tool; `npm install` puts it here.
+them needs a Cloudflare account. Wrangler is Cloudflare's command-line tool.
 
 ## How it works
 
@@ -15,8 +15,14 @@ them needs a Cloudflare account. Wrangler is Cloudflare's command-line tool; `np
 
 ## Going live
 
-You need a free Cloudflare account and a password manager. Run all commands on this Mac, from the project's
-`server` folder:
+You need a free Cloudflare account and a password manager. Run all commands on this Mac. Start in the project's
+folder and install its tools, Wrangler among them:
+
+```sh
+npm install
+```
+
+Run everything after this from its `server` folder:
 
 ```sh
 cd server
@@ -52,7 +58,9 @@ npx wrangler deploy
 ```
 
 The first time, it may ask you to choose a name for your `workers.dev` address. It ends by printing the
-store's address, which the app will ask for. Until step 4 the store refuses everyone.
+store's address, which the app will ask for. Do not put it in this repository either: a stranger who has it
+cannot read anything, but could use up the free plan's requests for the day. Until step 4 the store refuses
+everyone.
 
 Check that Wrangler left the settings file alone. This should print nothing:
 
@@ -88,17 +96,21 @@ pbpaste | tr -d '\n' | shasum -a 256 | cut -c 1-64 | npx wrangler secret put KEY
 
 ### 5. Check it (not tried online)
 
-Put your store's address in place of `ADDRESS`. Without the key, this should end in 401:
+Put the whole address that Wrangler printed, with its `https://`, in place of `ADDRESS`. Without the key, this
+should end in 401:
 
 ```sh
-curl -s -w ' %{http_code}\n' https://ADDRESS/api/copies
+curl -s -w ' %{http_code}\n' ADDRESS/api/copies
 ```
 
 With the key still copied, this should print `[] 200`:
 
 ```sh
-pbpaste | sed 's/^/Authorization: Bearer /' | curl -s -w ' %{http_code}\n' -H @- https://ADDRESS/api/copies
+pbpaste | sed 's/^/Authorization: Bearer /' | curl -s -w ' %{http_code}\n' -H @- ADDRESS/api/copies
 ```
+
+If it says 401, the clipboard may have been emptied, which some password managers do by themselves. Copy the key
+from your password manager again and repeat step 4 from the check that says 64.
 
 Then clear the clipboard. If you use a clipboard history, delete the key there too.
 
@@ -129,7 +141,7 @@ is now.
 ## Putting the whole database back in time (not tried)
 
 Only for when the store itself is damaged. Cloudflare's free plan can go back 7 days. First close RepLog on
-every device. Then, with your own date and time:
+every device. Then put in your own date and time, in UTC and not your local time, and answer `y` when asked:
 
 ```sh
 npx wrangler d1 time-travel restore replog --timestamp=2026-01-31T12:00:00Z
