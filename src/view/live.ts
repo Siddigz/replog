@@ -37,17 +37,23 @@ export function tellWrites(db: Db, changed: () => void): Db {
 
 const BURST_MS = 20;
 
-/** Reads at once, and again after every burst of changes, until the function it gives back is called. */
+/**
+ * Reads at once, and again after every burst of changes, until `stop`. After `show(false)`, for a screen behind another
+ * one, changes wait for `show(true)`, so that they do not hold up the screen in front.
+ */
 export function keepReading<T>(
-  changes: Changes, read: () => Promise<T>, show: { value(value: T): void; error(error: Error): void },
-): () => void {
+  changes: Changes, read: () => Promise<T>, result: { value(value: T): void; error(error: Error): void },
+): { stop(): void; show(inFront: boolean): void } {
   let started = 0;
   let shown = 0;
   let stopped = false;
+  let isInFront = true;
+  let isOld = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   async function start(): Promise<void> {
     const turn = ++started;
+    isOld = false;
     // A slow read must not replace the result of one that started later.
     const isNews = () => {
       if (stopped || turn < shown) return false;
@@ -56,20 +62,28 @@ export function keepReading<T>(
     };
     try {
       const value = await read();
-      if (isNews()) show.value(value);
+      if (isNews()) result.value(value);
     } catch (error) {
-      if (isNews()) show.error(error instanceof Error ? error : new Error(String(error)));
+      if (isNews()) result.error(error instanceof Error ? error : new Error(String(error)));
     }
   }
 
   const unsubscribe = changes.subscribe(() => {
+    isOld = true;
     clearTimeout(timer);
-    timer = setTimeout(() => { void start(); }, BURST_MS);
+    if (isInFront) timer = setTimeout(() => { void start(); }, BURST_MS);
   });
   void start();
-  return () => {
-    stopped = true;
-    clearTimeout(timer);
-    unsubscribe();
+  return {
+    stop() {
+      stopped = true;
+      clearTimeout(timer);
+      unsubscribe();
+    },
+    show(inFront) {
+      isInFront = inFront;
+      clearTimeout(timer);
+      if (inFront && isOld) void start();
+    },
   };
 }

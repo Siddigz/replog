@@ -47,6 +47,7 @@ describe('reading again after changes', () => {
   let reads: { resolve(value: string): void; reject(error: unknown): void }[];
   let shown: unknown[];
   let stop: () => void;
+  let show: (inFront: boolean) => void;
 
   const settle = () => vi.advanceTimersByTimeAsync(100);
 
@@ -55,11 +56,11 @@ describe('reading again after changes', () => {
     changes = createChanges();
     reads = [];
     shown = [];
-    stop = keepReading(
+    ({ stop, show } = keepReading(
       changes,
       () => new Promise<string>((resolve, reject) => { reads.push({ resolve, reject }); }),
       { value: (value) => shown.push(value), error: (error) => shown.push(error.message) },
-    );
+    ));
   });
 
   afterEach(() => {
@@ -119,5 +120,31 @@ describe('reading again after changes', () => {
     reads[1].resolve('fine');
     await settle();
     expect(shown).toEqual(['broken', 'fine']);
+  });
+
+  it('behind another screen, reads again only when it is back in front', async () => {
+    show(false);
+    changes.notify();
+    changes.notify();
+    await settle();
+    expect(reads).toHaveLength(1);
+    show(true);
+    expect(reads).toHaveLength(2);
+  });
+
+  it('does not read again when nothing changed behind another screen', async () => {
+    show(false);
+    show(true);
+    await settle();
+    expect(reads).toHaveLength(1);
+  });
+
+  it('keeps a change from just before another screen came in front', async () => {
+    changes.notify();
+    show(false);
+    await settle();
+    expect(reads).toHaveLength(1);
+    show(true);
+    expect(reads).toHaveLength(2);
   });
 });
