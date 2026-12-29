@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { StyleSheet, Text as NativeText, View } from 'react-native';
 import { remindInOneHour } from '../device/reminders';
 import { Bar } from '../ui/Bar';
@@ -26,6 +27,14 @@ export default function Home() {
   const live = useLive(() => readHome(app.store, app.now(), app.timeZone));
   const [sheet, setSheet] = useState<'gym' | 'weight' | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
+
+  useFocusEffect(useCallback(() => {
+    const { workoutId, message: text } = app.forHome;
+    app.forHome = {};
+    if (text) setMessage({ text });
+    if (workoutId) void go({ pathname: '/workout', params: { id: workoutId } });
+    // `go` is another function each time, and does the same.
+  }, [app]));
 
   const { value: home, error } = live;
   if (!home) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;

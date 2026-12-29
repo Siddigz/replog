@@ -17,6 +17,8 @@ export interface App {
   timeZone: string;
   /** Tells about every write, about the app coming back to the front, and about a new day. */
   changes: Changes;
+  /** For Home to do once, the next time it is in front: open the workout in progress, or show a message. */
+  forHome: { workoutId?: string; message?: string };
 }
 
 export const AppContext = createContext<App | null>(null);
@@ -38,6 +40,7 @@ export async function startApp(): Promise<App> {
   await closeStaleWorkouts(store, now());
   return {
     db, store, now, changes,
+    forHome: { workoutId: (await store.openWorkout())?.id },
     // Read each time, since the owner can travel while the app stays open.
     get timeZone() { return Intl.DateTimeFormat().resolvedOptions().timeZone; },
   };

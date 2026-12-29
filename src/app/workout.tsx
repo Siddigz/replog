@@ -1,5 +1,159 @@
-import { Later } from '../ui/Later';
+import { useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import type { Focus, Group } from '../core/groups';
+import { useApp } from '../ui/app';
+import { Button } from '../ui/Button';
+import { Chips } from '../ui/Chips';
+import { DayTypeSheet, MORE_DAYS } from '../ui/DayTypeSheet';
+import { DoneCard } from '../ui/DoneCard';
+import { ExerciseRow } from '../ui/ExerciseRow';
+import { useGo } from '../ui/go';
+import { useLive } from '../ui/live';
+import type { Live } from '../ui/live';
+import { useOpenWorkout } from '../ui/openWorkout';
+import { Plate } from '../ui/Plate';
+import { readProblem } from '../ui/Problem';
+import { RestSheet } from '../ui/RestSheet';
+import { Screen } from '../ui/Screen';
+import { Sheet } from '../ui/Sheet';
+import { Failure, Start } from '../ui/Start';
+import { Heading, Text } from '../ui/Text';
+import { Toast } from '../ui/Toast';
+import type { Message } from '../ui/Toast';
+import { agoText } from '../view/names';
+import { dayText, endWorkout, minutesSince, readWorkout, setFocus } from '../view/workout';
+import type { NextExercise, Workout } from '../view/workout';
 
-export default function Workout() {
-  return <Later title="Workout" />;
+const DAYS: { key: Focus | 'any' | 'more'; text: string }[] = [
+  { key: 'any', text: 'Any' }, { key: 'push', text: 'Push' }, { key: 'pull', text: 'Pull' }, { key: 'legs', text: 'Legs' },
+  { key: 'more', text: 'More' },
+];
+
+export default function WorkoutScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const app = useApp();
+  const go = useGo();
+  const { now, leave } = useOpenWorkout(id);
+  // One that has ended stays on screen until this screen is left.
+  const live: Live<Workout | null> = useLive(async () => await readWorkout(app.store, id, app.now(), app.timeZone) ?? live.value);
+  const [sheet, setSheet] = useState<'day' | 'rest' | 'hide' | 'empty' | null>(null);
+  // These stay while their sheet closes.
+  const [group, setGroup] = useState<Group | null>(null);
+  const [held, setHeld] = useState<NextExercise | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
+
+  const { value: workout, error } = live;
+  if (!workout) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
+
+  const { gymId, gymName, focus, rest, next, done } = workout;
+  const close = () => setSheet(null);
+  const failed = () => setMessage({ text: 'That did not work. Try again.' });
+  const choose = (chosen: Focus | null) => { setFocus(app.store, id, chosen, app.now()).catch(failed); };
+  const open = ({ exerciseId, machineId }: { exerciseId: string; machineId: string | null }) => {
+    void go({ pathname: '/exercise/[id]', params: { id: exerciseId, workoutId: id, ...(machineId !== null && { machineId }) } });
+  };
+  const end = () => {
+    close();
+    leave(() => endWorkout(app.store, id, app.now())).catch(failed);
+  };
+  const hide = () => {
+    close();
+    if (!held || gymId === null) return;
+    app.store.hideAt(held.exerciseId, held.machineId, gymId).then((hidden) => setMessage({
+      text: `${held.title} hidden at ${gymName}`,
+      onUndo: () => { app.store.undoHide(hidden).catch(failed); },
+    }), failed);
+  };
+
+  return (
+    <>
+      <Screen problem={readProblem(live)}>
+        <View style={styles.top}>
+          <View style={styles.time}>
+            <Text colour="quiet" lines={2}>{dayText(workout)}</Text>
+            <Text kind="title" size={50} fit>{minutesSince(workout.startedAt, now)} min</Text>
+          </View>
+          <Button kind="outline" text="End workout" onPress={() => (done.length > 0 ? end() : setSheet('empty'))} />
+        </View>
+
+        <Heading>Days rested</Heading>
+        <View style={styles.plates}>
+          {rest.map((one) => (
+            <Plate
+              key={one.group} group={one.group} days={one.days}
+              onPress={() => {
+                setGroup(one.group);
+                setSheet('rest');
+              }}
+            />
+          ))}
+        </View>
+
+        <Heading>Do next</Heading>
+        <View style={styles.next}>
+          <Chips
+            fill options={DAYS} chosen={focus === null ? 'any' : MORE_DAYS.some((day) => day.focus === focus) ? 'more' : focus}
+            onChoose={(key) => (key === 'more' ? setSheet('day') : choose(key === 'any' ? null : key))}
+          />
+          <View style={styles.list}>
+            {next.map((one) => {
+              const ago = agoText(one.daysAgo, 'Not done yet');
+              return (
+                <ExerciseRow
+                  key={one.exerciseId} exerciseId={one.exerciseId} title={one.title}
+                  lines={one.type ? [one.type, `${one.muscles}, ${ago.toLowerCase()}`] : [one.muscles, ago]}
+                  onPress={() => open(one)}
+                  onLongPress={gymId === null ? undefined : () => {
+                    setHeld(one);
+                    setSheet('hide');
+                  }}
+                />
+              );
+            })}
+            {next.length === 0 && <Text colour="quiet">Nothing left to suggest for this kind of day.</Text>}
+            {gymId === null && <Text colour="quiet">Add your gym on the first screen to get its machines here too.</Text>}
+            <Button kind="find" icon="search" text="Find another exercise" onPress={() => { void go('/find'); }} />
+          </View>
+        </View>
+
+        <Heading>Done today</Heading>
+        <View style={[styles.list, styles.done]}>
+          {done.map((one) => <DoneCard key={`${one.exerciseId} ${one.machineId}`} exercise={one} onPress={() => open(one)} />)}
+          {done.length === 0 && <Text colour="quiet">Nothing yet. Tap an exercise to log a set.</Text>}
+        </View>
+      </Screen>
+
+      <DayTypeSheet
+        open={sheet === 'day'} chosen={focus} onClose={close}
+        onChoose={(chosen) => {
+          close();
+          choose(chosen);
+        }}
+      />
+      <RestSheet rest={rest.find((one) => one.group === group) ?? null} open={sheet === 'rest'} onClose={close} />
+      <Sheet title={held?.title ?? ''} subtitle={held?.type ?? undefined} open={sheet === 'hide'} onClose={close}>
+        <Button kind="other" text="Not at this gym" onPress={hide} />
+        <Text colour="quiet" style={styles.explain}>Stops suggesting it here. Logging it brings it back.</Text>
+      </Sheet>
+      <Sheet title="Nothing logged. Remove this workout?" open={sheet === 'empty'} onClose={close}>
+        <View style={styles.list}>
+          <Button kind="main" text="Remove" onPress={end} />
+          <Button kind="other" text="Keep going" onPress={close} />
+        </View>
+      </Sheet>
+      {/* It would not be seen under a sheet, so it waits. */}
+      <Toast message={sheet ? null : message} onDone={() => setMessage(null)} />
+    </>
+  );
 }
+
+const styles = StyleSheet.create({
+  top: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 24 },
+  time: { flex: 1 },
+  plates: { flexDirection: 'row', marginTop: 8, marginHorizontal: -4, marginBottom: 22 },
+  next: { gap: 10, marginTop: 10, marginBottom: 26 },
+  list: { gap: 8 },
+  done: { marginTop: 10 },
+  explain: { marginTop: 14 },
+});

@@ -29,6 +29,8 @@ consistently and lifting heavier over time.
 | Tapping the body figure | Counts for the closest muscle | Only an exact hit: some muscles are smaller than a fingertip |
 | Muscle groups | Five on screen, tracked one by one underneath | Biceps and triceps apart: too much to read. Tracking only five: a triceps day would count for biceps |
 | Kind of day | Optional buttons such as Push, Pull and Legs | Saved routines: setup to keep up to date, and machines differ between gyms |
+| Days on a suggestion | Since that exercise was done | Since its muscle was trained: the plates above already show that |
+| Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |
 | What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |
 | Same name at two gyms | Two machines unless said otherwise | Assuming one: mixed numbers are hard to separate |
 | Best lifts | Best weight at each number of reps | Only the heaviest: hides progress at higher reps |

@@ -1,0 +1,48 @@
+// How exercises, machines, muscles and days read on screen.
+import type { Muscle } from '../core/types';
+import type { MachineName } from '../data/store';
+
+export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** "a, b and c" */
+export function listText(words: readonly string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+}
+
+/** Such as "Chest, also shoulders and triceps". */
+export function musclesText({ primary, secondary }: { primary: Muscle[]; secondary: Muscle[] }): string {
+  const others = secondary.filter((muscle) => !primary.includes(muscle));
+  const main = capital(listText(primary));
+  return main && others.length > 0 ? `${main}, also ${listText(others)}` : main;
+}
+
+/** Such as "4 days ago". `never` is what to say for null. */
+export function agoText(days: number | null, never: string): string {
+  if (days === null) return never;
+  if (days < 2) return days === 1 ? 'Yesterday' : 'Today';
+  return `${days} days ago`;
+}
+
+/** The name on a machine as the title, and under it the exercise. Without a name, the exercise is the title. */
+export interface Title { title: string; type: string | null }
+
+const plain = (name: string): string => name.trim().toLowerCase();
+
+/** Gives the title for an exercise on a machine. Where two machines have one name, `type` has their gyms too. */
+export function machineNamer(names: Map<string, MachineName>): (exercise: string, machineId: string | null) => Title {
+  const machines = new Map([...names.values()].filter(({ deleted }) => !deleted).map((machine) => [machine.id, machine]));
+  const counts = new Map<string, number>();
+  for (const { name } of machines.values()) {
+    if (name !== null) counts.set(plain(name), (counts.get(plain(name)) ?? 0) + 1);
+  }
+  return (exercise, machineId) => {
+    const machine = machineId === null ? undefined : names.get(machineId);
+    if (!machine || machine.name === null) return { title: exercise, type: null };
+    const { name, gyms } = machine;
+    const parts = [
+      ...(plain(name) === plain(exercise) ? [] : [exercise]),
+      ...((counts.get(plain(name)) ?? 0) > 1 && gyms.length > 0 ? [`at ${listText(gyms)}`] : []),
+    ];
+    return { title: name, type: capital(parts.join(', ')) || null };
+  };
+}
