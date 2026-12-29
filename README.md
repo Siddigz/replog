@@ -12,6 +12,18 @@ npm test
 npm run typecheck
 ```
 
+The tests of the online backup run the real server code on this machine, without a Cloudflare account.
+Random ones print a seed when they fail, which repeats that run alone:
+
+```sh
+SEED=17 npx vitest run src/sync.walks.test.ts -t random
+```
+
+## Online backup
+
+Changes are saved on the device first and then sent to a Cloudflare Worker with a D1 database, in `server/`.
+It is not online yet. [How it works and how to set it up](docs/backup.md).
+
 ## Exercise library
 
 The bundled exercises come from [free-exercise-db](https://github.com/yuhonas/free-exercise-db),
