@@ -1,0 +1,17 @@
+{
+  // The engine, its tests, the scripts and the server. React Native and Node each declare fetch and the like, so what
+  // runs only on the phone is checked apart, in tsconfig.json.
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["es2023", "es2024.string"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["node"],
+    "resolveJsonModule": true,
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true
+  },
+  "include": ["src", "scripts", "server", "vitest.config.ts"],
+  "exclude": ["src/app", "src/ui", "src/device", "src/data/expoDb.ts"]
+}

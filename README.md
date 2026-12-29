@@ -1,6 +1,6 @@
 # RepLog
 
-A personal gym app for logging workouts. It is in development: there are no screens yet.
+A personal gym app for logging workouts. It is in development: the Android app opens, but has no real screens yet.
 
 ## Tests
 
@@ -18,6 +18,19 @@ Random ones print a seed when they fail, which repeats that run alone:
 ```sh
 SEED=17 npx vitest run src/sync.walks.test.ts -t random
 ```
+
+## Android app
+
+Building needs Java 17 and the Android SDK. This makes `RepLog.apk`, for Android 14 and later:
+
+```sh
+npm run apk
+```
+
+The first build makes a signing key in `keys/`, which git ignores. Keep a copy: without it, a new version cannot be
+installed over the old one.
+
+The fonts are [Barlow](https://github.com/jpt/barlow), under the [SIL Open Font License](assets/fonts/OFL.txt).
 
 ## Online backup
 

@@ -1,0 +1,28 @@
+#!/bin/bash
+# Builds RepLog.apk, signed with a key kept only on this computer.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}
+export ANDROID_HOME=${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}
+export GRADLE_USER_HOME=$PWD/.gradle-home ANDROID_USER_HOME=$PWD/.android-home
+export EXPO_NO_TELEMETRY=1 CI=1 NODE_ENV=production
+tools=$ANDROID_HOME/build-tools/37.0.0
+mkdir -p "$ANDROID_USER_HOME"
+
+npx expo prebuild --platform android --clean --no-install
+(cd android && ./gradlew :app:assembleRelease --max-workers=4 --no-daemon --console=plain)
+
+# Made once and never overwritten: with another key, a new version can't be installed over the old one.
+if [ ! -f keys/replog.keystore ]; then
+  mkdir -p keys
+  [ -f keys/password ] || (umask 077 && openssl rand -hex 16 > keys/password)
+  "$JAVA_HOME/bin/keytool" -genkeypair -keystore keys/replog.keystore -alias replog \
+    -storepass:file keys/password -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=RepLog"
+fi
+"$tools/apksigner" sign --ks keys/replog.keystore --ks-pass file:keys/password \
+  --out RepLog.apk android/app/build/outputs/apk/release/app-release.apk
+rm -f RepLog.apk.idsig
+"$tools/apksigner" verify --verbose RepLog.apk
+"$tools/aapt2" dump permissions RepLog.apk
+ls -l RepLog.apk

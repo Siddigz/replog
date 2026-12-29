@@ -5,3 +5,13 @@ node_modules
 replog-export-*
 .wrangler
 .dev.vars
+# Expo and the generated Android project
+.expo
+expo-env.d.ts
+/android/
+/.gradle-home/
+/.android-home/
+*.apk
+# The signing key stays on this computer
+/keys/
+*.keystore

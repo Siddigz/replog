@@ -1,14 +1,10 @@
 {
+  "extends": "expo/tsconfig.base",
   "compilerOptions": {
-    "target": "es2023",
     "lib": ["es2023", "es2024.string"],
-    "module": "esnext",
-    "moduleResolution": "bundler",
-    "types": ["node"],
-    "resolveJsonModule": true,
+    "types": [],
     "strict": true,
-    "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src", "scripts", "server"]
+  "include": ["src/app", "src/ui", "src/device", "src/data/expoDb.ts"]
 }

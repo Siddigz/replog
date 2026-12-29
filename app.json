@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "RepLog",
+    "slug": "replog",
+    "scheme": "replog",
+    "version": "0.1.0",
+    "platforms": ["android"],
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "com.siddigz.replog",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#1B2027",
+        "foregroundImage": "./assets/icon-foreground.png"
+      },
+      "blockedPermissions": [
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.ACCESS_WIFI_STATE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.VIBRATE"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/Barlow-Medium.ttf",
+            "./assets/fonts/Barlow-SemiBold.ttf",
+            "./assets/fonts/BarlowCondensed-Bold.ttf"
+          ]
+        }
+      ],
+      "./plugins/android.cjs"
+    ]
+  }
+}
