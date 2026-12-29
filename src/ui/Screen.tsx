@@ -1,5 +1,5 @@
 import { useContext } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { KeyboardAvoidingView, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigationBar } from './navigationBar';
@@ -14,13 +14,15 @@ interface ScreenProps {
   problem?: Problem | null;
   /** Less space around it, for a screen that has to fit without scrolling. */
   tight?: boolean;
+  /** Such as a header that stays at the top. */
+  scroll?: Omit<ComponentProps<typeof ScrollView>, 'style' | 'contentContainerStyle'>;
 }
 
-/** The space above and below what is on a tight screen, and below its footer. */
+/** The space below the footer of a tight screen. What is at its top brings its own. */
 export const TIGHT = 8;
 
 /** The frame of a screen: it scrolls, and `footer` stays at the bottom, above the keyboard. */
-export function Screen({ children, footer, problem, tight = false }: ScreenProps) {
+export function Screen({ children, footer, problem, tight = false, scroll }: ScreenProps) {
   const appProblem = useContext(AppProblem);
   const shown = problem ?? appProblem;
   const { top, bottom } = useSafeAreaInsets();
@@ -30,7 +32,10 @@ export function Screen({ children, footer, problem, tight = false }: ScreenProps
       {shown && <ProblemBar {...shown} />}
       <ScrollView
         keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: EDGE, paddingTop: tight ? TIGHT : 12, paddingBottom: tight ? TIGHT : footer ? 16 : space + 22 }}
+        {...scroll}
+        contentContainerStyle={tight
+          ? { paddingHorizontal: EDGE }
+          : { flexGrow: 1, paddingHorizontal: EDGE, paddingTop: 12, paddingBottom: footer ? 16 : space + 22 }}
       >
         {children}
       </ScrollView>

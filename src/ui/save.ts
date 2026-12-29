@@ -21,8 +21,13 @@ export function useSave(open: boolean, onClose: () => void): { failed: boolean; 
     };
   }, [open]);
 
+  // For which opening something is being saved, so that a double tap saves once.
+  const saving = useRef<number | null>(null);
+
   const save = ({ work, onSaved, onFailedLate }: Saving) => {
     const before = closed.current;
+    if (saving.current === before) return;
+    saving.current = before;
     setFailed(false);
     work().then(() => {
       if (closed.current === before) onClose();
@@ -30,7 +35,7 @@ export function useSave(open: boolean, onClose: () => void): { failed: boolean; 
     }, () => {
       if (closed.current === before) setFailed(true);
       else onFailedLate();
-    });
+    }).finally(() => { if (saving.current === before) saving.current = null; });
   };
   return { failed, save };
 }

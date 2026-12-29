@@ -1,5 +1,5 @@
 import { StyleSheet, View } from 'react-native';
-import type { OldMachine } from '../view/exercise';
+import type { OldMachine } from '../view/machines';
 import { Button, Press } from './Button';
 import { Row } from './Card';
 import { MachineCard } from './MachineCard';

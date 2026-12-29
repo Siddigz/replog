@@ -5,22 +5,20 @@ import { repBests } from '../core/records';
 import { setupFor } from '../core/setup';
 import type { ExerciseSetup, Setup } from '../core/setup';
 import { comebackTarget, nextAfterGuess, nextPlanned, suggestHold, suggestSets } from '../core/suggest';
-import type { PastSession, PastSet, PlannedSet, Reason, Training } from '../core/suggest';
+import type { PastSession, PlannedSet, Reason, Training } from '../core/suggest';
 import type { LocalDate, Measure, Muscle, Unit } from '../core/types';
-import { convert } from '../core/units';
 import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
-import type { LogSet, LoggedSet, MachineChoice, MachineName, Store } from '../data/store';
-import { capital, dateText, listText, machineNamer } from './names';
+import type { Store } from '../data/store';
+import { amountText, inUnit, round, shown } from './amounts';
+import { askSame, chooseMachine, readMachines, setsOn } from './machines';
+import type { MachineOption, Of, SameQuestion } from './machines';
+import { dateText, listText, machineNamer } from './names';
 import type { Title } from './names';
-import { formatNumber, MAX } from './numbers';
-import { stillOpen } from './openWorkout';
+import { formatNumber } from './numbers';
 import { withRecords } from './records';
 import type { DoneSet } from './records';
 import { settings } from './settings';
-
-/** Given as a machine: the one here without a name, which the first set logged on it makes. */
-export const UNNAMED = 'unnamed';
 
 export interface TodaySet extends DoneSet { text: string }
 
@@ -36,16 +34,6 @@ export type Bests =
   /** `own` is false for a weight that was done for more reps. */
   | { kind: 'weight'; rows: { reps: number; weight: number; date: string; own: boolean }[] }
   | { kind: 'reps' | 'seconds'; rows: { amount: number; date: string }[] };
-
-export interface MachineOption { id: string; name: string; detail: string | null }
-
-/** The last set of the workout, of any exercise, and how long to rest after it. */
-export interface Rest { setId: string; at: number; seconds: number }
-
-export interface SameQuestion { machineId: string; name: string; gym: string; last: string[] }
-
-/** A machine from FitNotes that is in no gym yet. */
-export interface OldMachine { id: string; name: string; last: string[] }
 
 export interface ExerciseView extends Title {
   gymId: string | null;
@@ -70,49 +58,11 @@ export interface ExerciseView extends Title {
   suggestion: PlannedSet | { seconds: number } | null;
   reason: string | null;
   bests: Bests;
-  rest: Rest | null;
 }
 
 interface ExerciseRow extends ExerciseSetup {
   name: string; measure: Measure; primary_muscles: string; secondary_muscles: string;
-  rep_min: number; rep_max: number; rest_seconds: number; note: string | null;
-}
-
-interface Of { exerciseId: string; machineId: string | null }
-
-const round = (value: number, digits: number): number => Math.round(value * 10 ** digits) / 10 ** digits;
-
-/** In the unit on screen. A converted weight with all its decimals would say more than was measured. */
-const inUnit = (weight: number, from: Unit, to: Unit): number => (from === to ? weight : round(convert(weight, from, to), 1));
-
-function amountText({ weight, reps, seconds }: { weight: number; reps: number | null; seconds: number | null }): string {
-  if (seconds !== null) return `${seconds} s`;
-  return weight > 0 ? `${formatNumber(weight)} × ${reps}` : `${reps} ${reps === 1 ? 'rep' : 'reps'}`;
-}
-
-/** Which machine to go on with, given the one that was opened or picked. */
-async function chooseMachine(
-  store: Store, { exerciseId, machineId: wanted }: Of, gymId: string | null, names: Map<string, MachineName>,
-): Promise<{ machineId: string | null; mustPick: boolean }> {
-  const named = wanted === null ? undefined : names.get(wanted);
-  if (named && !named.deleted) return { machineId: named.id, mustPick: false };
-  if (wanted === UNNAMED) {
-    const here = await store.machinesAt(exerciseId, gymId);
-    return { machineId: here.find(({ name }) => name === null)?.id ?? null, mustPick: false };
-  }
-  if (gymId === null) {
-    const id = await store.unnamedAt(exerciseId, null);
-    return { machineId: id && names.get(id)!.id, mustPick: false };
-  }
-  const usual = await store.usualMachine(exerciseId, gymId);
-  return { machineId: usual?.id ?? null, mustPick: !usual && (await store.machinesAt(exerciseId, gymId)).length > 1 };
-}
-
-/** The sets of a workout that belong to an exercise, or to one of its machines. */
-function setsOn(sets: LoggedSet[], { exerciseId, machineId }: Of, onMachine: boolean, names: Map<string, MachineName>): LoggedSet[] {
-  const endOf = (id: string | null) => id && (names.get(id)?.id ?? id);
-  return sets.filter((set) => set.exercise_id === exerciseId
-    && (!onMachine || (machineId !== null && endOf(set.machine_id) === machineId)));
+  rep_min: number; rep_max: number; note: string | null;
 }
 
 /** Null when the workout has ended or was removed. */
@@ -133,10 +83,9 @@ export async function readExercise(
   ]);
   const { machineId, mustPick } = onMachine
     ? await chooseMachine(store, { exerciseId, machineId: wanted }, gymId, names) : { machineId: null, mustPick: false };
-  const [machine, options, rest] = await Promise.all([
+  const [machine, options] = await Promise.all([
     machineId === null ? null : store.get<Machine>('machines', machineId),
     onMachine ? readMachines(store, exerciseId, gymId) : null,
-    readRest(store, sets),
   ]);
 
   const of = { exerciseId, machineId, exceptWorkoutId: workoutId };
@@ -177,7 +126,7 @@ export async function readExercise(
       hint: i === next - 1 && last[i] && suggestion ? hintText(suggestion, last[i], unit) : null,
     })),
     today, next, suggestion, reason,
-    bests: readBests(exercise.measure, history, holds, today, workout.date, unit), rest,
+    bests: readBests(exercise.measure, history, holds, today, workout.date, unit),
   };
 }
 
@@ -199,13 +148,19 @@ function nextSet({ history, today, training, setup, muscles, repMin, repMax, els
 
   const done = history.map(({ sets }) => sets.filter(({ reps }) => reps > 0)).findLast((sets) => sets.length > 0) ?? [];
   const isLess = (part: 'weight' | 'reps') => plan.sets.some((set, i) => set[part] < done[i][part]);
+  const less = plan.mode !== 'lighter' ? null : isLess('weight') ? 'Lighter' : isLess('reps') ? 'Fewer reps' : null;
   const target = plan.mode === 'comeback' ? comebackTarget(input) : null;
+  // The next set follows from the ones of today, so the reason for the plan is only true while they kept to it.
+  const isAsPlanned = logged.length < plan.sets.length && logged.every(({ weight, reps }, i) => {
+    const planned = plan.sets[i];
+    return Math.abs(weight - planned.weight) < 0.01 && (less === 'Lighter' || plan.mode === 'comeback' || reps <= planned.reps);
+  });
   return {
     suggestion: next && { weight: round(next.weight, 2), reps: next.reps },
-    reason: reasonText(plan, {
-      muscles, less: plan.mode !== 'lighter' ? null : isLess('weight') ? 'Lighter' : isLess('reps') ? 'Fewer reps' : null,
-      target: target === null ? undefined : `${formatNumber(round(target, 1))} ${unit}`,
-    }),
+    reason: isAsPlanned ? reasonText(plan, {
+      muscles, less, target: target === null ? undefined : `${formatNumber(round(target, 1))} ${unit}`,
+      isRounded: done.some((set, i) => round(shown(set), 2) !== round(plan.sets[i].weight, 2)),
+    }) : null,
     last: done.map(({ weight, reps, converted }) => ({
       text: amountText({ weight: shown({ weight, converted }), reps, seconds: null }),
       // The next one is rounded to a step, so it would seem to be a little more or less.
@@ -214,8 +169,6 @@ function nextSet({ history, today, training, setup, muscles, repMin, repMax, els
   };
 }
 
-const shown = ({ weight, converted }: Pick<PastSet, 'weight' | 'converted'>): number => (converted ? round(weight, 1) : weight);
-
 function nextHold(
   holds: { date: LocalDate; seconds: number[] }[], today: TodaySet[], training: Training, muscles: Muscle[],
 ): Next {
@@ -223,11 +176,12 @@ function nextHold(
   const plan = suggestHold({ ...training, last });
   const seconds = plan.seconds ?? today.at(-1)?.seconds ?? null;
   const isLess = plan.mode === 'lighter' && plan.seconds! < Math.max(...last!.seconds);
+  const held = (last?.seconds ?? []).filter((one) => one > 0);
+  const isAsPlanned = today.length < held.length && today.every((set) => (set.seconds ?? 0) <= plan.seconds!);
   return {
     suggestion: seconds === null ? null : { seconds },
-    reason: reasonText(plan, { muscles, less: isLess ? 'Shorter' : null }),
-    last: (last?.seconds ?? []).filter((held) => held > 0)
-      .map((held) => ({ text: `${held} s`, weight: null, reps: 0, seconds: held })),
+    reason: isAsPlanned ? reasonText(plan, { muscles, less: isLess ? 'Shorter' : null }) : null,
+    last: held.map((one) => ({ text: `${one} s`, weight: null, reps: 0, seconds: one })),
   };
 }
 
@@ -246,20 +200,25 @@ function hintText(next: PlannedSet | { seconds: number }, last: LastSet, unit: U
 
 const UPPER_BACK: readonly Muscle[] = ['lats', 'middle back', 'traps'];
 
-/** Why the suggestion is not simply a little more than last time. `less` is what it has less of. */
+/**
+ * Why the suggestion is not simply a little more than last time. `less` is what it has less of. `isRounded` is for
+ * weights that are not exactly those of last time.
+ */
 export function reasonText(
-  { mode, daysAway, rested }: Reason<string>, { less, muscles, target }: { less: string | null; muscles: Muscle[]; target?: string },
+  { mode, daysAway, rested }: Reason<string>,
+  { less, muscles, target, isRounded = false }: { less: string | null; muscles: Muscle[]; target?: string; isRounded?: boolean },
 ): string | null {
   if (mode === 'guess') return 'A guess from another machine';
   if (mode === 'comeback') return `Building back up to ${target}`;
   if (mode !== 'lighter' && mode !== 'repeat') return null;
+  const what = less === null ? `${isRounded ? 'About the same' : 'Same'} as last time` : `${less} today`;
   // Every break is longer than two weeks.
   const weeks = `after ${Math.round(daysAway! / 7)} weeks`;
-  if (less === null) return `Same as last time, ${weeks} off`;
-  if (less === 'Fewer reps' || rested !== 'muscle') return `${less} today, ${weeks} off`;
+  if (rested === 'exercise') return `${what}, ${weeks} without this exercise`;
+  if (less === null || less === 'Fewer reps') return `${what}, ${weeks} off`;
   // Breaks count these as one muscle.
   const names = [...new Set(muscles.map((muscle) => (UPPER_BACK.includes(muscle) ? 'back' : muscle)))];
-  return `${less} today, ${weeks} without ${listText(names)}`;
+  return `${what}, ${weeks} without ${listText(names)}`;
 }
 
 /** Which line of the best weights has the reps in the box, if any. */
@@ -306,173 +265,4 @@ export function platesFor(
   const empty = emptyWeight ?? 0;
   const { plates, total } = platesPerSide(weight ?? 0, empty, DEFAULT_PLATES[unit]);
   return { plates, makes: weight === null || weight < empty || Math.abs(weight - total) < 0.01 ? null : total };
-}
-
-// The rest timer
-
-/** What a new exercise has. One that was never changed follows the setting. */
-const USUAL_REST = 90;
-
-async function readRest(store: Store, sets: LoggedSet[]): Promise<Rest | null> {
-  const last = sets.reduce<LoggedSet | null>((latest, set) => (
-    (set.logged_at ?? 0) >= (latest?.logged_at ?? 0) ? set : latest), null);
-  if (!last || last.logged_at === null) return null;
-  const own = (await store.get<{ rest_seconds: number }>('exercises', last.exercise_id))?.rest_seconds ?? USUAL_REST;
-  return {
-    setId: last.id, at: last.logged_at, seconds: own === USUAL_REST ? await settings(store).get('restSeconds') : own,
-  };
-}
-
-/** Whole seconds of rest left, 0 when it is over. */
-export function restLeft({ at, seconds }: Pick<Rest, 'at' | 'seconds'>, now: number): number {
-  return Math.min(seconds, Math.max(0, Math.ceil(seconds - (now - at) / 1000)));
-}
-
-// Machines
-
-/** The import gives them these ids. One that was only taken out of its gym is in no gym either. */
-const isOld = ({ id }: MachineChoice): boolean => id.startsWith('fn-m-');
-
-/** The machines to pick from. `known` leaves out the one still to be made. */
-async function readMachines(store: Store, exerciseId: string, gymId: string | null): Promise<{ all: MachineOption[]; known: number }> {
-  const here = await store.machinesAt(exerciseId, gymId);
-  const old = gymId === null ? [] : (await store.machinesAt(exerciseId, null)).filter(isOld);
-  const options = [...here, ...old].map((machine): MachineOption => ({
-    id: machine.id, name: machine.name ?? 'Without a name', detail: old.includes(machine) ? 'From FitNotes' : null,
-  }));
-  if (here.some(({ name }) => name === null)) return { all: options, known: options.length };
-  return { all: [...options, { id: UNNAMED, name: 'Another machine', detail: 'Not added yet' }], known: options.length };
-}
-
-/** The heaviest set of a machine's last workout, such as "90 lb, 10 reps". */
-async function lastOn(store: Store, of: Of, unit: Unit): Promise<{ date: LocalDate; text: string } | null> {
-  const last = (await store.history({ exerciseId: of.exerciseId, machineId: of.machineId }, unit)).at(-1);
-  if (!last) return null;
-  const top = last.sets.reduce((heaviest, set) => (set.weight > heaviest.weight ? set : heaviest));
-  return { date: last.date, text: `${formatNumber(shown(top))} ${unit}, ${top.reps} ${top.reps === 1 ? 'rep' : 'reps'}` };
-}
-
-async function askSame(
-  store: Store, { exerciseId, machineId }: { exerciseId: string; machineId: string }, gymId: string | null,
-  names: Map<string, MachineName>, unit: Unit,
-): Promise<SameQuestion | null> {
-  const { name, gyms } = names.get(machineId)!;
-  if (gymId === null || gyms.length === 0) return null;
-  if ((await store.machinesAt(exerciseId, gymId)).some(({ id }) => id === machineId)) return null;
-  const last = await lastOn(store, { exerciseId, machineId }, unit);
-  const gym = listText(gyms);
-  return { machineId, name: name ?? 'Without a name', gym, last: last ? [`Last time at ${gym}`, last.text] : [`At ${gym}`] };
-}
-
-/**
- * Puts a machine of another gym in this one as well. When it is not the same, a new one with its name and settings goes
- * there. Gives the one to go on with.
- */
-export function answerSame(
-  store: Store, { machineId, gymId, same }: { machineId: string; gymId: string; same: boolean },
-): Promise<string> {
-  return store.transaction(async (inside) => {
-    const machine = await inside.get<Machine & { brand: string | null; model: string | null }>('machines', machineId);
-    if (!machine) throw new Error(`No machine ${machineId}`);
-    const { exercise_id, name, brand, model, unit, step, step_unit, plates, empty_weight, empty_unit } = machine;
-    const id = same ? machineId : await inside.put('machines', {
-      exercise_id, name, brand, model, unit, step, step_unit, plates, empty_weight, empty_unit,
-    });
-    await inside.put('machine_gyms', { machine_id: id, gym_id: gymId });
-    await inside.put('exercise_gyms', { exercise_id, gym_id: gymId, available: 1 });
-    return id;
-  });
-}
-
-/** Makes the machine that a set was just logged on count as an old one, which keeps its name. */
-export function attachOld(store: Store, { setId, oldId }: { setId: string; oldId: string }): Promise<void> {
-  return store.transaction(async (inside) => {
-    const set = await inside.get<{ machine_id: string | null }>('sets', setId);
-    if (!set || set.machine_id === null) throw new Error(`No set ${setId} on a machine`);
-    await inside.mergeMachines(set.machine_id, oldId);
-  });
-}
-
-// Logging and changing sets
-
-export interface NextSet extends LogSet {
-  /** The number that was on the button. When that set is already there, nothing is saved. */
-  number: number;
-}
-
-/** `old` are machines that the set may have been on, to ask about. */
-export type Logged = 'closed' | 'already' | { id: string; old: OldMachine[] };
-
-interface Amounts { weight: number; reps: number | null; seconds: number | null }
-
-function check({ weight, reps, seconds }: Amounts): void {
-  const isCount = (value: number) => Number.isInteger(value) && value >= 1 && value <= MAX;
-  const amount = reps ?? seconds;
-  if (!(weight >= 0 && weight <= MAX) || (reps !== null && seconds !== null) || amount === null || !isCount(amount)) {
-    throw new Error('Not a set');
-  }
-}
-
-export function logNext(store: Store, { number, ...set }: NextSet, now: number): Promise<Logged> {
-  return store.transaction(async (inside) => {
-    check(set);
-    const { workoutId, exerciseId } = set;
-    const workout = await stillOpen(inside, workoutId, now);
-    if (!workout) return 'closed';
-    const exercise = await inside.get<ExerciseRow>('exercises', exerciseId);
-    if (!exercise) throw new Error('This exercise was deleted');
-    const { date } = (await inside.get<{ date: LocalDate }>('workouts', workoutId))!;
-    const onMachine = usesMachines(exercise.kind);
-    const names = await inside.machineNames();
-    let { machineId } = onMachine
-      ? await chooseMachine(inside, set, workout.gym_id, names) : { machineId: null };
-    const sets = setsOn(await inside.setsOf(workoutId), { exerciseId, machineId }, onMachine, names);
-    if (sets.length !== number - 1) return 'already';
-
-    const old = onMachine && machineId === null && set.machineId !== UNNAMED ? await oldMachines(inside, exerciseId, set.unit, date) : [];
-    if (set.machineId === UNNAMED && machineId === null) {
-      // The one that takes sets without a machine can count as a named one by now, and this is another.
-      const taken = await inside.unnamedAt(exerciseId, workout.gym_id);
-      if (taken !== null) machineId = await inside.put('machines', { exercise_id: exerciseId });
-    }
-    return { id: await inside.logSet({ ...set, machineId }), old };
-  });
-}
-
-async function oldMachines(store: Store, exerciseId: string, unit: Unit, today: LocalDate): Promise<OldMachine[]> {
-  const old = (await store.machinesAt(exerciseId, null)).filter(isOld);
-  return Promise.all(old.map(async ({ id, name }) => {
-    const last = await lastOn(store, { exerciseId, machineId: id }, unit);
-    return { id, name: capital(name ?? 'Without a name'), last: last ? [`Last time ${dateText(last.date, today)}`, last.text] : [] };
-  }));
-}
-
-interface SetOf { workoutId: string; setId: string }
-
-/** Each gives false, and changes nothing, when the workout is over or the set is gone. */
-function change(store: Store, { workoutId, setId }: SetOf, now: number, work: (inside: Store) => Promise<unknown>): Promise<boolean> {
-  return store.transaction(async (inside) => {
-    if (!await stillOpen(inside, workoutId, now) || !await inside.get('sets', setId)) return false;
-    await work(inside);
-    return true;
-  });
-}
-
-/** The weight is in the unit the set was logged in. */
-export function editSet(store: Store, { weight, reps, seconds, ...of }: SetOf & Amounts, now: number): Promise<boolean> {
-  return change(store, of, now, async (inside) => {
-    check({ weight, reps, seconds });
-    await inside.put('sets', { id: of.setId, weight, reps, seconds });
-  });
-}
-
-export const deleteSet = (store: Store, of: SetOf, now: number): Promise<boolean> =>
-  change(store, of, now, (inside) => inside.remove('sets', of.setId));
-
-export function undoDelete(store: Store, { workoutId, setId }: SetOf, now: number): Promise<boolean> {
-  return store.transaction(async (inside) => {
-    if (!await stillOpen(inside, workoutId, now)) return false;
-    await inside.put('sets', { id: setId });
-    return true;
-  });
 }

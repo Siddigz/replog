@@ -36,7 +36,8 @@ consistently and lifting heavier over time.
 | Same name at two gyms | Two machines unless said otherwise | Assuming one: mixed numbers are hard to separate |
 | Old FitNotes machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
-| Rest timer | Only the seconds left | Buttons to skip or add time: not needed, and one more thing on the screen |
+| Weight and reps | Always at the same place, right above Log set; only the sets above them scroll | Scrolling with the rest: after many sets they would be out of sight |
+| Rest timer | Only the seconds left, on the exercise screen; the buzz comes on any screen | Buttons to skip or add time: not needed, and one more thing on the screen |
 | Best lifts | Best weight at each number of reps | Only the heaviest: hides progress at higher reps |
 | Body weight | One a day, and saving again corrects it | Several a day: a typing mistake would stay |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |

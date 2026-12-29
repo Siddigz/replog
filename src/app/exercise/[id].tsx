@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../ui/app';
 import { BAR_HEIGHT, Bar } from '../../ui/Bar';
@@ -8,9 +9,11 @@ import { BestsSheet } from '../../ui/BestsSheet';
 import { Body } from '../../ui/Body';
 import { Button, IconButton } from '../../ui/Button';
 import { EditSetSheet } from '../../ui/EditSetSheet';
+import type { Amounts } from '../../ui/EditSetSheet';
 import { ExerciseSettingsSheet } from '../../ui/ExerciseSettingsSheet';
 import { Header } from '../../ui/Header';
 import { HoldTimer } from '../../ui/HoldTimer';
+import { useKeyboardOpen } from '../../ui/keyboard';
 import { useLive } from '../../ui/live';
 import type { Live } from '../../ui/live';
 import { MachinePicker } from '../../ui/MachinePicker';
@@ -19,6 +22,7 @@ import { useOpenWorkout } from '../../ui/openWorkout';
 import { Thumb } from '../../ui/Picture';
 import { PictureSheet } from '../../ui/PictureSheet';
 import { readProblem } from '../../ui/Problem';
+import { useRest } from '../../ui/rest';
 import { RestTimer } from '../../ui/RestTimer';
 import { SameMachineSheet } from '../../ui/SameMachineSheet';
 import { Screen, TIGHT } from '../../ui/Screen';
@@ -29,11 +33,14 @@ import { Text } from '../../ui/Text';
 import { colours } from '../../ui/theme';
 import { Toast } from '../../ui/Toast';
 import type { Message } from '../../ui/Toast';
-import {
-  answerSame, attachOld, deleteSet, editSet, logNext, platesFor, readExercise, undoDelete,
-} from '../../view/exercise';
-import type { ExerciseView, OldMachine, TodaySet } from '../../view/exercise';
+import { platesFor, readExercise } from '../../view/exercise';
+import type { ExerciseView, TodaySet } from '../../view/exercise';
+import { deleteSet, editSet, logNext, undoDelete } from '../../view/logging';
+import type { Changed } from '../../view/logging';
+import { answerSame, attachOld } from '../../view/machines';
+import type { OldMachine } from '../../view/machines';
 import { capital, musclesText } from '../../view/names';
+import { scrollFor } from '../../view/scroll';
 
 /** What is in the boxes when it is not what is suggested. It counts for one set only. */
 interface Typed { key: string; weight?: number | null; reps?: number | null; seconds?: number | null }
@@ -41,9 +48,9 @@ interface Typed { key: string; weight?: number | null; reps?: number | null; sec
 // A second tap this soon is part of a double tap.
 const DOUBLE_TAP_MS = 700;
 
-// The rest timer, Log set and the boxes, with the space between them. The timer counts also when there is none, or the
-// plates would change size with it.
-const BELOW_PLATES = 44 + 92 + 163 + 2 * 12;
+// The boxes, the rest timer and Log set, with the space around them.
+const BELOW_PLATES = 12 + 163 + 52 + 92;
+const ABOVE_PLATES = 12;
 const SMALLEST_PLATES = 60;
 
 export default function ExerciseScreen() {
@@ -65,27 +72,57 @@ export default function ExerciseScreen() {
   // These stay while their sheet closes.
   const [edited, setEdited] = useState<{ set: TodaySet; number: number } | null>(null);
   const [old, setOld] = useState<{ setId: string; machines: OldMachine[] } | null>(null);
-  const pressedAt = useRef(-Infinity);
+  const wasJustPressed = useRef(false);
   const isSaving = useRef(false);
+  const isAnswering = useRef(false);
   const logged = useRef<string | null>(null);
 
   const { height } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
   // Until it is measured, as tall as with three sets.
-  const [abovePlates, setAbovePlates] = useState(305);
+  const [contentHeight, setContentHeight] = useState(313);
+  const isTyping = useKeyboardOpen();
+  const { setHolding } = useRest();
+  useEffect(() => {
+    setHolding(startedAt !== null);
+    return () => setHolding(false);
+  }, [setHolding, startedAt]);
+
+  const scroll = useRef<ScrollViewInstance>(null);
+  const places = useRef({ header: 0, table: 0, lines: [] as { y: number; height: number }[], end: 0, room: 0, isOpened: false });
+  const rows = live.value?.rows.length ?? 0;
+  const current = Math.min(live.value?.next ?? 1, rows) - 1;
+  /** Keeps the current set in sight above the boxes. */
+  const follow = () => {
+    const { header, table, lines, end, room, isOpened } = places.current;
+    const line = lines[current];
+    if (!line || end === 0 || room === 0) return;
+    const top = table + line.y;
+    scroll.current?.scrollTo({ y: scrollFor({ top, bottom: top + line.height, end, header, room }), animated: isOpened });
+  };
+  const place = (change: Partial<typeof places.current>) => {
+    Object.assign(places.current, change);
+    follow();
+  };
+  useEffect(() => {
+    follow();
+    if (rows > 0) places.current.isOpened = true;
+  }, [current, rows]);
 
   const { value: view, error } = live;
   useEffect(() => {
     const set = view?.today.find((one) => one.id === logged.current);
     if (!set) return;
     logged.current = null;
+    // Or it would come back for a set with the same number, after this one is deleted.
+    setTyped(null);
     if (set.record) setMessage({ text: `New record: ${set.text}`, icon: 'trophy' });
   }, [view]);
 
   if (!view) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
-  const { title, setup, suggestion, today, next, muscles, note, reason, rest, same } = view;
-  const key = `${view.machineId} ${next}`;
+  const { title, setup, suggestion, today, next, muscles, note, reason, same } = view;
+  const key = `${view.machineId} ${setup.unit} ${next}`;
   const own = typed?.key === key ? typed : null;
   const isHold = view.measure === 'time';
   const suggested = {
@@ -112,8 +149,9 @@ export default function ExerciseScreen() {
       setSheet('machine');
       return;
     }
-    if (isSaving.current || app.now() - pressedAt.current < DOUBLE_TAP_MS) return;
-    pressedAt.current = app.now();
+    if (isSaving.current || wasJustPressed.current) return;
+    wasJustPressed.current = true;
+    setTimeout(() => { wasJustPressed.current = false; }, DOUBLE_TAP_MS);
     isSaving.current = true;
     setStartedAt(null);
     logNext(app.store, {
@@ -130,44 +168,62 @@ export default function ExerciseScreen() {
         }
       }
     }, () => {
-      pressedAt.current = -Infinity;
+      wasJustPressed.current = false;
       say('That set was not saved. Try again.');
     }).finally(() => { isSaving.current = false; });
   };
 
-  const change = async (work: Promise<boolean>) => { if (!await work) over(); };
-  const remove = () => {
+  /** Until it has ended, more taps do nothing. */
+  const once = (work: () => Promise<unknown>) => {
+    if (isAnswering.current) return;
+    isAnswering.current = true;
+    work().finally(() => { isAnswering.current = false; });
+  };
+  const change = async (work: Promise<Changed>) => {
+    const result = await work;
+    if (result === 'closed') over();
+    return result;
+  };
+  const save = async (set: TodaySet, number: number, amounts: Amounts) => {
+    const result = await change(editSet(app.store, { workoutId, setId: set.id, ...amounts }, app.now()));
+    if (result === 'gone') say(`Set ${number} was already deleted.`);
+  };
+  const remove = () => once(async () => {
     if (!edited) return;
     close();
     const of = { workoutId, setId: edited.set.id };
-    deleteSet(app.store, of, app.now()).then((done) => {
-      if (!done) return over();
+    try {
+      // It is gone already after a second tap.
+      if (await change(deleteSet(app.store, of, app.now())) !== 'done') return;
       setMessage({
         text: `Set ${edited.number} deleted`,
         onUndo: () => { change(undoDelete(app.store, of, app.now())).catch(notWorked); },
       });
-    }, notWorked);
-  };
+    } catch {
+      notWorked();
+    }
+  });
   const answerOld = (oldId: string | null) => {
     if (oldId === null || !old) {
       close();
       return;
     }
-    attachOld(app.store, { setId: old.setId, oldId }).then(() => {
-      setPicked(oldId);
+    once(() => attachOld(app.store, { setId: old.setId, oldId }).then((machine) => {
+      setPicked(machine);
       close();
-    }, () => setFailed(true));
+    }, () => setFailed(true)));
   };
   const answer = (isSame: boolean) => {
-    if (!same || view.gymId === null) return;
-    answerSame(app.store, { machineId: same.machineId, gymId: view.gymId, same: isSame }).then((machine) => {
+    const { gymId } = view;
+    if (!same || gymId === null) return;
+    once(() => answerSame(app.store, { machineId: same.machineId, gymId, same: isSame }).then((machine) => {
       setFailed(false);
       setPicked(machine);
-    }, () => setFailed(true));
+    }, () => setFailed(true)));
   };
 
   const plates = isHold ? null : platesFor(setup, weight);
-  const room = height - top - bottom - 3 * TIGHT - BELOW_PLATES - abovePlates;
+  const room = Math.floor(height - top - bottom - contentHeight - ABOVE_PLATES - BELOW_PLATES - TIGHT);
   const isReady = isHold ? !!seconds : weight !== null && !!reps;
   const bodyColours = Object.fromEntries([
     ...muscles.secondary.map((muscle) => [muscle, colours.gold]), ...muscles.primary.map((muscle) => [muscle, colours.muscle]),
@@ -175,71 +231,88 @@ export default function ExerciseScreen() {
 
   return (
     <>
-      <Screen tight problem={readProblem(live)} footer={(
-        <>
-          {rest && <RestTimer key={rest.setId} rest={rest} />}
-          <Button kind="log" text={`Log set ${next}`} disabled={!isReady && !view.mustPick} onPress={log} />
-        </>
-      )}>
-        <View onLayout={({ nativeEvent: { layout } }) => setAbovePlates(layout.height)}>
+      <Screen
+        tight problem={readProblem(live)}
+        scroll={{
+          ref: scroll, stickyHeaderIndices: [0],
+          onLayout: ({ nativeEvent: { layout } }) => place({ room: layout.height }),
+          onContentSizeChange: (_, end) => {
+            setContentHeight(end);
+            place({ end });
+          },
+        }}
+        footer={(
+          <>
+            {/* With the keyboard open there is only room for the sets. */}
+            {plates && !isTyping && (
+              <View style={styles.bar}>
+                <Bar
+                  plates={plates.plates} unit={setup.unit} makes={plates.makes}
+                  height={Math.min(BAR_HEIGHT, Math.max(SMALLEST_PLATES, room))}
+                />
+              </View>
+            )}
+            <View style={styles.boxes}>
+              {isHold ? (
+                <Stepper
+                  label="Seconds" value={seconds} step={5} min={1}
+                  onChange={(value) => {
+                    setStartedAt(null);
+                    type({ seconds: value });
+                  }}
+                />
+              ) : (
+                <>
+                  <Stepper
+                    label={view.noWeight ? 'Added weight' : 'Weight'} unit={setup.unit} value={weight} step={setup.step} min={0}
+                    onChange={(value) => type({ weight: value })}
+                  />
+                  <Stepper label="Reps" value={reps} step={1} min={1} onChange={(value) => type({ reps: value })} />
+                </>
+              )}
+            </View>
+            {isHold && (
+              <View style={styles.hold}>
+                <HoldTimer
+                  startedAt={startedAt} onStart={() => setStartedAt(app.now())} onStop={() => setStartedAt(null)}
+                  onSeconds={(value) => type({ seconds: value })}
+                />
+              </View>
+            )}
+            <RestTimer />
+            <Button kind="log" text={`Log set ${next}`} disabled={!isReady && !view.mustPick} onPress={log} />
+          </>
+        )}
+      >
+        <View style={styles.header} onLayout={({ nativeEvent: { layout } }) => place({ header: layout.height })}>
           <Header title={title} onBack={() => router.back()} onTitle={view.canPick ? () => setSheet('machine') : undefined}>
             <IconButton icon="trophy" label="Your best" onPress={() => setSheet('bests')} />
             <IconButton icon="settings" label="Settings of this exercise" onPress={() => setSheet('settings')} />
           </Header>
-          <View style={styles.about}>
-            <Body colours={bodyColours} height={100} />
-            <View style={styles.words}>
-              {view.type && <Text lines={2}>{view.type}</Text>}
-              <Muscles names={muscles.primary} colour={colours.muscle} main />
-              <Muscles names={muscles.secondary} colour={colours.gold} />
-              {note && <Text colour="quiet" lines={2}>{note}</Text>}
-            </View>
-            <Thumb exerciseId={id} width={78} height={92} colour="card" onPress={() => setSheet('picture')} />
-          </View>
-          <SetTable
-            rows={view.rows}
-            onPress={(set, number) => {
-              setEdited({ set, number });
-              setSheet('edit');
-            }}
-          />
-          {reason && <Text colour="quiet" lines={2} style={styles.reason}>{reason}</Text>}
         </View>
-        {plates && (
-          <View style={styles.bar}>
-            <Bar
-              plates={plates.plates} unit={setup.unit} makes={plates.makes}
-              height={Math.min(BAR_HEIGHT, Math.max(SMALLEST_PLATES, room))}
-            />
+        <View style={styles.about}>
+          <Body colours={bodyColours} height={100} />
+          <View style={styles.words}>
+            {view.type && <Text lines={2}>{view.type}</Text>}
+            <Muscles names={muscles.primary} colour={colours.muscle} main />
+            <Muscles names={muscles.secondary} colour={colours.gold} />
+            {note && <Text colour="quiet" lines={2}>{note}</Text>}
           </View>
-        )}
-        <View style={styles.boxes}>
-          {isHold ? (
-            <Stepper
-              label="Seconds" value={seconds} step={5} min={1}
-              onChange={(value) => {
-                setStartedAt(null);
-                type({ seconds: value });
-              }}
-            />
-          ) : (
-            <>
-              <Stepper
-                label={view.noWeight ? 'Added weight' : 'Weight'} unit={setup.unit} value={weight} step={setup.step} min={0}
-                onChange={(value) => type({ weight: value })}
-              />
-              <Stepper label="Reps" value={reps} step={1} min={1} onChange={(value) => type({ reps: value })} />
-            </>
-          )}
+          <Thumb exerciseId={id} width={78} height={92} colour="card" onPress={() => setSheet('picture')} />
         </View>
-        {isHold && (
-          <View style={styles.hold}>
-            <HoldTimer
-              startedAt={startedAt} onStart={() => setStartedAt(app.now())} onStop={() => setStartedAt(null)}
-              onSeconds={(value) => type({ seconds: value })}
-            />
-          </View>
-        )}
+        <SetTable
+          rows={view.rows}
+          onPress={(set, number) => {
+            setEdited({ set, number });
+            setSheet('edit');
+          }}
+          onLayout={({ y }) => place({ table: y })}
+          onLine={(i, line) => {
+            places.current.lines[i] = line;
+            if (i === current) follow();
+          }}
+        />
+        {reason && <Text colour="quiet" lines={2} style={styles.reason}>{reason}</Text>}
       </Screen>
 
       <BestsSheet bests={view.bests} unit={setup.unit} name={title} reps={reps} open={sheet === 'bests'} onClose={close} />
@@ -256,7 +329,7 @@ export default function ExerciseScreen() {
       {edited && (
         <EditSetSheet
           set={edited.set} number={edited.number} name={title} setup={setup} open={sheet === 'edit'} onClose={close}
-          onSave={(amounts) => change(editSet(app.store, { workoutId, setId: edited.set.id, ...amounts }, app.now()))}
+          onSave={(amounts) => save(edited.set, edited.number, amounts)}
           onDelete={remove} onFailedLate={() => say(`Set ${edited.number} was not changed. Try again.`)}
         />
       )}
@@ -285,7 +358,8 @@ function Muscles({ names, colour, main = false }: { names: string[]; colour: str
 }
 
 const styles = StyleSheet.create({
-  about: { flexDirection: 'row', alignItems: 'center', gap: 14, marginVertical: 12 },
+  header: { paddingTop: TIGHT, paddingBottom: 4, backgroundColor: colours.background },
+  about: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8, marginBottom: 12 },
   words: { flex: 1, gap: 2 },
   muscles: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dot: { width: 12, height: 12, borderRadius: 6 },

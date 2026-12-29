@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import type { MachineOption } from '../view/exercise';
+import type { MachineOption } from '../view/machines';
 import { Press } from './Button';
 import { Row } from './Card';
 import { Icon } from './Icon';

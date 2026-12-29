@@ -1,14 +1,23 @@
 import { StyleSheet, View } from 'react-native';
+import type { LayoutRectangle } from 'react-native';
 import type { SetRow, TodaySet } from '../view/exercise';
 import { Press } from './Button';
 import { Icon } from './Icon';
 import { Text } from './Text';
 import { colours } from './theme';
 
+interface SetTableProps {
+  rows: SetRow[];
+  onPress(set: TodaySet, number: number): void;
+  onLayout(table: LayoutRectangle): void;
+  /** Where a line is in the table. */
+  onLine(index: number, line: LayoutRectangle): void;
+}
+
 /** Last time beside today, with a line for each set. Tapping one of today opens it. */
-export function SetTable({ rows, onPress }: { rows: SetRow[]; onPress(set: TodaySet, number: number): void }) {
+export function SetTable({ rows, onPress, onLayout, onLine }: SetTableProps) {
   return (
-    <View>
+    <View onLayout={(event) => onLayout(event.nativeEvent.layout)}>
       <View style={styles.head}>
         <Text size={15} colour="quiet" style={styles.number}>Set</Text>
         <Text size={15} colour="quiet" style={styles.cell}>Last time</Text>
@@ -17,6 +26,7 @@ export function SetTable({ rows, onPress }: { rows: SetRow[]; onPress(set: Today
       {rows.map(({ last, today, hint }, i) => (
         <Press
           key={i} disabled={!today} hitSlop={{ top: 8, bottom: 8 }} style={styles.row}
+          onLayout={(event) => onLine(i, event.nativeEvent.layout)}
           onPress={() => { if (today) onPress(today, i + 1); }}
           accessibilityLabel={[
             `Set ${i + 1}`, last && `last time ${last}`, today && `today ${today.text}`, today?.record && 'record', hint,

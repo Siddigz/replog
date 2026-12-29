@@ -1,5 +1,5 @@
 import { StyleSheet, View } from 'react-native';
-import type { SameQuestion } from '../view/exercise';
+import type { SameQuestion } from '../view/machines';
 import { Button } from './Button';
 import { MachineCard } from './MachineCard';
 import { Sheet } from './Sheet';

@@ -1,41 +1,19 @@
-import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { beep } from '../device/beep';
-import { restLeft } from '../view/exercise';
-import type { Rest } from '../view/exercise';
-import { useApp } from './app';
+import { useRest } from './rest';
 import { Text } from './Text';
 
-const TICK_MS = 250;
-// Coming back to the app later than this after the end, there is nothing left to tell.
-const LATE_MS = 2000;
-
-/** The seconds of rest left after the last set. Nothing shows when it is over. */
-export function RestTimer({ rest: { at, seconds } }: { rest: Rest }) {
-  const app = useApp();
-  const [left, setLeft] = useState(() => restLeft({ at, seconds }, app.now()));
-
-  useEffect(() => {
-    const isOver = () => {
-      const next = restLeft({ at, seconds }, app.now());
-      setLeft(next);
-      return next === 0;
-    };
-    if (isOver()) return;
-    const timer = setInterval(() => {
-      if (!isOver()) return;
-      clearInterval(timer);
-      if (app.now() - at - seconds * 1000 < LATE_MS) beep();
-    }, TICK_MS);
-    return () => clearInterval(timer);
-  }, [app, at, seconds]);
-
-  if (left === 0) return null;
+/** The seconds of rest left. It keeps its place when there are none, so that nothing next to it moves. */
+export function RestTimer() {
+  const { left } = useRest();
+  const isOver = left === 0;
   return (
-    <View accessible accessibilityRole="timer" accessibilityLabel={`Rest time left, ${left} seconds`} style={styles.rest}>
+    <View
+      accessible={!isOver} accessibilityRole="timer" accessibilityLabel={`Rest time left, ${left} seconds`}
+      importantForAccessibility={isOver ? 'no-hide-descendants' : 'yes'} style={[styles.rest, isOver && styles.over]}
+    >
       <Text kind="title" size={32} lines={1}>{left} s</Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({ rest: { alignItems: 'center', paddingBottom: 10 } });
+const styles = StyleSheet.create({ rest: { alignItems: 'center', paddingTop: 8, paddingBottom: 10 }, over: { opacity: 0 } });

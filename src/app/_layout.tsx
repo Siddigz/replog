@@ -5,6 +5,7 @@ import { StatusBar } from 'react-native';
 import { AppContext, startApp } from '../ui/app';
 import type { App } from '../ui/app';
 import { AppProblem } from '../ui/Problem';
+import { RestProvider } from '../ui/rest';
 import { Failure, Start } from '../ui/Start';
 import { colours } from '../ui/theme';
 import { useWake } from '../ui/wake';
@@ -35,7 +36,9 @@ export default function Layout() {
       {app ? (
         <AppContext value={app}>
           <AppProblem value={problem}>
-            <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colours.background } }} />
+            <RestProvider>
+              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colours.background } }} />
+            </RestProvider>
           </AppProblem>
         </AppContext>
       ) : failure ? <Failure error={failure.error} onRetry={retry} /> : <Start />}

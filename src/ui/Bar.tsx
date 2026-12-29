@@ -33,11 +33,12 @@ export function Bar(props: BarProps) {
 
   const { plates, unit, makes, height: tallest = BAR_HEIGHT } = props;
   const text = eachSide(plates);
+  const isSmall = plates.length > 3 || plates.length === 0 || makes != null || tallest < BAR_HEIGHT * 0.75;
   return (
     <Sleeve height={tallest} label={`${plates.length ? `Each side: ${text}` : text}${makes == null ? '' : `, makes ${makes} ${unit}`}`} right={(
       <>
         {plates.length > 0 && <Text colour="quiet">Each side</Text>}
-        <Text kind="title" size={plates.length > 3 || plates.length === 0 || makes != null ? 24 : 32} style={styles.sum}>{text.replaceAll(' +', '\u00A0+')}</Text>
+        <Text kind="title" size={isSmall ? 24 : 32} style={styles.sum}>{text.replaceAll(' +', '\u00A0+')}</Text>
         {makes != null && <Text size={15} colour="quiet">makes {formatNumber(makes)} {unit}</Text>}
       </>
     )}>
