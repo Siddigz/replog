@@ -40,7 +40,7 @@ const title = (size: number): TextStyle => ({ lineHeight: Math.round(size * 1.2)
 // Android puts the "..." after a second line a little too far to the right.
 const ROOM_FOR_DOTS: TextStyle = { paddingRight: 4 };
 
-/** The title of a part of a screen. */
+/** The title of a part of a screen. One line takes as much room as its size, as in the design. */
 export function Heading({ children, size = 26 }: { children: string; size?: number }) {
   return (
     <NativeText
@@ -49,7 +49,7 @@ export function Heading({ children, size = 26 }: { children: string; size?: numb
       numberOfLines={2}
       style={[{
         flexShrink: 1, fontFamily: fonts.title, fontSize: size, color: colours.text, includeFontPadding: false,
-      }, title(size)]}
+      }, title(size), { marginVertical: size * -0.1 }]}
     >
       {children}
     </NativeText>

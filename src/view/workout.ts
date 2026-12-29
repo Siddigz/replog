@@ -5,8 +5,9 @@ import type { Focus, GroupRest } from '../core/groups';
 import { suggestNext } from '../core/next';
 import type { Candidate } from '../core/next';
 import { isHoldRecord, isRecord } from '../core/records';
-import type { LocalDate, Unit } from '../core/types';
+import type { Kind, LocalDate, Unit } from '../core/types';
 import { convert } from '../core/units';
+import { usesMachines } from '../data/store';
 import type { LoggedSet, Store } from '../data/store';
 import { machineNamer, musclesText } from './names';
 import type { Title } from './names';
@@ -119,12 +120,15 @@ export async function readWorkout(
 async function markRecords(store: Store, workoutId: string, sets: LoggedSet[]): Promise<DoneSet[]> {
   const of = { exerciseId: sets[0].exercise_id, machineId: sets[0].machine_id, exceptWorkoutId: workoutId };
   const unit = sets[0].unit ?? 'lb';
-  const lifted = sets.some((set) => set.reps !== null)
+  // Sets without a machine, on an exercise that has become a machine since, have no history to compare with.
+  const isLost = of.machineId === null
+    && usesMachines((await store.get<{ kind: Kind }>('exercises', of.exerciseId))?.kind);
+  const lifted = !isLost && sets.some((set) => set.reps !== null)
     ? (await store.history(of, unit)).flatMap((session) => session.sets) : [];
   const held = sets.some((set) => set.seconds !== null)
     ? (await store.holds(of)).flatMap((session) => session.seconds) : [];
   // The first day of an exercise has no records.
-  const [knowsLifts, knowsHolds] = [lifted.length > 0, held.length > 0];
+  const [knowsLifts, knowsHolds] = [lifted.some((set) => set.reps > 0), held.some((seconds) => seconds > 0)];
 
   return sets.map(({ id, weight: saved, unit: ownUnit, reps, seconds }) => {
     const set = { id, weight: saved ?? 0, unit: ownUnit ?? unit, reps, seconds };

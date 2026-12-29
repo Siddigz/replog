@@ -1386,6 +1386,28 @@ describe('hideAt', () => {
       expect(await availableIds('gymA')).not.toContain('bench');
     });
 
+    it('of a repeated hiding leaves it hidden, as it was before that', async () => {
+      await store.hideAt('legPress', 'm1', 'gymA');
+      await store.hideAt('legPress', 'm2', 'gymA');
+      clock = 2000;
+      const again = await store.hideAt('legPress', 'm2', 'gymA');
+      await store.undoHide(again);
+      expect(await availableIds('gymA')).not.toContain('legPress');
+      expect(await machinesHere()).toEqual([]);
+    });
+
+    it('comes back at the old gym after a workout moved away', async () => {
+      await workout('w1');
+      const machineId = 'm1';
+      await log('w1', 'legPress', { machineId });
+      const hidden = await store.hideAt('legPress', machineId, 'gymA');
+      await store.moveWorkout('w1', 'gymB');
+      expect(await machinesHere()).toEqual(['m2']);
+      await store.undoHide(hidden);
+      expect(await machinesHere()).toEqual(['m1', 'm2']);
+      expect(await weights('legPress', machineId)).toEqual([[100]]);
+    });
+
     it('does not take back a set logged in between', async () => {
       await workout('w1');
       const hidden = await store.hideAt('pulldown', null, 'gymA');
@@ -1584,6 +1606,38 @@ describe('setsOf', () => {
       { id: first, exercise_id: 'bench', machine_id: null, weight: 45, unit: 'kg', reps: 8, seconds: null },
       { id: last, exercise_id: 'hang', machine_id: null, weight: 0, unit: 'lb', reps: null, seconds: 30 },
     ]);
+  });
+});
+
+describe('wasLeftOpen', () => {
+  const HOUR = 3_600_000;
+
+  it('is true for one that ended at its last set', async () => {
+    await workout('w');
+    await log('w', 'bench');
+    expect(await store.wasLeftOpen('w')).toBe(false);
+    await store.put('workouts', { id: 'w', ended_at: clock });
+    expect(await store.wasLeftOpen('w')).toBe(true);
+  });
+
+  it('is true for an empty one removed after 2 hours', async () => {
+    await workout('w');
+    clock += 2 * HOUR;
+    await store.remove('workouts', 'w');
+    expect(await store.wasLeftOpen('w')).toBe(true);
+  });
+
+  it('is false for one that was ended or removed by hand, or never was', async () => {
+    await workout('w');
+    await log('w', 'bench');
+    await store.put('workouts', { id: 'w', ended_at: clock + 1 });
+    await workout('empty');
+    clock += HOUR;
+    await store.remove('workouts', 'empty');
+    for (const id of ['w', 'empty', 'none']) expect(await store.wasLeftOpen(id)).toBe(false);
+    clock += 2 * HOUR;
+    await store.remove('workouts', 'w');
+    expect(await store.wasLeftOpen('w')).toBe(false);
   });
 });
 

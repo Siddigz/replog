@@ -197,6 +197,40 @@ describe('done today', () => {
     expect((await read()).done.map(({ sets }) => sets.map(({ record }) => record))).toEqual([[false, true], [false, true]]);
   });
 
+  it('a body-weight exercise has a record for more reps, and for more added weight', async () => {
+    await earlier('2026-03-01', () => log('dip', { weight: 0, reps: 10 }));
+    for (const [weight, reps] of [[0, 10], [0, 11], [10, 5], [10, 5]]) await log('dip', { weight, reps });
+    expect((await read()).done[0].sets.map(({ record }) => record)).toEqual([false, true, true, false]);
+  });
+
+  it('earlier sets of 0 reps or 0 seconds do not make a first day', async () => {
+    await earlier('2026-03-01', async () => {
+      await log('bench', { reps: 0 });
+      await log('plank', { weight: 0, reps: null, seconds: 0 });
+    });
+    for (const weight of [100, 120]) await log('bench', { weight });
+    for (const seconds of [30, 40]) await log('plank', { weight: 0, reps: null, seconds });
+    expect((await read()).done.map(({ sets }) => sets.map(({ record }) => record))).toEqual([[false, false], [false, false]]);
+  });
+
+  it('shows a machine exercise whose sets have no machine, without records', async () => {
+    await earlier('2026-03-01', () => log('raise', { weight: 20 }));
+    await log('raise', { weight: 30 });
+    await log('bench');
+    await test.store.put('exercises', { id: 'raise', kind: 'machine' });
+    const { done } = await read();
+    expect(done.map(({ exerciseId }) => exerciseId)).toEqual(['raise', 'bench']);
+    expect(done[0].sets).toMatchObject([{ weight: 30, record: false }]);
+    await endWorkout(test.store, id, test.clock.now + MINUTE);
+    expect(await readWorkout(test.store, id, test.clock.now, ZONE)).toBeNull();
+  });
+
+  it('does not hide another error', async () => {
+    await log('bench');
+    const broken = { ...test.store, history: async () => { throw new Error('disk full'); } };
+    await expect(readWorkout(broken, id, test.clock.now, ZONE)).rejects.toThrow('disk full');
+  });
+
   it('is empty at first', async () => {
     expect((await read()).done).toEqual([]);
   });
@@ -255,6 +289,7 @@ describe('ending', () => {
     expect(await saved()).toMatchObject({ ended_at: lastSet, focus: null });
     expect(await stillOpen(test.store, id, lastSet)).toBeNull();
     await endWorkout(test.store, id, lastSet + 130 * MINUTE);
+    expect(await test.store.wasLeftOpen(id)).toBe(true);
     expect(await saved()).toMatchObject({ ended_at: lastSet });
   });
 });

@@ -3,6 +3,7 @@ import { shareMuscle } from '../core/suggest';
 import type { PastSession } from '../core/suggest';
 import type { Kind, LocalDate, Muscle, Unit } from '../core/types';
 import { convert } from '../core/units';
+import { closeStale } from '../core/visits';
 import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
 import { lastSetTimes, machineGroups } from './machines';
@@ -98,6 +99,8 @@ export interface Store {
    */
   hideAt(exerciseId: string, machineId: string | null, gymId: string): Promise<HiddenRow[]>;
   undoHide(hidden: HiddenRow[]): Promise<void>;
+  /** Whether a workout ended by itself, after 2 hours without a set. An empty one was then removed. */
+  wasLeftOpen(workoutId: string): Promise<boolean>;
   setsOf(workoutId: string): Promise<LoggedSet[]>;                                         // in the order logged
   /** Every set counted in reps, with its date, oldest first. Takes what `history` takes. */
   setsWith(
@@ -628,6 +631,19 @@ function createSteps(db: Db, deps: Deps): Steps {
           else await remove(table, id);
         }
       });
+    },
+
+    async wasLeftOpen(workoutId) {
+      const [row] = await db.all<{
+        started_at: number; ended_at: number | null; deleted: number; updated_at: number; last_set_at: number | null;
+      }>(
+        `SELECT started_at, ended_at, deleted, updated_at,
+           (SELECT MAX(logged_at) FROM sets WHERE workout_id = w.id AND deleted = 0) AS last_set_at
+         FROM workouts w WHERE id = ?`, [workoutId]);
+      if (!row) return false;
+      if (row.last_set_at !== null) return row.deleted === 0 && row.ended_at === row.last_set_at;
+      // An empty one still there after 2 hours is always removed for that.
+      return row.deleted === 1 && closeStale({ startedAt: row.started_at, lastSetAt: null }, row.updated_at) !== null;
     },
 
     setsOf: (workoutId) => db.all<LoggedSet>(

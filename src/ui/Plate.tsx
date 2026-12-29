@@ -24,7 +24,7 @@ export function Plate({ group, days, onPress }: { group: Group; days: number | n
 }
 
 const styles = StyleSheet.create({
-  plate: { flexGrow: 1, alignItems: 'center', gap: 6 },
+  plate: { flexGrow: 1, alignItems: 'center', gap: 5 },
   place: { height: 62, justifyContent: 'center' },
   disc: { alignItems: 'center', justifyContent: 'center' },
   ring: { position: 'absolute', inset: 5, borderWidth: 2, borderColor: '#FFFFFF33' },

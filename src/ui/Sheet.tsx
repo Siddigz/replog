@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconButton } from './Button';
+import { useNavigationBar } from './navigationBar';
 import { Text } from './Text';
 import { EDGE, SHADE, colours } from './theme';
 
@@ -11,6 +12,7 @@ interface SheetProps { title: string; subtitle?: string; open: boolean; onClose(
 /** Comes up over a screen. It closes with X, the back button and a tap outside. */
 export function Sheet({ title, subtitle, open, onClose, children }: SheetProps) {
   const { top, bottom } = useSafeAreaInsets();
+  const { buttons, space } = useNavigationBar();
   const [below] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
@@ -34,10 +36,11 @@ export function Sheet({ title, subtitle, open, onClose, children }: SheetProps) 
           </View>
           <ScrollView
             keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
-            style={styles.scroll} contentContainerStyle={{ paddingHorizontal: EDGE, paddingTop: 16, paddingBottom: bottom + 20 }}
+            style={styles.scroll} contentContainerStyle={{ paddingHorizontal: EDGE, paddingTop: 16, paddingBottom: space + 20 }}
           >
             {children}
           </ScrollView>
+          <View style={{ height: buttons }} />
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>

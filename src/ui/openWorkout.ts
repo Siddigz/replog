@@ -3,19 +3,29 @@ import { useCallback, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { stillOpen } from '../view/openWorkout';
 import { useApp } from './app';
+import type { App } from './app';
 
 const MINUTE = 60_000;
 
+/** Not knowing why the workout ended only costs the message. */
+async function goHome(app: App, router: ReturnType<typeof useRouter>, workoutId: string): Promise<void> {
+  const leftOpen = await app.store.wasLeftOpen(workoutId).catch(() => false);
+  if (leftOpen) app.forHome = { message: 'Workout ended after 2 hours without a set' };
+  router.dismissTo('/');
+}
+
 /**
  * For a screen about the workout in progress. `now` is the time, new with every minute of the workout. When the workout
- * ends by itself, this goes Home, which says so. `leave` goes Home after some work, such as ending the workout; more
- * calls do nothing meanwhile, and when the work fails, the screen stays and the error is passed on.
+ * is no longer open, this goes Home, which says so if it ended by itself. `leave` goes Home after some work, such as
+ * ending the workout; more calls do nothing meanwhile, and when the work fails, the screen stays and the error is
+ * passed on.
  */
 export function useOpenWorkout(workoutId: string): { now: number; leave(work: () => Promise<unknown>): Promise<void> } {
   const app = useApp();
   const router = useRouter();
   const [now, setNow] = useState(() => app.now());
   const leaving = useRef(false);
+  const restart = useRef(() => {});
 
   useFocusEffect(useCallback(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -35,8 +45,7 @@ export function useOpenWorkout(workoutId: string): { now: number; leave(work: ()
       if (own !== turn || leaving.current) return;
       if (open === null) {
         leaving.current = true;
-        app.forHome = { message: 'Workout ended after 2 hours without a set' };
-        router.dismissTo('/');
+        await goHome(app, router, workoutId);
         return;
       }
       const past = open ? Math.max(0, app.now() - open.started_at) % MINUTE : 0;
@@ -44,13 +53,15 @@ export function useOpenWorkout(workoutId: string): { now: number; leave(work: ()
     };
 
     leaving.current = false;
-    if (AppState.currentState === 'active') void check();
+    restart.current = () => { if (AppState.currentState === 'active') void check(); };
+    restart.current();
     const listener = AppState.addEventListener('change', (state) => {
       if (state === 'active') void check();
       else stop();
     });
     return () => {
       stop();
+      restart.current = () => {};
       listener.remove();
     };
   }, [app, router, workoutId]));
@@ -60,9 +71,11 @@ export function useOpenWorkout(workoutId: string): { now: number; leave(work: ()
     leaving.current = true;
     try {
       await work();
-      router.dismissTo('/');
+      await goHome(app, router, workoutId);
     } catch (error) {
       leaving.current = false;
+      // A check that ended meanwhile did not set the timer again.
+      restart.current();
       throw error;
     }
   };

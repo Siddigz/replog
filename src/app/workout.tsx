@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Focus, Group } from '../core/groups';
 import { useApp } from '../ui/app';
@@ -41,6 +41,8 @@ export default function WorkoutScreen() {
   // These stay while their sheet closes.
   const [group, setGroup] = useState<Group | null>(null);
   const [held, setHeld] = useState<NextExercise | null>(null);
+  // Until its sheet has gone, the button can be pressed again.
+  const canHide = useRef(false);
   const [message, setMessage] = useState<Message | null>(null);
 
   const { value: workout, error } = live;
@@ -59,7 +61,8 @@ export default function WorkoutScreen() {
   };
   const hide = () => {
     close();
-    if (!held || gymId === null) return;
+    if (!canHide.current || !held || gymId === null) return;
+    canHide.current = false;
     app.store.hideAt(held.exerciseId, held.machineId, gymId).then((hidden) => setMessage({
       text: `${held.title} hidden at ${gymName}`,
       onUndo: () => { app.store.undoHide(hidden).catch(failed); },
@@ -71,8 +74,8 @@ export default function WorkoutScreen() {
       <Screen problem={readProblem(live)}>
         <View style={styles.top}>
           <View style={styles.time}>
-            <Text colour="quiet" lines={2}>{dayText(workout)}</Text>
-            <Text kind="title" size={50} fit>{minutesSince(workout.startedAt, now)} min</Text>
+            <Text colour="quiet" lines={2} style={styles.day}>{dayText(workout)}</Text>
+            <Text kind="title" size={50} fit style={styles.minutes}>{minutesSince(workout.startedAt, now)} min</Text>
           </View>
           <Button kind="outline" text="End workout" onPress={() => (done.length > 0 ? end() : setSheet('empty'))} />
         </View>
@@ -105,6 +108,7 @@ export default function WorkoutScreen() {
                   lines={one.type ? [one.type, `${one.muscles}, ${ago.toLowerCase()}`] : [one.muscles, ago]}
                   onPress={() => open(one)}
                   onLongPress={gymId === null ? undefined : () => {
+                    canHide.current = true;
                     setHeld(one);
                     setSheet('hide');
                   }}
@@ -151,7 +155,10 @@ export default function WorkoutScreen() {
 const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 24 },
   time: { flex: 1 },
-  plates: { flexDirection: 'row', marginTop: 8, marginHorizontal: -4, marginBottom: 22 },
+  // As close as in the design.
+  day: { marginVertical: -1 },
+  minutes: { marginVertical: -6 },
+  plates: { flexDirection: 'row', marginTop: 8, marginHorizontal: -4, marginBottom: 21 },
   next: { gap: 10, marginTop: 10, marginBottom: 26 },
   list: { gap: 8 },
   done: { marginTop: 10 },
