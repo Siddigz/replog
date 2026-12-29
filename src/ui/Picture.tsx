@@ -5,10 +5,11 @@ import { colours } from './theme';
 
 interface ThumbProps { exerciseId: string; width: number; height: number; colour?: 'background' | 'card'; onPress?(): void }
 
-/** A small drawing of an exercise, in the position that says most. */
+/** A small drawing of the part of an exercise that says most. On a screen of its own (`card`) it has space around it. */
 export function Thumb({ exerciseId, width, height, colour = 'background', onPress }: ThumbProps) {
   const style = [styles.thumb, { width, height, backgroundColor: colours[colour] }];
-  const image = <Image source={pictureOf(exerciseId).list} resizeMode="contain" style={{ width: width - 4, height: height - 4 }} />;
+  const space = colour === 'card' ? 18 : 6;
+  const image = <Image source={pictureOf(exerciseId).list} resizeMode="contain" style={{ width: width - space, height: height - space }} />;
   return onPress
     ? <Press onPress={onPress} accessibilityLabel="Show the exercise" style={style}>{image}</Press>
     : <View style={style}>{image}</View>;

@@ -7,6 +7,7 @@ interface Picture {
   source?: string;
   drawing?: string;
   red?: number[][][];
+  crop?: string | number[];              // 'whole', or left, top, width and height
 }
 interface Shown {
   start: string;
@@ -18,6 +19,7 @@ const pictures: Record<string, Picture> = data.pictures;
 const shown: Record<string, Shown> = data.exercises;
 const folder = new URL('../../assets/exercises/', import.meta.url);
 const files = readdirSync(folder).filter((name) => name.endsWith('.webp')).sort();
+const listed = ({ start, end, list }: Shown) => `${list === 'end' ? end : start}-list`;
 const keysOf = ({ start, end }: Shown) => (end === null ? [start] : [start, end]);
 
 /** Positions where the main muscle cannot be seen at all: it is behind an arm or on the far side of the body. */
@@ -37,12 +39,14 @@ test('every library exercise has a picture that exists', () => {
       expect(pictures[key], `${id}: ${key}`).toBeDefined();
       expect(existsSync(new URL(`${key}.webp`, folder)), `${id}: ${key}.webp`).toBe(true);
     }
+    expect(existsSync(new URL(`${listed(exercise)}.webp`, folder)), `${id}: its picture for lists`).toBe(true);
   }
 });
 
 test('every picture file is used', () => {
   const used = [...new Set(Object.values(shown).flatMap(keysOf))].sort();
-  expect(files).toEqual(used.map((key) => `${key}.webp`).sort());
+  const inLists = new Set(Object.values(shown).map(listed));
+  expect(files).toEqual([...used, ...inLists].map((key) => `${key}.webp`).sort());
   expect(Object.keys(pictures).sort()).toEqual(used);
 });
 
@@ -58,6 +62,21 @@ test('every drawing from the source has a red area for each position', () => {
   for (const [key, { source, drawing, red }] of Object.entries(pictures)) {
     expect(Boolean(source) !== Boolean(drawing), `${key}: a source or a drawing of our own`).toBe(true);
     for (const area of red ?? []) expect(area.length, key).toBeGreaterThan(2);
+  }
+});
+
+test('a crop chosen by hand lies inside its drawing, and lists use it', () => {
+  const inLists = new Set(Object.values(shown).map(listed));
+  for (const [key, { crop }] of Object.entries(pictures)) {
+    if (!crop) continue;
+    expect(inLists, key).toContain(`${key}-list`);
+    if (typeof crop === 'string') {
+      expect(crop, key).toBe('whole');
+      continue;
+    }
+    const [x, y, width, height] = crop;
+    expect(Math.min(x, y, width, height), key).toBeGreaterThanOrEqual(0);
+    expect(Math.max(x + width, y + height), key).toBeLessThanOrEqual(1000);
   }
 });
 
@@ -83,6 +102,6 @@ test('the app loads every picture', () => {
 test('the app shows the same start, end and list pictures as pictures.json', () => {
   const lines = code.split('\n').filter((line) => line.includes('{ start: \''));
   expect(lines).toEqual(Object.entries(shown).map(([id, { start, end, list }]) =>
-    `  '${id}': { start: '${start}', end: ${end === null ? null : `'${end}'`}, list: '${list === 'end' ? end : start}' },`));
+    `  '${id}': { start: '${start}', end: ${end === null ? null : `'${end}'`}, list: '${listed({ start, end, list })}' },`));
   expect(code).toContain('list: files[picture.list]');
 });

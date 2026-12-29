@@ -14,10 +14,16 @@ export interface Picture {
   red?: Point[][];                      // where the main muscle is
   gaps?: Point[];                       // a point in each see-through space that the outline closes off
   seals?: Point[][];                    // lines that close the figure where the drawing leaves it open
+  crop?: Crop;                          // what lists show, where listCrop does not choose well
 }
+
+type Crop = 'whole' | [x: number, y: number, width: number, height: number];
+interface Box { left: number; top: number; width: number; height: number }
 
 const SOURCE = 'https://raw.githubusercontent.com/everkinetic/data/HEAD/src/images-web/';
 const LONGER_SIDE = 480;
+const LIST_SIDE = 300;
+const LIST_SHAPE = 74 / 86;               // height by width of the place in a list
 const OUTLINE = [227, 231, 235];
 const FIGURE = [69, 81, 93];
 const RED = [196, 74, 69];
@@ -177,8 +183,42 @@ export async function recolour(file: string, picture: Picture): Promise<Buffer> 
   return sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer();
 }
 
-function finish(image: Buffer): Promise<Buffer> {
-  return sharp(image).trim({ background: '#0000', threshold: 1 }).resize(LONGER_SIDE, LONGER_SIDE, { fit: 'inside' }).webp({ quality: 82 }).toBuffer();
+const trim = (image: Buffer) => sharp(image).trim({ background: '#0000', threshold: 1 }).png().toBuffer({ resolveWithObject: true });
+
+async function finish(image: Buffer, side: number): Promise<Buffer> {
+  const { data } = await trim(image);
+  return sharp(data).resize(side, side, { fit: 'inside' }).webp({ quality: 82 }).toBuffer();
+}
+
+/**
+ * The part of a drawing that lists show, or the muscle would be too small to see. Of a tall drawing that is up to
+ * half of the height, around the red. The width stays, because arms and equipment reach to the sides.
+ */
+export function listCrop(bounds: Box, red: Point[][]): Box {
+  const height = Math.max(bounds.width * LIST_SHAPE, bounds.height / 2);
+  if (red.length === 0 || height >= bounds.height) return bounds;
+  const ys = red.flat().map(([, y]) => y);
+  const middle = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const lowest = bounds.top + bounds.height - height;
+  return { ...bounds, top: Math.min(lowest, Math.max(bounds.top, middle - height / 2)), height };
+}
+
+/** The part for lists, cut out of a recoloured drawing. */
+async function cropped(image: Buffer, { red = [], crop }: Picture): Promise<Buffer> {
+  if (crop === 'whole') return image;
+  const { width = 0, height = 0 } = await sharp(image).metadata();
+  const unit = Math.max(width, height) / 1000;
+  const { info } = await trim(image);
+  const box = crop
+    ? { left: crop[0], top: crop[1], width: crop[2], height: crop[3] }
+    : listCrop({
+      left: -(info.trimOffsetLeft ?? 0) / unit, top: -(info.trimOffsetTop ?? 0) / unit, width: info.width / unit, height: info.height / unit,
+    }, red);
+  const left = Math.max(0, Math.round(box.left * unit));
+  const top = Math.max(0, Math.round(box.top * unit));
+  return sharp(image).extract({
+    left, top, width: Math.min(width - left, Math.round(box.width * unit)), height: Math.min(height - top, Math.round(box.height * unit)),
+  }).png().toBuffer();
 }
 
 async function sourceFile(folder: string, name: string): Promise<string> {
@@ -198,12 +238,12 @@ interface Shown {
 }
 
 /** The phone's bundler only takes files that are named in the code, so each one gets its own line. */
-function pictureCode(keys: string[], shown: Record<string, Shown>): string {
+function pictureCode(files: string[], shown: Record<string, Shown>): string {
   return `// Made by scripts/build-pictures.ts from src/library/pictures.json. Do not change it by hand.
 type ImageSource = number;
 
 const files = {
-${keys.map((key) => `  '${key}': require('../../assets/exercises/${key}.webp') as ImageSource,`).join('\n')}
+${files.map((key) => `  '${key}': require('../../assets/exercises/${key}.webp') as ImageSource,`).join('\n')}
 };
 
 const pictures: Record<string, {
@@ -212,10 +252,10 @@ const pictures: Record<string, {
   list: keyof typeof files;
 }> = {
 ${Object.entries(shown).map(([id, { start, end, list }]) =>
-    `  '${id}': { start: '${start}', end: ${end === null ? null : `'${end}'`}, list: '${list === 'end' ? end : start}' },`).join('\n')}
+    `  '${id}': { start: '${start}', end: ${end === null ? null : `'${end}'`}, list: '${list === 'end' ? end : start}-list' },`).join('\n')}
 };
 
-/** The drawings of a library exercise. Some have only one position. \`list\` is the clearest one at a small size. */
+/** The drawings of a library exercise. Some have only one position. \`list\` is the clearest one, cropped for a small size. */
 export function pictureOf(exerciseId: string): { start: ImageSource; end: ImageSource | null; list: ImageSource } {
   const picture = pictures[exerciseId];
   if (!picture) throw new Error(\`No picture for "\${exerciseId}"\`);
@@ -231,19 +271,26 @@ async function build(folder: string): Promise<void> {
   mkdirSync(folder, { recursive: true });
   mkdirSync(assets, { recursive: true });
   for (const name of readdirSync(assets)) {
-    if (name.endsWith('.webp') && !pictures[name.slice(0, -5)]) rmSync(new URL(name, assets));
+    if (name.endsWith('.webp')) rmSync(new URL(name, assets));
   }
+  const inLists = new Set(Object.values(exercises).map(({ start, end, list }) => (list === 'end' ? end : start)));
+  const files: string[] = [];
   let size = 0;
+  const write = async (name: string, image: Buffer, side: number) => {
+    const file = await finish(image, side);
+    writeFileSync(new URL(`${name}.webp`, assets), file);
+    files.push(name);
+    size += file.length;
+  };
   for (const [key, picture] of Object.entries(pictures)) {
     const image = picture.source
       ? await recolour(await sourceFile(folder, picture.source), picture)
       : Buffer.from(DRAWINGS[picture.drawing!]);
-    const file = await finish(image);
-    writeFileSync(new URL(`${key}.webp`, assets), file);
-    size += file.length;
+    await write(key, image, LONGER_SIDE);
+    if (inLists.has(key)) await write(`${key}-list`, picture.source ? await cropped(image, picture) : image, LIST_SIDE);
   }
-  writeFileSync(new URL('../src/ui/pictures.ts', import.meta.url), pictureCode(Object.keys(pictures), exercises));
-  console.log(`Wrote ${Object.keys(pictures).length} pictures, ${(size / 1024 / 1024).toFixed(1)} MB`);
+  writeFileSync(new URL('../src/ui/pictures.ts', import.meta.url), pictureCode(files, exercises));
+  console.log(`Wrote ${files.length} pictures, ${(size / 1024 / 1024).toFixed(1)} MB`);
 }
 
 if (import.meta.main) {

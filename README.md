@@ -58,7 +58,8 @@ node scripts/build-library.ts path/to/exercises.json
 The drawings come from [Everkinetic](https://github.com/everkinetic/data) and are shared under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). They were recoloured for the dark
 screens, with the main muscle in red. `src/library/pictures.json` says which drawing each exercise
-uses, where the red goes, which gaps are see-through and whether lists show the end position.
+uses, where the red goes, which gaps are see-through, whether lists show the end position, and which part of it
+(`crop`) where the one chosen around the red is not clear.
 Exercises that the source has no drawing for show their equipment, drawn in
 `scripts/build-pictures.ts`.
 
