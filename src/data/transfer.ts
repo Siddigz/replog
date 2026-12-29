@@ -1,6 +1,7 @@
 // Writes everything the app stores to a file, reads such a file back, and merges rows from elsewhere.
 import type { Db, SqlValue } from './db';
 import { machineGroups } from './machines';
+import { reviveUsed } from './revive';
 import { TABLES } from './schema';
 import { columnsOf, isValid, problemWith } from './values';
 import type { Column } from './values';
@@ -171,6 +172,7 @@ export async function importJson(db: Db, text: string): Promise<Counts> {
       total.added += added;
       total.updated += updated;
     }
+    await reviveUsed(tx);
     return total;
   });
 }

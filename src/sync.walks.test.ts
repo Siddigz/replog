@@ -381,6 +381,10 @@ async function randomRun(seed: number): Promise<void> {
       const table = pick(['gyms', 'machines', 'machines', 'workouts', 'sets', 'machine_gyms']);
       const live = await ids(table);
       if (live.length > 0) await store.remove(table, pick(live));
+    } else if (what === 6 && workouts.length > 0) {
+      await store.moveWorkout(pick(workouts), pick(['g1', 'g2']));
+    } else if (what === 7) {
+      await store.hideAt(PRESS, usable.length > 0 ? pick(usable) : null, pick(['g1', 'g2']));
     } else if (what === 4 && sets.length > 0) {
       await store.put('sets', { id: pick(sets), weight: below(5) });
     } else if (workouts.length === 0 || what === 5) {
@@ -473,6 +477,9 @@ async function randomRun(seed: number): Promise<void> {
   const order = ([a]: [string, unknown], [b]: [string, unknown]): number => (a < b ? -1 : 1);
   expect([...kept].sort(order)).toEqual([...newest].sort(order));
   const lastSets = await lastSetTimes(db);
-  const deleted = await db.all<{ id: string; updated_at: number }>('SELECT id, updated_at FROM machines WHERE deleted = 1');
-  expect(deleted.filter(({ id, updated_at }) => lastSets.get(id)! > updated_at)).toEqual([]);
+  const gone = await db.all<{ id: string; updated_at: number }>(
+    `SELECT id, updated_at FROM machines WHERE deleted = 1
+     UNION ALL SELECT id, updated_at FROM machine_gyms WHERE deleted = 1
+     UNION ALL SELECT id, updated_at FROM exercise_gyms WHERE deleted = 1 OR available = 0`);
+  expect(gone.filter(({ id, updated_at }) => (lastSets.get(id) ?? 0) > updated_at)).toEqual([]);
 }

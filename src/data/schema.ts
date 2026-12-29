@@ -31,7 +31,8 @@ export const TABLES: readonly string[] = Object.keys(VERSION_1_TABLES);
 // backup version in transfer.ts and a way to upgrade older backup files, or they would be refused.
 const MIGRATIONS: string[][] = [
   [
-    // What this device knows about its own backup. Never exported or sent, so not one of TABLES.
+    // What this device knows about its own backup, and what its last workout added to a gym (`added`).
+    // Never exported or sent, so not one of TABLES.
     'CREATE TABLE local (key TEXT PRIMARY KEY, value TEXT)',
     ...Object.entries(VERSION_1_TABLES).map(([table, columns]) => `CREATE TABLE ${table} (${SHARED}, ${columns})`),
     'CREATE INDEX sets_by_exercise ON sets (exercise_id, machine_id)',

@@ -1447,6 +1447,41 @@ describe('moveWorkout', () => {
     expect(await availableIds('gymA')).not.toContain('bench');
   });
 
+  it.each(['legPress', 'bench'])('hides %s again when it was hidden after older sets', async (exerciseId) => {
+    await workout('old');
+    const old = await machineOf(await log('old', exerciseId));
+    clock = 2000;
+    await store.hideAt(exerciseId, old, 'gymA');
+    clock = 3000;
+    await log('w', exerciseId);
+    expect(await availableIds('gymA')).toContain(exerciseId);
+    await store.moveWorkout('w', 'gymB');
+    expect(await availableIds('gymA')).not.toContain(exerciseId);
+    expect(await at('gymA', exerciseId)).toEqual([]);
+    expect(await weights(exerciseId, old)).toContainEqual([100]);
+  });
+
+  it('keeps an exercise that another workout used after it was hidden', async () => {
+    await store.hideAt('bench', null, 'gymA');
+    clock = 2000;
+    await log('w', 'bench');
+    await workout('other');
+    await log('other', 'bench');
+    await store.moveWorkout('w', 'gymB');
+    expect(await availableIds('gymA')).toContain('bench');
+  });
+
+  it('moves a deleted set too, so that it can be brought back', async () => {
+    const id = await log('w', 'legPress');
+    await store.remove('sets', id);
+    await store.moveWorkout('w', 'gymB');
+    expect(await live('sets')).toEqual([]);
+    await store.put('sets', { id });
+    expect(await at('gymB')).toEqual([await machineOf(id)]);
+    expect(await weights('legPress', await machineOf(id))).toEqual([[100]]);
+    expect(await at('gymA')).toEqual([]);
+  });
+
   it('can go there and back any number of times', async () => {
     await log('w', 'legPress');
     for (const gymId of ['gymB', 'gymA', 'gymB', 'gymA', 'gymB']) {

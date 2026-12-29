@@ -470,7 +470,7 @@ describe('syncNow', () => {
     it.each(['m', 'joined'])('comes back when a set was logged on %s after the deletion', async (machine) => {
       const online = await deletedAt(50, machine);
       expect(await sync(online)).toEqual({ ok: true });
-      expect(await one('machines', 'm')).toMatchObject({ deleted: 0, name: 'Mine', updated_at: NOW + 1000, dirty: 0 });
+      expect(await one('machines', 'm')).toMatchObject({ deleted: 0, name: 'Mine', updated_at: NOW + 100, dirty: 0 });
       expect(online.rows.get('machines/m')!.deleted).toBe(0);
     });
 
@@ -501,6 +501,91 @@ describe('syncNow', () => {
         expect(await sync(online)).toEqual({ ok: true });
         expect(await one('machines', 'm')).toMatchObject({ deleted: 1 });
       });
+  });
+});
+
+describe('a workout moved to another gym', () => {
+  it.each([['the phone that moved it', [0, 1, 0, 1]], ['the other phone', [1, 0, 1, 0]]])(
+    'keeps what another phone logged at the old gym, when %s syncs first', async (_, order) => {
+      const online = fakeOnline();
+      await store.put('exercises', { id: 'press', name: 'Press', kind: 'machine' });
+      await store.put('exercises', { id: 'row', name: 'Row', kind: 'machine' });
+      await store.put('exercises', { id: 'bench', name: 'Bench', kind: 'barbell' });
+      await store.put('machines', { id: 'red', exercise_id: 'row', name: 'Red' });
+      for (const id of ['A', 'B']) await store.put('gyms', { id, name: id });
+      await sync(online);
+      const otherDb = await emptyDb();
+      await sync(online, otherDb);
+      let ids = 0;
+      const [phone, other] = [db, otherDb].map((on) =>
+        createStore(on, { now: () => clock, newId: () => `${on === db ? 'one' : 'two'}-${++ids}` }));
+      const log = async (on: Store, workoutId: string, weight: number) => {
+        clock += 1000;
+        await on.put('workouts', { id: workoutId, gym_id: 'A', date: '2026-01-10', started_at: clock });
+        for (const [exerciseId, machineId] of [['press', null], ['row', 'red'], ['bench', null]] as const) {
+          await on.logSet({
+            workoutId, exerciseId, machineId, weight, unit: 'lb', reps: 8, seconds: null, suggestedReps: null,
+          });
+        }
+      };
+      await log(other, 'right', 80);
+      await log(phone, 'wrong', 100);
+      await phone.moveWorkout('wrong', 'B');
+      for (const turn of order) expect(await sync(online, [db, otherDb][turn])).toEqual({ ok: true });
+
+      expect(await everything(otherDb)).toEqual(await everything());
+      for (const on of [phone, other]) {
+        for (const [gymId, weight] of [['A', 80], ['B', 100]] as const) {
+          const machines = await on.machinesAt('press', gymId);
+          expect(machines).toHaveLength(1);
+          const history = await on.history({ exerciseId: 'press', machineId: machines[0].id }, 'lb');
+          expect(history.map(({ sets }) => sets.map((set) => set.weight))).toEqual([[weight]]);
+          expect((await on.availableAt(gymId)).map(({ id }) => id).sort()).toEqual(['bench', 'press', 'row']);
+          expect((await on.machinesAt('row', gymId)).map(({ id }) => id)).toEqual(['red']);
+        }
+      }
+      await log(phone, 'later', 90);
+      expect(await phone.machinesAt('press', 'A')).toHaveLength(1);
+    });
+
+  it.each([['before it was hidden', 0], ['on a phone with a clock ahead', DAY]])(
+    'does not bring back what was hidden when its last set was logged %s', async (_, ahead) => {
+      const online = fakeOnline();
+      await store.put('exercises', { id: 'press', name: 'Press', kind: 'machine' });
+      await store.put('gyms', { id: 'A', name: 'A' });
+      await store.put('workouts', { id: 'w', gym_id: 'A', date: '2026-01-10', started_at: clock });
+      await store.logSet({
+        workoutId: 'w', exerciseId: 'press', machineId: null, weight: 100, unit: 'lb', reps: 8, seconds: null, suggestedReps: null,
+      });
+      await store.put('sets', { id: 'made', logged_at: clock + ahead });
+      clock += 1000;
+      await store.hideAt('press', (await store.machinesAt('press', 'A'))[0].id, 'A');
+      await sync(online);
+      await sync(online);
+      expect(await store.machinesAt('press', 'A')).toEqual([]);
+      expect(await store.availableAt('A')).toEqual([]);
+    });
+
+  it.each(['press', 'bench'])('brings %s back when another phone logged it after it was hidden here', async (id) => {
+    const online = fakeOnline();
+    await store.put('exercises', { id, name: id, kind: id === 'bench' ? 'barbell' : 'machine' });
+    await store.put('gyms', { id: 'A', name: 'A' });
+    await store.put('workouts', { id: 'w', gym_id: 'A', date: '2026-01-10', started_at: clock });
+    const log = (on: Store) => on.logSet({
+      workoutId: 'w', exerciseId: id, machineId: null, weight: 100, unit: 'lb', reps: 8, seconds: null, suggestedReps: null,
+    });
+    await log(store);
+    await sync(online);
+    const otherDb = await emptyDb();
+    await sync(online, otherDb);
+    clock += 1000;
+    await store.hideAt(id, (await store.machinesAt(id, 'A'))[0]?.id ?? null, 'A');
+    clock += 1000;
+    await log(createStore(otherDb, { now: () => clock, newId: () => 'later' }));
+    await sync(online, otherDb);
+    await sync(online);
+    expect((await store.availableAt('A')).map((exercise) => exercise.id)).toEqual([id]);
+    expect(await store.machinesAt(id, 'A')).toHaveLength(id === 'bench' ? 0 : 1);
   });
 });
 
@@ -580,6 +665,24 @@ describe('backupStatus', () => {
     clock = NOW + 100 * DAY;
     await store.put('gyms', { id: 'a', name: 'a' });
     expect((await backupStatus(db, clock)).warn).toBe(false);
+  });
+
+  it('does not warn when a set after a long time away brings back or takes back what it uses', async () => {
+    const logging = createStore(db, { now: () => clock, newId: () => `set-${clock}` });
+    await store.put('exercises', { id: 'press', name: 'Press', kind: 'machine' });
+    for (const id of ['A', 'B']) await store.put('gyms', { id, name: id });
+    await store.hideAt('press', null, 'A');
+    await sync(fakeOnline());
+    clock = NOW + 100 * DAY;
+    await store.put('workouts', { id: 'w', gym_id: 'A', date: '2026-04-20', started_at: clock });
+    await logging.logSet({
+      workoutId: 'w', exerciseId: 'press', machineId: null, weight: 100, unit: 'lb', reps: 8, seconds: null, suggestedReps: null,
+    });
+    expect((await backupStatus(db, clock)).warn).toBe(false);
+    await store.moveWorkout('w', 'B');
+    expect((await backupStatus(db, clock)).warn).toBe(false);
+    await offline();
+    expect((await backupStatus(db, clock + 7 * DAY)).warn).toBe(true);
   });
 
   it('does not warn about an old row within 7 days of the last sync', async () => {

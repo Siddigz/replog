@@ -2,7 +2,7 @@
 import { MAX_DATA, PAGE } from '../../server/src/shared';
 import type { Change, CopyReply, SyncReply, SyncRequest } from '../../server/src/shared';
 import type { Db } from './db';
-import { lastSetTimes } from './machines';
+import { reviveUsed } from './revive';
 import { SCHEMA, TABLES } from './schema';
 import { createStore } from './store';
 import type { Store } from './store';
@@ -27,7 +27,8 @@ export class SyncError extends Error {
 const REPLY_TIME = 60_000;                       // ms to wait for a whole reply
 const WARN_AFTER = 7 * 86_400_000;
 
-// What the table `local` holds. `waiting_since` is when a sync first found unsent rows, until one is complete.
+// What the table `local` holds for a sync. The store also keeps `added` there: what the last workout added to its
+// gym. `waiting_since` is when a sync first found unsent rows, until one is complete.
 type LocalKey = 'store' | 'since' | 'last_sync' | 'waiting_since';
 
 async function readLocal(db: Db): Promise<Partial<Record<LocalKey, string>>> {
@@ -145,25 +146,20 @@ async function unsent(db: Db): Promise<Change[]> {
   return changes;
 }
 
-const unsentRows = TABLES.map((table) => `SELECT updated_at FROM "${table}" WHERE dirty = 1`).join(' UNION ALL ');
+// What a set adds to a gym, or a move takes back, is dated long before it was written: see `linkMachine` in store.ts.
+const UNDATED = ['machine_gyms', 'exercise_gyms'];
+const unsentRows = TABLES.map((table) =>
+  `SELECT ${UNDATED.includes(table) ? '0 AS updated_at' : 'updated_at'} FROM "${table}" WHERE dirty = 1`).join(' UNION ALL ');
 
-/** How many rows are unsent, and when the oldest changed. Rows of no known time count from `undated`. */
+/**
+ * How many rows are unsent, and when the oldest changed. Rows of no known time count from `undated`. An unnamed
+ * machine is made at 0 and taken back at 1.
+ */
 async function waitingRows(db: Db, undated: number | null): Promise<{ waiting: number; oldest: number | null }> {
   const [found] = await db.all<{ waiting: number; oldest: number | null }>(
-    `SELECT COUNT(*) AS waiting, MIN(CASE updated_at WHEN 0 THEN ? ELSE updated_at END) AS oldest
+    `SELECT COUNT(*) AS waiting, MIN(CASE WHEN updated_at <= 1 THEN ? ELSE updated_at END) AS oldest
      FROM (${unsentRows})`, [undated]);
   return found;
-}
-
-/** Brings back deleted machines that a set was logged on after the deletion, or it would not be seen. */
-async function reviveMachines(db: Db, store: Store): Promise<void> {
-  const deleted = await db.all<{ id: string; updated_at: number }>(
-    'SELECT id, updated_at FROM machines WHERE deleted = 1');
-  if (deleted.length === 0) return;
-  const lastSets = await lastSetTimes(db);
-  for (const { id, updated_at } of deleted) {
-    if (lastSets.get(id)! > updated_at) await store.put('machines', { id });
-  }
 }
 
 const newStore = (db: Db, now: () => number): Store =>
@@ -173,7 +169,7 @@ const newStore = (db: Db, now: () => number): Store =>
 function nextRequest(db: Db, now: () => number, received: boolean): Promise<SyncRequest | null> {
   return db.transaction(async (tx) => {
     // Only now, since the set, its workout and the machine can come in different pages.
-    if (received) await reviveMachines(tx, newStore(tx, now));
+    if (received) await reviveUsed(tx);
     const changes = await unsent(tx);
     const { waiting } = await waitingRows(tx, null);
     const local = await readLocal(tx);

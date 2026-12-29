@@ -1,6 +1,7 @@
 // The owner can merge machines. Each keeps its row, sets and gyms, and points at the other through `merged_into`.
 import type { MachineSetup } from '../core/setup';
 import type { Db } from './db';
+import { pairId } from './values';
 
 export interface Machine extends MachineSetup {
   id: string;
@@ -47,8 +48,9 @@ export async function machineGroups(db: Db, exerciseId: string | null = null): P
 }
 
 /**
- * When the last set was logged that deleting a machine hides, by machine. Those are its own sets and, for the
- * end machine of a group, all of the group's. It is 0 without any.
+ * When the last set was logged that deleting a row hides, by the row's id. For a machine those are its own sets
+ * and, for the end machine of a group, all of the group's (0 without any). For a machine or an exercise at a
+ * gym, those logged there.
  */
 export async function lastSetTimes(db: Db): Promise<Map<string, number>> {
   const own = new Map((await db.all<{ id: string; at: number | null }>(
@@ -59,6 +61,15 @@ export async function lastSetTimes(db: Db): Promise<Map<string, number>> {
   for (const [id, { end, machines }] of await machineGroups(db)) {
     const hidden = end.id === id ? machines : [{ id }];
     times.set(id, Math.max(...hidden.map((machine) => own.get(machine.id) ?? 0)));
+  }
+  const atGyms = await db.all<{ machine_id: string | null; exercise_id: string; gym_id: string; at: number | null }>(
+    `SELECT s.machine_id, s.exercise_id, w.gym_id, MAX(s.logged_at) AS at FROM sets s JOIN workouts w ON w.id = s.workout_id
+     WHERE s.deleted = 0 AND w.deleted = 0 AND w.gym_id IS NOT NULL GROUP BY s.machine_id, s.exercise_id, w.gym_id`);
+  for (const { at, ...link } of atGyms) {
+    for (const table of link.machine_id === null ? ['exercise_gyms'] : ['exercise_gyms', 'machine_gyms']) {
+      const id = pairId(table, link)!;
+      times.set(id, Math.max(times.get(id) ?? 0, at ?? 0));
+    }
   }
   return times;
 }
