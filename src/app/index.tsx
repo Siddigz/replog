@@ -1,5 +1,109 @@
-import { Start } from '../ui/Start';
+import { useState } from 'react';
+import { StyleSheet, Text as NativeText, View } from 'react-native';
+import { remindInOneHour } from '../device/reminders';
+import { Bar } from '../ui/Bar';
+import { BodyWeightSheet } from '../ui/BodyWeightSheet';
+import { Button, IconButton } from '../ui/Button';
+import { Chips } from '../ui/Chips';
+import { HeatMap } from '../ui/HeatMap';
+import { NewGymSheet } from '../ui/NewGymSheet';
+import { Screen } from '../ui/Screen';
+import { Failure, Start } from '../ui/Start';
+import { Heading, Text } from '../ui/Text';
+import { Toast } from '../ui/Toast';
+import type { Message } from '../ui/Toast';
+import { useApp } from '../ui/app';
+import { useGo } from '../ui/go';
+import { useLive } from '../ui/live';
+import { colours, fonts } from '../ui/theme';
+import { chooseGym } from '../view/gyms';
+import { readHome, sinceText, startWorkout } from '../view/home';
 
 export default function Home() {
-  return <Start />;
+  const app = useApp();
+  const go = useGo();
+  const { value: home, error, reload } = useLive(() => readHome(app.store, app.now(), app.timeZone));
+  const [sheet, setSheet] = useState<'gym' | 'weight' | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
+
+  if (!home) return error ? <Failure error={error} onRetry={reload} /> : <Start />;
+
+  const { gyms, gymId, daysSince, week, weeks, open } = home;
+  const close = () => setSheet(null);
+  const failed = () => setMessage({ text: 'That did not work. Try again.' });
+  const start = () => {
+    go(async () => {
+      const id = await startWorkout(app.store, gymId, app.now(), app.timeZone);
+      return { pathname: '/workout', params: { id } };
+    }).catch(failed);
+  };
+  const remind = async () => {
+    if (await remindInOneHour() === 'unavailable') setMessage({ text: 'Reminders come with the next update', icon: 'bell' });
+  };
+
+  return (
+    <>
+      <Screen footer={(
+        <View style={styles.buttons}>
+          <Button kind="go" text={open ? 'Continue workout' : 'Start workout'} onPress={start} />
+          <View style={styles.pair}>
+            <Button kind="tool" icon="bell" text="Remind in 1 h" style={styles.half} onPress={() => { void remind(); }} />
+            <Button kind="tool" icon="scale" text="My body weight" style={styles.half} onPress={() => setSheet('weight')} />
+          </View>
+        </View>
+      )}>
+        <View style={styles.parts}>
+          {gyms.length > 0 ? (
+            <Chips
+              options={gyms.map(({ id, name }) => ({ key: id, text: name }))} chosen={gymId}
+              onChoose={(id) => { chooseGym(app.store, id).catch(failed); }}
+              end={<IconButton icon="plus" label="Add a gym" onPress={() => setSheet('gym')} />}
+            />
+          ) : <Button kind="pill" icon="plus" text="Add your gym" style={styles.first} onPress={() => setSheet('gym')} />}
+
+          <View style={styles.since}>
+            <View accessible accessibilityRole="header" style={styles.sinceText}>
+              {daysSince !== null && (
+                <NativeText allowFontScaling={false} style={[styles.days, daysSince > 99 && styles.manyDays]}>{daysSince}</NativeText>
+              )}
+              <Text kind="title" size={34} style={daysSince !== null && styles.words}>{sinceText(daysSince)}</Text>
+            </View>
+            <IconButton icon="settings" label="Settings" onPress={() => { void go('/settings'); }} />
+          </View>
+
+          <Bar week={{ done: week.days, goal: week.goal }} />
+
+          <View>
+            <View style={styles.title}>
+              <Heading>Last 12 weeks</Heading>
+              <Button kind="small" text="All stats" onPress={() => { void go('/stats'); }} />
+            </View>
+            <HeatMap weeks={weeks} />
+          </View>
+        </View>
+      </Screen>
+      <NewGymSheet open={sheet === 'gym'} onClose={close} />
+      <BodyWeightSheet
+        open={sheet === 'weight'} onClose={close}
+        onSaved={(weight) => setMessage({ text: `Saved ${weight}`, icon: 'scale' })}
+      />
+      <Toast message={message} onDone={() => setMessage(null)} />
+    </>
+  );
 }
+
+const styles = StyleSheet.create({
+  parts: { gap: 26 },
+  first: { alignSelf: 'flex-start', paddingLeft: 14 },
+  since: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
+  sinceText: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 14 },
+  // The line is as tall as the digits, so that they stand level with the words.
+  days: { fontFamily: fonts.title, fontSize: 112, lineHeight: 134, marginVertical: -22, color: colours.text, includeFontPadding: false },
+  manyDays: { fontSize: 76 },
+  // Narrow enough to always take two lines. They are closer than in other titles, since the last one has no tails.
+  words: { flexShrink: 1, maxWidth: 230, lineHeight: 36, marginVertical: 0 },
+  title: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 10 },
+  buttons: { gap: 10 },
+  pair: { flexDirection: 'row', gap: 10 },
+  half: { flex: 1 },
+});

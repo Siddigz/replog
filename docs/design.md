@@ -9,6 +9,7 @@ consistently and lifting heavier over time.
 | iPhone | Web app for now; the same code can become an iPhone app later | iPhone app now: free installs expire after 7 days, and the paid account is US$99 a year |
 | Suggested weights | Only the heaviest set goes up; lighter after a long break | Raising every set: lighter sets are mostly warm-up. AI: simple rules are enough and work offline |
 | Which gym | Checks location once when the app opens | Tracking in the background: more battery and permissions for little gain |
+| Another gym chosen mid-workout | The workout moves to it | Keeping the old gym: it was most likely the wrong one at the start |
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
 | First time on a machine | A guess at 80% of the weight on a similar machine, then its own history | Empty boxes: no help. The full weight: it may be far too heavy on another model |
 | Merged machines | One points at the other, and both count as one | Moving the sets: another phone may still be logging on the old machine, and it can't be undone |
@@ -22,6 +23,7 @@ consistently and lifting heavier over time.
 | Records | Separate for each machine | One for all: a big number on an easy machine hides progress on a harder one |
 | Pictures | Everkinetic's free drawings (CC BY-SA 4.0), recoloured with the main muscle in red | Own photos: not wanted in the app. Other sites' drawings: not free to use. Videos: large |
 | Look | Dark slate with gym plates as the theme | Bright or neon styles: tiring in a gym |
+| Keeping screens up to date | Each reads again after any saved change | Tracking what each change affects: more code, and easy to get wrong |
 | Parts of the screen | Written for this app | A ready-made set: it would have to be restyled piece by piece to match the design |
 | Tapping the body figure | Counts for the closest muscle | Only an exact hit: some muscles are smaller than a fingertip |
 | Muscle groups | Five on screen, tracked one by one underneath | Biceps and triceps apart: too much to read. Tracking only five: a triceps day would count for biceps |
@@ -29,4 +31,5 @@ consistently and lifting heavier over time.
 | What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |
 | Same name at two gyms | Two machines unless said otherwise | Assuming one: mixed numbers are hard to separate |
 | Best lifts | Best weight at each number of reps | Only the heaviest: hides progress at higher reps |
+| Body weight | One a day, and saving again corrects it | Several a day: a typing mistake would stay |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |

@@ -6,8 +6,18 @@ import { openExpoDb } from '../data/expoDb';
 import { migrate } from '../data/schema';
 import { createStore } from '../data/store';
 import type { Store } from '../data/store';
+import { closeStaleWorkouts } from '../view/home';
+import { createChanges, tellWrites } from '../view/live';
+import type { Changes } from '../view/live';
 
-export interface App { db: Db; store: Store; now(): number; timeZone: string }
+export interface App {
+  db: Db;
+  store: Store;
+  now(): number;
+  timeZone: string;
+  /** Tells about every write, and about the app coming back to the front. */
+  changes: Changes;
+}
 
 export const AppContext = createContext<App | null>(null);
 
@@ -20,12 +30,14 @@ export function useApp(): App {
 /** Opens the database and makes it ready for use. */
 export async function startApp(): Promise<App> {
   const now = () => Date.now();
-  const db = await openExpoDb();
+  const changes = createChanges();
+  const db = tellWrites(await openExpoDb(), changes.notify);
   await migrate(db);
   const store = createStore(db, { now, newId: () => uuid.v4() });
   await store.seedLibrary();
+  await closeStaleWorkouts(store, now());
   return {
-    db, store, now,
+    db, store, now, changes,
     // Read each time, since the owner can travel while the app stays open.
     get timeZone() { return Intl.DateTimeFormat().resolvedOptions().timeZone; },
   };

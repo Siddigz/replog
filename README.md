@@ -1,6 +1,7 @@
 # RepLog
 
-A personal gym app for logging workouts. It is in development: the Android app opens and its building blocks are ready, but it has no real screens yet.
+A personal gym app for logging workouts. It is in development: the home screen of the Android app works,
+and the workout, stats and settings screens come next.
 
 ## Tests
 

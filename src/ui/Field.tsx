@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 import { Text } from './Text';
 import { MAX_SCALE, SELECTION, colours, fonts } from './theme';
 
@@ -8,15 +10,26 @@ interface FieldProps {
   onChange(text: string): void;
   /** Grows with the text, for a note. */
   multiline?: boolean;
+  /** Opens the keyboard, on a sheet with nothing else to do first. */
+  focus?: boolean;
 }
 
 /** A box to type in, on a sheet. */
-export function Field({ label, value, onChange, multiline }: FieldProps) {
+export function Field({ label, value, onChange, multiline, focus }: FieldProps) {
+  const input = useRef<TextInputInstance>(null);
+  // Android shows no keyboard for a field that gets the focus before its sheet has it.
+  useEffect(() => {
+    if (!focus) return;
+    const timer = setTimeout(() => input.current?.focus(), 150);
+    return () => clearTimeout(timer);
+  }, [focus]);
+
   return (
     <View style={styles.field}>
       <Text size={15} colour="quiet">{label}</Text>
       <TextInput
-        value={value} onChangeText={onChange} accessibilityLabel={label} multiline={multiline} maxLength={multiline ? 2000 : 200}
+        ref={input} value={value} onChangeText={onChange} accessibilityLabel={label} multiline={multiline}
+        maxLength={multiline ? 2000 : 200}
         selectionColor={SELECTION} cursorColor={colours.text}
         maxFontSizeMultiplier={MAX_SCALE} style={styles.input}
       />
