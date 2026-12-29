@@ -1,0 +1,53 @@
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { IconButton } from './Button';
+import { Text } from './Text';
+import { EDGE, SHADE, colours } from './theme';
+
+interface SheetProps { title: string; subtitle?: string; open: boolean; onClose(): void; children: ReactNode }
+
+/** Comes up over a screen. It closes with X, the back button and a tap outside. */
+export function Sheet({ title, subtitle, open, onClose, children }: SheetProps) {
+  const { top, bottom } = useSafeAreaInsets();
+  const [below] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!open) return;
+    below.setValue(80);
+    Animated.timing(below, { toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [open, below]);
+
+  return (
+    <Modal visible={open} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-bottom} style={[styles.shade, { paddingTop: top + 24 }]}>
+        {/* TalkBack has the X for this. */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} importantForAccessibility="no" />
+        <Animated.View style={[styles.sheet, { transform: [{ translateY: below }] }]}>
+          <View style={styles.top}>
+            <View style={styles.names}>
+              <View accessible accessibilityRole="header"><Text kind="title" size={32} lines={3}>{title}</Text></View>
+              {subtitle && <Text colour="quiet" lines={2}>{subtitle}</Text>}
+            </View>
+            <IconButton icon="close" label="Close" colour="button" onPress={onClose} />
+          </View>
+          <ScrollView
+            keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+            style={styles.scroll} contentContainerStyle={{ paddingHorizontal: EDGE, paddingTop: 16, paddingBottom: bottom + 20 }}
+          >
+            {children}
+          </ScrollView>
+        </Animated.View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  shade: { flex: 1, justifyContent: 'flex-end', backgroundColor: SHADE },
+  sheet: { flexShrink: 1, backgroundColor: colours.card, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: EDGE, paddingTop: 20 },
+  names: { flex: 1 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+});

@@ -22,6 +22,8 @@ consistently and lifting heavier over time.
 | Records | Separate for each machine | One for all: a big number on an easy machine hides progress on a harder one |
 | Pictures | Everkinetic's free drawings (CC BY-SA 4.0), recoloured with the main muscle in red | Own photos: not wanted in the app. Other sites' drawings: not free to use. Videos: large |
 | Look | Dark slate with gym plates as the theme | Bright or neon styles: tiring in a gym |
+| Parts of the screen | Written for this app | A ready-made set: it would have to be restyled piece by piece to match the design |
+| Tapping the body figure | Counts for the closest muscle | Only an exact hit: some muscles are smaller than a fingertip |
 | Muscle groups | Five on screen, tracked one by one underneath | Biceps and triceps apart: too much to read. Tracking only five: a triceps day would count for biceps |
 | Kind of day | Optional buttons such as Push, Pull and Legs | Saved routines: setup to keep up to date, and machines differ between gyms |
 | What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |

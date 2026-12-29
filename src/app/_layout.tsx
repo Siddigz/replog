@@ -5,6 +5,7 @@ import { StatusBar } from 'react-native';
 import { AppContext, startApp } from '../ui/app';
 import type { App } from '../ui/app';
 import { Failure, Start } from '../ui/Start';
+import { colours } from '../ui/theme';
 
 /** Shown when a screen fails. */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -30,7 +31,7 @@ export default function Layout() {
       <StatusBar barStyle="light-content" />
       {app ? (
         <AppContext value={app}>
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#1B2027' } }} />
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colours.background } }} />
         </AppContext>
       ) : failure ? <Failure error={failure.error} onRetry={retry} /> : <Start />}
     </>

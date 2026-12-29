@@ -1,6 +1,6 @@
 # RepLog
 
-A personal gym app for logging workouts. It is in development: the Android app opens, but has no real screens yet.
+A personal gym app for logging workouts. It is in development: the Android app opens and its building blocks are ready, but it has no real screens yet.
 
 ## Tests
 
@@ -29,6 +29,9 @@ npm run apk
 
 The first build makes a signing key in `keys/`, which git ignores. Keep a copy: without it, a new version cannot be
 installed over the old one.
+
+In a development build (`npx expo start`), the address `replog://pieces` shows every building block of the screens at
+once. A release build leaves that screen out.
 
 The fonts are [Barlow](https://github.com/jpt/barlow), under the [SIL Open Font License](assets/fonts/OFL.txt).
 

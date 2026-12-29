@@ -1,0 +1,29 @@
+// The numbers typed and stepped on screen.
+
+const MAX = 9999;
+
+/** Null for anything that is not a number from 0 to 9999. A comma counts as a decimal point. */
+export function parseNumber(text: string, { min = 0, whole = false } = {}): number | null {
+  const plain = text.trim().replace(',', '.');
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(plain)) return null;
+  const value = Number(plain);
+  return value >= min && value <= MAX && (!whole || Number.isInteger(value)) ? value : null;
+}
+
+/** One tap on plus, or on minus with a negative step. */
+export function stepBy(value: number | null, step: number, min: number): number {
+  const next = Math.min(MAX, Math.max(min, (value ?? 0) + step));
+  return Math.round(next * 1000) / 1000;
+}
+
+export function formatNumber(value: number): string {
+  return String(Math.round(value * 100) / 100);
+}
+
+// A character of Barlow Condensed Bold is no wider than this part of its size.
+const CHARACTER = 0.42;
+
+/** The size at which a large number still fits the room it has. */
+export function fitSize(text: string, size: number, room: number): number {
+  return room > 0 ? Math.min(size, room / (text.length * CHARACTER)) : size;
+}
