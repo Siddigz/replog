@@ -1,10 +1,10 @@
 import { StyleSheet, View } from 'react-native';
-import type { LocalDate } from '../core/types';
+import type { MapDay } from '../view/home';
 import { Text } from './Text';
 import { colours } from './theme';
 
 /** Each week starts on Sunday, and the last week is the current one. */
-export interface HeatMapProps { weeks: { date: LocalDate; trained: boolean; future: boolean; today: boolean }[][] }
+export interface HeatMapProps { weeks: MapDay[][] }
 
 export function HeatMap({ weeks }: HeatMapProps) {
   const trained = weeks.flat().filter((day) => day.trained).length;
@@ -19,7 +19,8 @@ export function HeatMap({ weeks }: HeatMapProps) {
         <View key={week[0].date} style={styles.week}>
           {week.map(({ date, trained: on, future, today }) => (
             <View
-              key={date}
+              // Android draws square corners when an outline or a colour is added later, so such a square is made anew.
+              key={`${date} ${future} ${today}`}
               style={[styles.day, future ? styles.future : on && styles.trained, today && styles.today]}
             />
           ))}

@@ -32,7 +32,11 @@ export interface Store {
   put(table: string, row: { id?: string } & Record<string, SqlValue>): Promise<string>;
   remove(table: string, id: string): Promise<void>;                                        // marks deleted
   get<T>(table: string, id: string): Promise<T | null>;                                    // null when deleted
-  openWorkout(): Promise<OpenWorkout | null>;
+  list<T>(table: string): Promise<T[]>;                                                    // not deleted, in the order added
+  /** Saves all of the work or none of it. Inside, use only the store it is given. */
+  transaction<T>(work: (store: Store) => Promise<T>): Promise<T>;
+  openWorkout(): Promise<OpenWorkout | null>;                                              // the newest one
+  openWorkouts(): Promise<OpenWorkout[]>;                                                  // newest first
   logSet(set: LogSet): Promise<string>;
   /** A machine or cable exercise needs a machine. Leave out the workout in progress to keep its plan. */
   history(
@@ -172,6 +176,11 @@ function createSteps(db: Db, deps: Deps): Steps {
     return row ?? null;
   }
 
+  async function list<T>(table: string): Promise<T[]> {
+    checkTable(table);
+    return db.all<T>(`SELECT * FROM "${table}" WHERE deleted = 0 ORDER BY rowid`);
+  }
+
   async function remove(table: string, id: string): Promise<void> {
     checkTable(table);
     await db.transaction(async (tx) => {
@@ -307,6 +316,12 @@ function createSteps(db: Db, deps: Deps): Steps {
         || (a.id < b.id ? -1 : 1));
   };
 
+  const openWorkouts = (): Promise<OpenWorkout[]> => db.all<OpenWorkout>(
+    `SELECT w.id, w.gym_id, w.started_at,
+       (SELECT MAX(s.logged_at) FROM sets s WHERE s.workout_id = w.id AND s.deleted = 0) AS last_set_at
+     FROM workouts w WHERE w.ended_at IS NULL AND w.deleted = 0
+     ORDER BY w.started_at DESC`);
+
   return {
     write,
     unnamedMachine,
@@ -314,16 +329,12 @@ function createSteps(db: Db, deps: Deps): Steps {
     makeAvailable,
     put,
     get,
+    list,
     remove,
+    transaction: (work) => db.transaction((tx) => work(createStore(tx, deps))),
 
-    async openWorkout() {
-      const [workout] = await db.all<OpenWorkout>(
-        `SELECT w.id, w.gym_id, w.started_at,
-           (SELECT MAX(s.logged_at) FROM sets s WHERE s.workout_id = w.id AND s.deleted = 0) AS last_set_at
-         FROM workouts w WHERE w.ended_at IS NULL AND w.deleted = 0
-         ORDER BY w.started_at DESC LIMIT 1`);
-      return workout ?? null;
-    },
+    openWorkouts,
+    openWorkout: async () => (await openWorkouts())[0] ?? null,
 
     logSet(set) {
       return db.transaction(async (tx) => {

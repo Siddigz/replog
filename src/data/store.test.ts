@@ -66,6 +66,30 @@ const failingOn = (start: string): Db => watchDb(db, ({ sql }) => {
   if (sql.startsWith(start)) throw new Error('disk full');
 });
 
+describe('list', () => {
+  it('gives what is not deleted, in the order added', async () => {
+    await store.put('gyms', { id: 'aaa', name: 'Gym C' });
+    await store.remove('gyms', 'gymA');
+    expect((await store.list<{ name: string }>('gyms')).map(({ name }) => name)).toEqual(['Gym B', 'Gym C']);
+  });
+
+  it('refuses an unknown table', async () => {
+    await expect(store.list('local')).rejects.toThrow('Unknown table');
+  });
+});
+
+describe('transaction', () => {
+  it('saves all of the work or none of it', async () => {
+    await expect(store.transaction(async (inside) => {
+      await inside.put('gyms', { id: 'gymC', name: 'Gym C' });
+      throw new Error('no');
+    })).rejects.toThrow('no');
+    expect(await store.get('gyms', 'gymC')).toBeNull();
+    expect(await store.transaction((inside) => inside.put('gyms', { id: 'gymC', name: 'Gym C' }))).toBe('gymC');
+    expect(await store.get('gyms', 'gymC')).not.toBeNull();
+  });
+});
+
 describe('migrate', () => {
   it('creates every table with the shared columns', async () => {
     expect([...TABLES].sort()).toEqual(['body_weights', 'exercise_gyms', 'exercises', 'gyms',
