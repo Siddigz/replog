@@ -293,6 +293,57 @@ describe('suggestNext with a focus', () => {
       [['crunch', 'abdominals'], ['extension', 'lower back'], ['plank', 'abdominals']]);
   });
 
+  describe('muscles that are not a main one', () => {
+    const row = exercise('row', ['middle back']);
+    const curl = exercise('curl', ['biceps']);
+    const hammer = exercise('hammer', ['biceps'], [], 2);
+    const dip = exercise('dip', ['triceps'], [], 2);
+    const legCurl = exercise('legCurl', ['hamstrings']);
+    const thrust = exercise('thrust', ['glutes']);
+    const calfRaise = exercise('calfRaise', ['calves']);
+    const shrug = exercise('shrug', ['traps']);
+    const hang = exercise('hang', ['forearms']);
+    const abductor = exercise('abductor', ['abductors']);
+    const adductor = exercise('adductor', ['adductors']);
+    const gym = [...list, row, curl, hammer, dip, legCurl, thrust, calfRaise, shrug, hang, abductor, adductor];
+    const pick = (focus: NextInput['focus'], history: DoneExercise[] = [], available = gym) =>
+      ids(suggestNext({ available, all: gym, done: history, today, focus }));
+
+    it.each([
+      ['pull', ['pulldown', 'row', 'curl']], ['upper', ['bench', 'press', 'pushdown']], ['arms', ['curl', 'pushdown', 'hammer']],
+      ['legs', ['squat', 'legCurl', 'thrust']],
+    ] as const)('are not offered on a first %s day', (focus, expected) => {
+      expect(pick(focus)).toEqual(expected);
+    });
+
+    it.each([
+      ['pull', ['pulldown', 'row', 'curl'], ['pulldown', 'row', 'curl']],
+      ['upper', ['bench', 'press', 'pushdown', 'pulldown', 'row', 'curl'], ['bench', 'press', 'pushdown']],
+      ['arms', ['pushdown', 'curl'], ['pushdown', 'curl', 'dip']],
+      ['legs', ['squat', 'legCurl', 'thrust', 'calfRaise'], ['squat', 'legCurl', 'thrust']],
+    ] as const)('come after the main ones on a %s day, however lately those were trained', (focus, trained, expected) => {
+      const history = trained.map((id, i) => did(id, `2026-07-0${i + 2}`));
+      expect(pick(focus, history)).toEqual(expected);
+    });
+
+    it.each([['pull', 'shrug'], ['upper', 'hang'], ['arms', 'hang'], ['legs', 'abductor']] as const)(
+      'count as normal on a %s day once trained directly', (focus, id) => {
+        const recent = gym.filter((one) => one.primary.some((muscle) => MAIN_MUSCLES.includes(muscle)))
+          .map((one) => did(one.id, '2026-07-08'));
+        expect(pick(focus, recent)).not.toContain(id);
+        expect(pick(focus, [...recent, did(id, '2026-06-20')])[0]).toBe(id);
+      });
+
+    it('fill the list when nothing else is left', () => {
+      expect(pick('pull', [], [curl, shrug, hang])).toEqual(['curl', 'shrug', 'hang']);
+      expect(pick('legs', [did('squat', today)], [squat, abductor])).toEqual(['abductor']);
+    });
+
+    it('take turns on a core day, which has only one main muscle', () => {
+      expect(pick('core', [did('crunch', '2026-07-08')])).toEqual(['extension', 'crunch', 'plank']);
+    });
+  });
+
   it('gives fewer than three picks when no exercise is left', () => {
     expect(ids(focused('core', [], [crunch, extension]))).toEqual(['crunch', 'extension']);
     expect(focused('core', [], [bench])).toEqual([]);

@@ -84,7 +84,8 @@ function dayCounts(done: DoneExercise[]): Map<string, number> {
 
 /**
  * Up to three exercises to do next, for the muscles most in need of one. With a focus only its muscles
- * count, and they take turns again until there are three.
+ * count, and they take turns again until there are three. Those that are not a main muscle and were never
+ * trained come after all others, or they would always seem the longest rested.
  */
 export function suggestNext({ available, all, done: history, today, focus }: NextInput): NextPick[] {
   const done = upToToday(history, today);
@@ -113,18 +114,26 @@ export function suggestNext({ available, all, done: history, today, focus }: Nex
   // Exercises done today or already picked.
   const used = new Set(done.filter((entry) => entry.date === today).map((entry) => entry.exerciseId));
   const picks: NextPick[] = [];
-  let added: number;
-  do {
-    added = 0;
-    for (const muscle of muscles) {
-      if (picks.length === MAX_PICKS) break;
-      const exercise = preferred.find((c) => !used.has(c.id) && c.primary.includes(muscle));
-      if (!exercise) continue;
-      used.add(exercise.id);
-      picks.push({ exerciseId: exercise.id, muscle, daysAgo: trained.get(muscle)?.daysAgo ?? null });
-      added++;
-    }
-  } while (focus && added > 0 && picks.length < MAX_PICKS);
+  const pickFrom = (turns: Muscle[]): void => {
+    let added: number;
+    do {
+      added = 0;
+      for (const muscle of turns) {
+        if (picks.length === MAX_PICKS) break;
+        const exercise = preferred.find((c) => !used.has(c.id) && c.primary.includes(muscle));
+        if (!exercise) continue;
+        used.add(exercise.id);
+        picks.push({ exerciseId: exercise.id, muscle, daysAgo: trained.get(muscle)?.daysAgo ?? null });
+        added++;
+      }
+    } while (focus && added > 0 && picks.length < MAX_PICKS);
+  };
+
+  // A core day has only one main muscle, so its other one takes turns with it from the start.
+  const comesLast = (muscle: Muscle): boolean => focus !== 'core' && !MAIN_MUSCLES.includes(muscle)
+    && (trained.get(muscle)?.daysAgo ?? null) === null;
+  pickFrom(muscles.filter((muscle) => !comesLast(muscle)));
+  pickFrom(muscles.filter(comesLast));
   return picks;
 }
 
