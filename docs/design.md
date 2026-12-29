@@ -9,7 +9,7 @@ consistently and lifting heavier over time.
 | iPhone | Web app for now; the same code can become an iPhone app later | iPhone app now: free installs expire after 7 days, and the paid account is US$99 a year |
 | Suggested weights | Only the heaviest set goes up; lighter after a long break | Raising every set: lighter sets are mostly warm-up. AI: simple rules are enough and work offline |
 | Which gym | Checks location once when the app opens | Tracking in the background: more battery and permissions for little gain |
-| Another gym chosen mid-workout | The workout moves to it | Keeping the old gym: it was most likely the wrong one at the start |
+| Another gym chosen mid-workout | The whole workout moves, and what it added to the first gym is taken back | Moving only what comes next: one machine's history would be split between two gyms |
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
 | First time on a machine | A guess at 80% of the weight on a similar machine, then its own history | Empty boxes: no help. The full weight: it may be far too heavy on another model |
 | Merged machines | One points at the other, and both count as one | Moving the sets: another phone may still be logging on the old machine, and it can't be undone |

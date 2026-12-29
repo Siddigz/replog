@@ -7,6 +7,7 @@ import { Button, IconButton } from '../ui/Button';
 import { Chips } from '../ui/Chips';
 import { HeatMap } from '../ui/HeatMap';
 import { NewGymSheet } from '../ui/NewGymSheet';
+import { readProblem } from '../ui/Problem';
 import { Screen } from '../ui/Screen';
 import { Failure, Start } from '../ui/Start';
 import { Heading, Text } from '../ui/Text';
@@ -22,32 +23,36 @@ import { readHome, sinceText, startWorkout } from '../view/home';
 export default function Home() {
   const app = useApp();
   const go = useGo();
-  const { value: home, error, reload } = useLive(() => readHome(app.store, app.now(), app.timeZone));
+  const live = useLive(() => readHome(app.store, app.now(), app.timeZone));
   const [sheet, setSheet] = useState<'gym' | 'weight' | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
 
-  if (!home) return error ? <Failure error={error} onRetry={reload} /> : <Start />;
+  const { value: home, error } = live;
+  if (!home) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
   const { gyms, gymId, daysSince, week, weeks, open } = home;
   const close = () => setSheet(null);
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
   const start = () => {
     go(async () => {
-      const id = await startWorkout(app.store, gymId, app.now(), app.timeZone);
+      const id = await startWorkout(app.store, app.now(), app.timeZone);
       return { pathname: '/workout', params: { id } };
     }).catch(failed);
   };
-  const remind = async () => {
-    if (await remindInOneHour() === 'unavailable') setMessage({ text: 'Reminders come with the next update', icon: 'bell' });
+  const failedLate = (what: string) => setMessage({ text: `${what} was not saved. Try again.` });
+  const remind = () => {
+    remindInOneHour().then((answer) => {
+      if (answer === 'unavailable') setMessage({ text: 'Reminders come with the next update', icon: 'bell' });
+    }).catch(failed);
   };
 
   return (
     <>
-      <Screen footer={(
+      <Screen problem={readProblem(live)} footer={(
         <View style={styles.buttons}>
           <Button kind="go" text={open ? 'Continue workout' : 'Start workout'} onPress={start} />
           <View style={styles.pair}>
-            <Button kind="tool" icon="bell" text="Remind in 1 h" style={styles.half} onPress={() => { void remind(); }} />
+            <Button kind="tool" icon="bell" text="Remind in 1 h" style={styles.half} onPress={remind} />
             <Button kind="tool" icon="scale" text="My body weight" style={styles.half} onPress={() => setSheet('weight')} />
           </View>
         </View>
@@ -56,7 +61,7 @@ export default function Home() {
           {gyms.length > 0 ? (
             <Chips
               options={gyms.map(({ id, name }) => ({ key: id, text: name }))} chosen={gymId}
-              onChoose={(id) => { chooseGym(app.store, id).catch(failed); }}
+              onChoose={(id) => { chooseGym(app.store, id, app.now()).catch(failed); }}
               end={<IconButton icon="plus" label="Add a gym" onPress={() => setSheet('gym')} />}
             />
           ) : <Button kind="pill" icon="plus" text="Add your gym" style={styles.first} onPress={() => setSheet('gym')} />}
@@ -82,12 +87,13 @@ export default function Home() {
           </View>
         </View>
       </Screen>
-      <NewGymSheet open={sheet === 'gym'} onClose={close} />
+      <NewGymSheet open={sheet === 'gym'} onClose={close} onFailedLate={failedLate} />
       <BodyWeightSheet
-        open={sheet === 'weight'} onClose={close}
+        open={sheet === 'weight'} onClose={close} onFailedLate={failedLate}
         onSaved={(weight) => setMessage({ text: `Saved ${weight}`, icon: 'scale' })}
       />
-      <Toast message={message} onDone={() => setMessage(null)} />
+      {/* It would not be seen under a sheet, so it waits. */}
+      <Toast message={sheet ? null : message} onDone={() => setMessage(null)} />
     </>
   );
 }

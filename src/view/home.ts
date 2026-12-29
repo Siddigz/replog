@@ -1,10 +1,10 @@
 // The first screen, and starting a workout from it.
 import { addDays, daysBetween, mondayOf, toLocal } from '../core/dates';
 import type { LocalDate } from '../core/types';
-import { closeStale } from '../core/visits';
 import type { OpenWorkout, Store } from '../data/store';
 import { currentGym, listGyms } from './gyms';
 import type { Gym } from './gyms';
+import { closeStaleWorkouts } from './openWorkout';
 import { settings } from './settings';
 
 export interface MapDay { date: LocalDate; trained: boolean; future: boolean; today: boolean }
@@ -55,21 +55,13 @@ export function sinceText(days: number | null): string {
   return `${days === 1 ? 'day' : 'days'} since your last workout`;
 }
 
-/** Gives back the workout that is already open, if there is one. */
-export function startWorkout(store: Store, gymId: string | null, now: number, timeZone: string): Promise<string> {
+/** Starts one at the gym that is chosen, or gives back the workout that is already open. */
+export function startWorkout(store: Store, now: number, timeZone: string): Promise<string> {
   return store.transaction(async (inside) => {
+    await closeStaleWorkouts(inside, now);
     const open = await inside.openWorkout();
-    return open?.id ?? inside.put('workouts', { gym_id: gymId, date: toLocal(now, timeZone).date, started_at: now });
-  });
-}
-
-/** Ends workouts that were left open, at their last set. One without sets is removed. */
-export function closeStaleWorkouts(store: Store, now: number): Promise<void> {
-  return store.transaction(async (inside) => {
-    for (const { id, started_at: startedAt, last_set_at: lastSetAt } of await inside.openWorkouts()) {
-      const close = closeStale({ startedAt, lastSetAt }, now);
-      if (close?.empty) await inside.remove('workouts', id);
-      else if (close) await inside.put('workouts', { id, ended_at: close.endedAt });
-    }
+    if (open) return open.id;
+    const gymId = await currentGym(inside, await listGyms(inside));
+    return inside.put('workouts', { gym_id: gymId, date: toLocal(now, timeZone).date, started_at: now });
   });
 }

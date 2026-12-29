@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Text as NativeText } from 'react-native';
-import type { StyleProp, TextStyle } from 'react-native';
+import type { StyleProp, TextProps as NativeTextProps, TextStyle } from 'react-native';
 import { MAX_SCALE, colours, fonts } from './theme';
 import type { Colour } from './theme';
 
@@ -14,13 +14,14 @@ interface TextProps {
   lines?: number;
   /** Makes the text smaller when one line does not fit. */
   fit?: boolean;
+  onTextLayout?: NativeTextProps['onTextLayout'];
   style?: StyleProp<TextStyle>;
 }
 
-export function Text({ children, size = 16, kind = 'text', colour = 'text', lines, fit, style }: TextProps) {
+export function Text({ children, size = 16, kind = 'text', colour = 'text', lines, fit, onTextLayout, style }: TextProps) {
   return (
     <NativeText
-      maxFontSizeMultiplier={MAX_SCALE}
+      maxFontSizeMultiplier={MAX_SCALE} onTextLayout={onTextLayout}
       numberOfLines={fit ? 1 : lines} adjustsFontSizeToFit={fit} minimumFontScale={0.4}
       style={[{
         fontFamily: fonts[kind], fontSize: size, lineHeight: Math.round(size * 1.3),

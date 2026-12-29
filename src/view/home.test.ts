@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { closeStaleWorkouts, readHome, sinceText, startWorkout } from './home';
+import { addGym, chooseGym } from './gyms';
+import { readHome, sinceText, startWorkout } from './home';
 import type { Home } from './home';
+import { closeStaleWorkouts } from './openWorkout';
 import { settings } from './settings';
 import { addSet, at, openTestStore, pastWorkout, ZONE } from './testStore';
 import type { TestStore } from './testStore';
@@ -31,7 +33,7 @@ describe('days since the last workout', () => {
   });
 
   it('a workout without sets does not count as trained', async () => {
-    await startWorkout(test.store, null, NOW, ZONE);
+    await startWorkout(test.store, NOW, ZONE);
     const { daysSince, week, weeks } = await home();
     expect(daysSince).toBeNull();
     expect(week.days).toEqual([]);
@@ -84,7 +86,7 @@ describe('the week and the map', () => {
 
 describe('starting a workout', () => {
   it('starting twice gives one workout', async () => {
-    const start = (now: number) => startWorkout(test.store, null, now, ZONE);
+    const start = (now: number) => startWorkout(test.store, now, ZONE);
     const [first, second] = await Promise.all([start(NOW), start(NOW + 1)]);
     expect(second).toBe(first);
     expect(await start(NOW + 1000)).toBe(first);
@@ -92,10 +94,25 @@ describe('starting a workout', () => {
   });
 
   it('keeps the gym and the local date', async () => {
-    const gymId = await test.store.put('gyms', { name: 'Gym A' });
-    const id = await startWorkout(test.store, gymId, at('2026-03-05 23:30'), ZONE);
+    const gymId = await addGym(test.store, 'Gym A', NOW);
+    const id = await startWorkout(test.store, at('2026-03-05 23:30'), ZONE);
     expect(await test.store.get('workouts', id)).toMatchObject({ gym_id: gymId, date: '2026-03-05', ended_at: null });
     expect((await home()).open).toMatchObject({ id, gym_id: gymId });
+  });
+
+  it('uses a gym that was tapped just before', async () => {
+    const first = await addGym(test.store, 'Gym A', NOW);
+    await addGym(test.store, 'Gym B', NOW);
+    const [, id] = await Promise.all([chooseGym(test.store, first, NOW), startWorkout(test.store, NOW, ZONE)]);
+    expect(await test.store.get('workouts', id)).toMatchObject({ gym_id: first });
+  });
+
+  it('ends a workout that was left open instead of going on with it', async () => {
+    const old = await startWorkout(test.store, at('2026-03-05 10:00'), ZONE);
+    await addSet(test.store, old, at('2026-03-05 10:30'));
+    const id = await startWorkout(test.store, NOW, ZONE);
+    expect(id).not.toBe(old);
+    expect(await test.store.get('workouts', old)).toMatchObject({ ended_at: at('2026-03-05 10:30') });
   });
 });
 
@@ -103,7 +120,7 @@ describe('a workout that was never ended', () => {
   const close = (now: number) => closeStaleWorkouts(test.store, now);
 
   it('a workout left open yesterday ends at its last set', async () => {
-    const id = await startWorkout(test.store, null, at('2026-03-04 18:00'), ZONE);
+    const id = await startWorkout(test.store, at('2026-03-04 18:00'), ZONE);
     const lastSet = at('2026-03-04 18:40');
     await addSet(test.store, id, lastSet);
     await close(NOW);
@@ -112,13 +129,13 @@ describe('a workout that was never ended', () => {
   });
 
   it('is removed when it is empty', async () => {
-    const id = await startWorkout(test.store, null, at('2026-03-04 18:00'), ZONE);
+    const id = await startWorkout(test.store, at('2026-03-04 18:00'), ZONE);
     await close(NOW);
     expect(await test.store.get('workouts', id)).toBeNull();
   });
 
   it('stays open within 2 hours', async () => {
-    const id = await startWorkout(test.store, null, NOW, ZONE);
+    const id = await startWorkout(test.store, NOW, ZONE);
     await close(NOW + 119 * 60_000);
     expect((await home()).open?.id).toBe(id);
   });

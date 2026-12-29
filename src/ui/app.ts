@@ -6,16 +6,16 @@ import { openExpoDb } from '../data/expoDb';
 import { migrate } from '../data/schema';
 import { createStore } from '../data/store';
 import type { Store } from '../data/store';
-import { closeStaleWorkouts } from '../view/home';
 import { createChanges, tellWrites } from '../view/live';
 import type { Changes } from '../view/live';
+import { closeStaleWorkouts } from '../view/openWorkout';
 
 export interface App {
   db: Db;
   store: Store;
   now(): number;
   timeZone: string;
-  /** Tells about every write, and about the app coming back to the front. */
+  /** Tells about every write, about the app coming back to the front, and about a new day. */
   changes: Changes;
 }
 

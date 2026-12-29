@@ -1,5 +1,6 @@
-import { Keyboard, Pressable, StyleSheet } from 'react-native';
-import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
+import { useState } from 'react';
+import { Keyboard, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
+import type { PressableProps, StyleProp, TextLayoutEvent, ViewStyle } from 'react-native';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
 import { Text } from './Text';
@@ -46,6 +47,7 @@ interface ButtonProps {
 
 export function Button({ text, kind, onPress, icon, disabled, style }: ButtonProps) {
   const { ink, size, font, icon: iconSize, box }: Kind = kinds[kind];
+  const { fontScale } = useWindowDimensions();
   const press = () => {
     // An emptied number field shows its number again before it is saved.
     if (closesKeyboard.has(kind)) Keyboard.dismiss();
@@ -57,8 +59,21 @@ export function Button({ text, kind, onPress, icon, disabled, style }: ButtonPro
       style={[styles.button, box, disabled && styles.disabled, style]}
     >
       {icon && <Icon name={icon} size={iconSize} colour={ink} />}
-      <Text kind={font ?? 'strong'} size={size} colour={ink} lines={2} style={styles.text}>{text}</Text>
+      <Label key={`${text} ${fontScale}`} snug={icon !== undefined} kind={font} size={size} colour={ink}>{text}</Label>
     </Press>
+  );
+}
+
+interface LabelProps { children: string; snug: boolean; kind?: keyof typeof fonts; size?: number; colour: Colour }
+
+/** Android makes text of two lines as wide as it can be. `snug` makes it as wide as its words, to keep an icon beside them. */
+function Label({ children, snug, kind = 'strong', size, colour }: LabelProps) {
+  const [width, setWidth] = useState<number>();
+  const fit = ({ nativeEvent: { lines } }: TextLayoutEvent) => {
+    if (snug && width === undefined && lines.length > 1) setWidth(Math.ceil(Math.max(...lines.map((line) => line.width))) + 1);
+  };
+  return (
+    <Text kind={kind} size={size} colour={colour} lines={2} onTextLayout={fit} style={[styles.text, { width }]}>{children}</Text>
   );
 }
 
