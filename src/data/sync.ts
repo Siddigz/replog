@@ -2,7 +2,7 @@
 import { MAX_DATA, PAGE } from '../../server/src/shared';
 import type { Change, CopyReply, SyncReply, SyncRequest } from '../../server/src/shared';
 import type { Db } from './db';
-import { machineGroups } from './machines';
+import { lastSetTimes } from './machines';
 import { SCHEMA, TABLES } from './schema';
 import { createStore } from './store';
 import type { Store } from './store';
@@ -160,16 +160,9 @@ async function reviveMachines(db: Db, store: Store): Promise<void> {
   const deleted = await db.all<{ id: string; updated_at: number }>(
     'SELECT id, updated_at FROM machines WHERE deleted = 1');
   if (deleted.length === 0) return;
-  const lastSets = new Map((await db.all<{ id: string; at: number | null }>(
-    `SELECT s.machine_id AS id, MAX(s.logged_at) AS at FROM sets s JOIN workouts w ON w.id = s.workout_id
-     WHERE s.deleted = 0 AND w.deleted = 0 AND s.machine_id IS NOT NULL GROUP BY s.machine_id`))
-    .map(({ id, at }) => [id, at ?? 0]));
-  const groups = await machineGroups(db);
+  const lastSets = await lastSetTimes(db);
   for (const { id, updated_at } of deleted) {
-    // A deleted machine also hides the sets of those merged into it.
-    const group = groups.get(id)!;
-    const machines = group.end.id === id ? group.machines : [{ id }];
-    if (machines.some((machine) => (lastSets.get(machine.id) ?? 0) > updated_at)) await store.put('machines', { id });
+    if (lastSets.get(id)! > updated_at) await store.put('machines', { id });
   }
 }
 
@@ -203,12 +196,14 @@ async function takeIn(db: Db, request: SyncRequest, reply: unknown): Promise<boo
   const { store, next, changes, more } = reply as Partial<SyncReply>;
   if (typeof store !== 'string' || store === '' || (request.store !== null && store !== request.store)
     || !Number.isSafeInteger(next) || next! < request.since || typeof more !== 'boolean') throw new SyncError('server');
+  // All checked before the transaction: a set logged meanwhile can join it, and would be undone with it.
+  const received = await readChanges(db, changes);
+  // Without a higher number the same page would come for ever.
+  if ((more || received.length > 0) && next === request.since) throw new SyncError('server');
+  const sent = await readChanges(db, request.changes);
   await db.transaction(async () => {
-    const received = await readChanges(db, changes);
-    // Without a higher number the same page would come for ever.
-    if ((more || received.length > 0) && next === request.since) throw new SyncError('server');
     // The online store has the rows of the request too. One edited since then is newer, and stays unsent.
-    for (const { table, rows, columns } of [...await readChanges(db, request.changes), ...received]) {
+    for (const { table, rows, columns } of [...sent, ...received]) {
       await writeRows(db, table, rows, columns, 0);
     }
     await setLocal(db, 'store', store);
@@ -271,7 +266,9 @@ export function backupStatus(
     // Library exercises and FitNotes rows are dated 0, which says nothing about how long they have waited.
     const { waiting, oldest } = await waitingRows(
       db, local.waiting_since === undefined ? null : Number(local.waiting_since));
-    const warn = oldest !== null && now - Math.max(oldest, lastBackup ?? 0) >= WARN_AFTER;
+    // Without a complete sync yet, the wait starts at the first try: imported rows can be years old.
+    const since = lastBackup ?? (local.waiting_since === undefined ? Infinity : Number(local.waiting_since));
+    const warn = oldest !== null && now - Math.max(oldest, since) >= WARN_AFTER;
     return { lastBackup, waiting, warn };
   });
 }
@@ -297,10 +294,11 @@ export async function restoreCopy(db: Db, deps: SyncDeps, copyId: number): Promi
     after = next;
   }
 
+  const copied = await readChanges(db, changes);
   return db.transaction(async () => {
     const store = newStore(db, deps.now);
     let restored = 0;
-    for (const { table, rows } of await readChanges(db, changes)) {
+    for (const { table, rows } of copied) {
       const live = new Set(
         (await db.all<{ id: string }>(`SELECT id FROM "${table}" WHERE deleted = 0`)).map(({ id }) => id));
       for (const row of rows) {

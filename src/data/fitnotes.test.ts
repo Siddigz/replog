@@ -614,11 +614,12 @@ describe('importFitnotes', () => {
   it('writes a revived machine as just newer than its deletion', async () => {
     await benchSets(1);
     await run({ 1: 'legPress' });
-    await store.remove('machines', 'fn-m-1');      // the store's clock reads 5000
+    await store.remove('machines', 'fn-m-1');
     await store.remove('sets', 'fn-set-1');
+    const deletedAt = (await row('machines', 'fn-m-1')).updated_at as number;
     await sourceSet(2);
     await run({ 1: 'legPress' });
-    expect(await row('machines', 'fn-m-1')).toMatchObject({ deleted: 0, updated_at: 5001, dirty: 1 });
+    expect(await row('machines', 'fn-m-1')).toMatchObject({ deleted: 0, updated_at: deletedAt + 1, dirty: 1 });
     expect((await row('sets', 'fn-set-2')).updated_at).toBe(0);
   });
 

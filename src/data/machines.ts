@@ -45,3 +45,20 @@ export async function machineGroups(db: Db, exerciseId: string | null = null): P
   }
   return groups;
 }
+
+/**
+ * When the last set was logged that deleting a machine hides, by machine. Those are its own sets and, for the
+ * end machine of a group, all of the group's. It is 0 without any.
+ */
+export async function lastSetTimes(db: Db): Promise<Map<string, number>> {
+  const own = new Map((await db.all<{ id: string; at: number | null }>(
+    `SELECT s.machine_id AS id, MAX(s.logged_at) AS at FROM sets s JOIN workouts w ON w.id = s.workout_id
+     WHERE s.deleted = 0 AND w.deleted = 0 AND s.machine_id IS NOT NULL GROUP BY s.machine_id`))
+    .map(({ id, at }) => [id, at ?? 0]));
+  const times = new Map<string, number>();
+  for (const [id, { end, machines }] of await machineGroups(db)) {
+    const hidden = end.id === id ? machines : [{ id }];
+    times.set(id, Math.max(...hidden.map((machine) => own.get(machine.id) ?? 0)));
+  }
+  return times;
+}

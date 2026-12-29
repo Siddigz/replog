@@ -5,7 +5,7 @@ import type { Kind, LocalDate, Muscle, Unit } from '../core/types';
 import { convert } from '../core/units';
 import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
-import { machineGroups } from './machines';
+import { lastSetTimes, machineGroups } from './machines';
 import type { Machine, MachineGroup } from './machines';
 import { TABLES } from './schema';
 import { columnsOf, isValid, pairId, problemWith } from './values';
@@ -150,9 +150,13 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
 
   async function remove(table: string, id: string): Promise<void> {
     checkTable(table);
-    await db.run(
-      `UPDATE "${table}" SET deleted = 1, updated_at = MAX(?, updated_at + 1), dirty = 1 WHERE id = ?`,
-      [deps.now(), id]);
+    await db.transaction(async () => {
+      // A set logged after a machine's deletion brings it back, so one dated in the future must not count as such.
+      const lastSet = table === 'machines' ? (await lastSetTimes(db)).get(id) ?? 0 : 0;
+      await db.run(
+        `UPDATE "${table}" SET deleted = 1, updated_at = MAX(?, updated_at + 1), dirty = 1 WHERE id = ?`,
+        [Math.max(deps.now(), lastSet), id]);
+    });
   }
 
   /**

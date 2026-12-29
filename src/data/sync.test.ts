@@ -105,6 +105,32 @@ function change(table: string, row: Record<string, SqlValue>): Change {
 const gym = (id: string, more: Record<string, SqlValue> = {}): Change =>
   change('gyms', { id, updated_at: NOW, deleted: 0, name: id, lat: null, lon: null, ...more });
 
+/** Logs a set at many moments from when a reply arrives, and expects every one to be kept. */
+async function keepsSets(work: (whileRead: (body: string) => Response) => Promise<void>): Promise<void> {
+  await store.put('exercises', { id: 'e', name: 'e', kind: 'barbell' });
+  await store.put('workouts', { id: 'w', date: '2026-01-10', started_at: NOW });
+  let sets = 0;
+  const logging = createStore(db, { now: () => clock, newId: () => `set-${++sets}` });
+  const lost: number[] = [];
+  for (let steps = 0; steps < 60; steps++) {
+    let logged: Promise<string> | undefined;
+    await work((body) => {
+      logged = (async () => {
+        for (let i = 0; i < steps; i++) await null;
+        return logging.logSet({
+          workoutId: 'w', exerciseId: 'e', machineId: null, weight: 100, unit: 'lb', reps: 5, seconds: null,
+          suggestedReps: null,
+        });
+      })();
+      // The text is ready at once, so that the steps cover the reading of it.
+      return { status: 200, text: async () => body } as Response;
+    });
+    const id = await logged!.catch(() => 'failed');
+    if (!await one('sets', id)) lost.push(steps);
+  }
+  expect(lost).toEqual([]);
+}
+
 describe('syncNow', () => {
   it('sends unsent rows and then has nothing waiting', async () => {
     await store.put('gyms', { id: 'a', name: 'Café 💪' });
@@ -226,6 +252,19 @@ describe('syncNow', () => {
     expect(await one('gyms', 'later')).toMatchObject({ name: 'new' });
     expect(await one('gyms', 'tie')).toMatchObject({ name: 'b' });
     expect(online.rows.get('gyms/tie')!.data).toContain('"b"');
+  });
+
+  it.each<[string, (reply: SyncReply) => unknown]>([
+    ['a bad value', (r) => ({ ...r, changes: [gym('x'), gym('bad', { lat: 91 })] })],
+    ['no higher number', (r) => ({ ...r, next: 0 })],
+    ['no list of changes', (r) => ({ ...r, changes: undefined })],
+  ])('keeps a set logged while a reply with %s is read', async (_, spoil) => {
+    const body = JSON.stringify(spoil({ store: 'store1', next: 2, changes: [gym('x')], more: false }));
+    await keepsSets(async (whileRead) => {
+      const online = fakeOnline();
+      online.before = () => whileRead(body);
+      expect(await sync(online)).toEqual({ ok: false, reason: 'server' });
+    });
   });
 
   it('clears the mark of a row that arrives equal', async () => {
@@ -441,6 +480,19 @@ describe('syncNow', () => {
         expect(await one('machines', 'm')).toMatchObject({ deleted: 1 });
       });
 
+    it.each(['m', 'joined'])('stays deleted here although a set on %s is dated in the future', async (machine) => {
+      const online = await deletedAt(50, machine);
+      await sync(online);
+      await store.put('sets', { id: 's', logged_at: NOW + DAY });
+      await store.remove('machines', 'm');
+      expect(await sync(online)).toEqual({ ok: true });
+      expect(await one('machines', 'm')).toMatchObject({ deleted: 1, updated_at: NOW + DAY });
+
+      await store.put('sets', { id: 's', logged_at: NOW + DAY + 1 });
+      expect(await sync(online)).toEqual({ ok: true });
+      expect(await one('machines', 'm')).toMatchObject({ deleted: 0 });
+    });
+
     it.each([['set', 'sets', 's'], ['workout', 'workouts', 'w']])(
       'stays deleted when the %s is deleted too', async (_, table, id) => {
         const online = await deletedAt(50);
@@ -489,8 +541,32 @@ describe('backupStatus', () => {
 
   it('warns once a change has waited 7 days', async () => {
     await store.put('gyms', { id: 'a', name: 'a' });
+    await offline();
     expect((await backupStatus(db, NOW + 7 * DAY - 1)).warn).toBe(false);
     expect((await backupStatus(db, NOW + 7 * DAY)).warn).toBe(true);
+  });
+
+  it('counts from the first try to sync on a device that never completed one', async () => {
+    const other = await emptyDb();
+    clock = NOW - 100 * DAY;
+    await newStore(other).put('gyms', { id: 'a', name: 'a' });
+    clock = NOW;
+    await importJson(db, await exportJson(other));
+    expect((await backupStatus(db, NOW + 100 * DAY)).warn).toBe(false);
+    await offline();
+    clock += DAY;
+    await offline();
+    expect((await backupStatus(db, NOW + 7 * DAY - 1)).warn).toBe(false);
+    expect((await backupStatus(db, NOW + 7 * DAY)).warn).toBe(true);
+  });
+
+  it('counts a change made after that first try from the change', async () => {
+    await store.put('gyms', { id: 'a', name: 'a' });
+    await offline();
+    clock += DAY;
+    await store.put('gyms', { id: 'a', name: 'b' });
+    expect((await backupStatus(db, NOW + 8 * DAY - 1)).warn).toBe(false);
+    expect((await backupStatus(db, NOW + 8 * DAY)).warn).toBe(true);
   });
 
   it('does not warn when nothing waits, however long ago the last sync was', async () => {
@@ -571,6 +647,16 @@ describe('restoreCopy', () => {
       { id: 'missing', name: 'missing', deleted: 0, updated_at: NOW + 500, dirty: 1 },
       { id: 'since', name: 'since', deleted: 0, updated_at: NOW, dirty: 0 },
     ]);
+  });
+
+  it('keeps a set logged while a damaged copy is read', async () => {
+    const online = fakeOnline();
+    await keepsSets(async (whileRead) => {
+      const fetcher = (async (url: string, init: RequestInit) => (url.endsWith('/api/sync')
+        ? online.fetch(url, init)
+        : whileRead(JSON.stringify({ changes: [gym('x', { lat: 91 })], next: null })))) as unknown as typeof fetch;
+      await expect(restoreCopy(db, deps(fetcher), 3)).rejects.toMatchObject({ reason: 'server' });
+    });
   });
 
   it('syncs first, so that a new phone does not undo later edits', async () => {
