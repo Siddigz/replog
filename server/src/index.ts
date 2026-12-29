@@ -2,13 +2,13 @@
 // Row work is done in SQL, since the free plan gives a request 10 ms of processor time.
 import type { D1Database, D1PreparedStatement, ScheduledController } from '@cloudflare/workers-types';
 import { TABLES } from '../../src/data/schema';
+import { inParts } from './parts';
 import { MAX_DATA, PAGE } from './shared';
 import type { Change, CopyInfo, CopyReply, SyncReply, SyncRequest } from './shared';
 
 interface Env { DB: D1Database; KEY_HASH?: string }
 
 const COPIES = 8;
-const MAX_PARAMETER = 1_000_000;                 // characters; D1 takes at most 2 MB in one value
 
 function reply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -54,22 +54,6 @@ function isSyncRequest(value: unknown): value is SyncRequest {
   return isObject(value) && isWhole(value.schema) && value.schema > 0
     && (value.store === null || typeof value.store === 'string') && isWhole(value.since)
     && Array.isArray(value.changes) && value.changes.length <= PAGE && value.changes.every(isChange);
-}
-
-/** The changes as JSON lists, each short enough to be one value in a query. */
-function inParts(changes: Change[]): string[] {
-  const parts: string[][] = [];
-  let length = Infinity;
-  for (const { table, id, updated_at, deleted, data } of changes) {
-    const text = JSON.stringify([table, id, updated_at, deleted, data]);
-    if (length + text.length > MAX_PARAMETER) {
-      parts.push([]);
-      length = 0;
-    }
-    parts.at(-1)!.push(text);
-    length += text.length + 1;
-  }
-  return parts.map((part) => `[${part.join(',')}]`);
 }
 
 // Holds for a request that may be answered. In each statement that stores something, so that a request that is

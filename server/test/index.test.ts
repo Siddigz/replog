@@ -144,7 +144,7 @@ describe('sending and receiving', () => {
     expect([last.changes.length, last.next, last.more]).toEqual([500, 1200, false]);
   });
 
-  it('takes more in one upload than the database takes in one value', async () => {
+  it('takes an upload of large rows', async () => {
     const large = Array.from({ length: 30 }, (_, i) => gym(`g${i}`, 1, 'x'.repeat(90_000)));
     await server.sync(large);
     expect(await everything()).toEqual(large);
