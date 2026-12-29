@@ -42,7 +42,9 @@ const isWhole = (value: unknown): value is number => Number.isSafeInteger(value)
 function isChange(value: unknown): value is Change {
   if (!isObject(value)) return false;
   const { table, id, updated_at, deleted, data } = value;
-  if (typeof id !== 'string' || id === '' || !isWhole(updated_at) || (deleted !== 0 && deleted !== 1)) return false;
+  // Half an emoji would be stored as another character, under an id that no device has.
+  if (typeof id !== 'string' || id === '' || !id.isWellFormed()) return false;
+  if (!isWhole(updated_at) || (deleted !== 0 && deleted !== 1)) return false;
   if (!TABLES.includes(table as string)) return false;
   // Only ASCII, or this database and the app could pick different winners of a tie.
   if (typeof data !== 'string' || data.length > MAX_DATA || !/^[\x00-\x7f]*$/.test(data)) return false;

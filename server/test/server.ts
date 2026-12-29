@@ -6,7 +6,8 @@ import { build } from 'esbuild';
 import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
 import type { Change, SyncReply, SyncRequest } from '../src/shared';
 
-export const KEY = 'a made-up key';
+export const KEY = 'a-made-up-key';
+export const URL_START = 'http://replog.test';
 export const hashOf = (key: string): string => createHash('sha256').update(key).digest('hex');
 
 const file = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
@@ -29,7 +30,7 @@ export async function startServer(keyHash: string | null = hashOf(KEY)) {
   await db.batch(statements.filter((sql) => sql.trim()).map((sql) => db.prepare(sql)));
 
   const request = (path: string, init: { method?: string; body?: string; headers?: Record<string, string> } = {}) =>
-    miniflare.dispatchFetch(`http://replog.test${path}`, {
+    miniflare.dispatchFetch(`${URL_START}${path}`, {
       ...init, headers: { authorization: `Bearer ${KEY}`, ...init.headers },
     });
   const post = (body: unknown) =>
@@ -37,6 +38,8 @@ export async function startServer(keyHash: string | null = hashOf(KEY)) {
 
   return {
     db,
+    /** For a device, whose online store is at URL_START. */
+    fetch: ((url: string, init: RequestInit) => miniflare.dispatchFetch(url, init as object)) as unknown as typeof fetch,
     request,
     post,
     /** Sends changes and gives the reply, which must be a good one. */

@@ -13,12 +13,12 @@ const gyms = (count: number, at = 1): Change[] =>
   Array.from({ length: count }, (_, i) => gym(`g${String(i).padStart(5, '0')}`, at));
 
 /** Everything held, as a new device would get it. */
-async function everything(): Promise<Change[]> {
+async function everything(schema = 1): Promise<Change[]> {
   const all: Change[] = [];
   let reply: SyncReply;
   let since = 0;
   do {
-    reply = await server.sync([], { since });
+    reply = await server.sync([], { since, schema });
     all.push(...reply.changes);
     since = reply.next;
   } while (reply.more);
@@ -200,6 +200,7 @@ describe('refusing', () => {
     ['an unknown table', withChange({ table: 'secrets' })],
     ['a table of the store itself', withChange({ table: 'store' })],
     ['another id', withChange({ id: 'c' })],
+    ['an id with half an emoji', { ...body, changes: [gym('a\ud83d', 1)] }],
     ['an empty id', { ...body, changes: [gym('', 1)] }],
     ['another updated_at', withChange({ updated_at: 2 })],
     ['a negative updated_at', { ...body, changes: [gym('a', -1)] }],
@@ -240,6 +241,30 @@ describe('refusing', () => {
       expect(response.headers.get('cache-control')).toBe('no-store');
       expect(response.headers.get('access-control-allow-origin')).toBeNull();
     }
+  });
+});
+
+describe('uploads at the same time', () => {
+  it('stores all of the good ones and nothing of those refused, when one of them is from a newer app', async () => {
+    const [good, refused]: [Change[], Change[]] = [[], []];
+    for (let schema = 1; schema <= 5; schema++) {
+      await Promise.all(Array.from({ length: 12 }, async (_, i) => {
+        const changes = gyms(20).map(({ id }) => gym(`${schema}-${i}-${id}`, 1));
+        const newer = i === 6;
+        const response = await server.post({ schema: newer ? schema + 1 : schema, store: null, since: 0, changes });
+        if (newer) expect(response.status).toBe(200);
+        if (response.status !== 200) expect(await response.json()).toEqual({ error: 'old app' });
+        (response.status === 200 ? good : refused).push(...changes);
+      }));
+    }
+    // Or this would show nothing.
+    expect(refused.length).toBeGreaterThan(0);
+    expect(good.length).toBeGreaterThan(5 * 20);
+    // Paging gives each row once only if no two have the same number.
+    const byId = (a: Change, b: Change): number => (a.id < b.id ? -1 : 1);
+    const all = await everything(6);
+    expect(all.sort(byId)).toEqual(good.sort(byId));
+    expect((await server.sync([], { schema: 6, since: all.length })).next).toBe(all.length);
   });
 });
 
