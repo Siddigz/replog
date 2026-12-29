@@ -1,0 +1,16 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "replog",
+  "main": "src/index.ts",
+  // No later than the installed Wrangler's own runtime supports.
+  "compatibility_date": "2026-12-17",
+  "send_metrics": false,
+  "dependencies_instrumentation": { "enabled": false },
+  // Nothing about requests is kept.
+  "observability": { "enabled": false },
+  "preview_urls": false,
+  // Cloudflare's times are UTC.
+  "triggers": { "crons": ["0 9 * * MON"] },
+  // KEY_HASH, the SHA-256 of the private key in hex, is a secret and is never written here.
+  "d1_databases": [{ "binding": "DB", "database_name": "replog", "migrations_dir": "migrations" }]
+}
