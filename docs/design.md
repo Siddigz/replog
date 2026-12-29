@@ -37,6 +37,11 @@ consistently and lifting heavier over time.
 | Old FitNotes machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
 | Weight and reps | Always at the same place, right above Log set; only the sets above them scroll | Scrolling with the rest: after many sets they would be out of sight |
+| Weight of a machine without plates | Entered once, with the question whether older sets included it. If not, it is added when they are read | Changing the older sets: an answer by mistake would be hard to take back |
+| Searching at a gym | What other gyms have comes last, under its own heading | Hiding it: a machine that is new at this gym would seem to be missing |
+| Opening an exercise without a workout | Asks to start one | Starting it at once: just looking would count as a workout |
+| Exercise settings | Each change is saved at once | A Save button: one more tap, and changes lost when it is forgotten |
+| Kind of an exercise | Fixed after its first set | Always free: machines have their own history and barbells do not, so sets would be out of sight |
 | Rest timer | Only the seconds left, on the exercise screen; the buzz comes on any screen | Buttons to skip or add time: not needed, and one more thing on the screen |
 | Best lifts | Best weight at each number of reps | Only the heaviest: hides progress at higher reps |
 | Body weight | One a day, and saving again corrects it | Several a day: a typing mistake would stay |

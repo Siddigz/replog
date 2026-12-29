@@ -1,7 +1,7 @@
 # RepLog
 
-A personal gym app for logging workouts. It is in development: the home, workout and exercise screens of the Android app
-work, so a workout can be logged. Finding an exercise, stats and settings come next.
+A personal gym app for logging workouts. It is in development: workouts can be logged in the Android app, and
+exercises can be found, added and set up. Gyms, stats and settings come next.
 
 ## Tests
 
@@ -62,7 +62,7 @@ screens, with the main muscle in red. `src/library/pictures.json` says which dra
 uses, where the red goes, which gaps are see-through, whether lists show the end position, and which part of it
 (`crop`) where the one chosen around the red is not clear.
 Exercises that the source has no drawing for show their equipment, drawn in
-`scripts/build-pictures.ts`.
+`scripts/build-pictures.ts`. So do exercises added in the app.
 
 To rebuild `assets/exercises/` and `src/ui/pictures.ts` after changing it, run this with a folder
 outside the project. The original drawings are downloaded there if they are missing:
