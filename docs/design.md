@@ -18,6 +18,11 @@ consistently and lifting heavier over time.
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
 | Records | Separate for each machine | One for all: a big number on an easy machine hides progress on a harder one |
-| Exercise pictures | Free public-domain library | Videos: large, and not needed to recognise a machine |
-| Machine pictures | Simple drawings of each type of equipment | Own photos: not wanted in the app. Pictures from the web: usually not free to share |
+| Pictures | Everkinetic's free drawings (CC BY-SA 4.0), recoloured with the main muscle in red | Own photos: not wanted in the app. Other sites' drawings: not free to use. Videos: large |
+| Look | Dark slate with gym plates as the theme | Bright or neon styles: tiring in a gym |
+| Muscle groups | Five on screen, tracked one by one underneath | Biceps and triceps apart: too much to read. Tracking only five: a triceps day would count for biceps |
+| Kind of day | Optional buttons such as Push, Pull and Legs | Saved routines: setup to keep up to date, and machines differ between gyms |
+| What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |
+| Same name at two gyms | Two machines unless said otherwise | Assuming one: mixed numbers are hard to separate |
+| Best lifts | Best weight at each number of reps | Only the heaviest: hides progress at higher reps |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |
