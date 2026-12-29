@@ -31,12 +31,17 @@ export const TABLES: readonly string[] = Object.keys(VERSION_1_TABLES);
 // backup version in transfer.ts and a way to upgrade older backup files, or they would be refused.
 const MIGRATIONS: string[][] = [
   [
+    // What this device knows about its own backup. Never exported or sent, so not one of TABLES.
+    'CREATE TABLE local (key TEXT PRIMARY KEY, value TEXT)',
     ...Object.entries(VERSION_1_TABLES).map(([table, columns]) => `CREATE TABLE ${table} (${SHARED}, ${columns})`),
     'CREATE INDEX sets_by_exercise ON sets (exercise_id, machine_id)',
     'CREATE INDEX sets_by_workout ON sets (workout_id)',
     'CREATE INDEX workouts_open ON workouts (started_at) WHERE ended_at IS NULL AND deleted = 0',
   ],
 ];
+
+/** The latest version, which this app works with. */
+export const SCHEMA = MIGRATIONS.length;
 
 /** Brings the database up to the latest version. */
 export async function migrate(db: Db): Promise<void> {

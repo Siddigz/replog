@@ -24,7 +24,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function checkRows(table: string, rows: unknown, columns: Column[]): Row[] {
+export function checkRows(table: string, rows: unknown, columns: Column[]): Row[] {
   if (!Array.isArray(rows)) throw damaged(`the ${table} table is not a list`);
   const ids = new Set<unknown>();
   for (const row of rows as unknown[]) {
@@ -53,32 +53,62 @@ function withoutPhotos(machines: unknown): unknown {
   });
 }
 
-/** Writes checked rows, keeping of each the newer of the two, or the one already there on a tie. */
-async function write(db: Db, table: string, rows: Row[], columns: Column[]): Promise<Counts> {
-  const held = new Map<string, number>();
-  for (let start = 0; start < rows.length; start += BATCH) {
-    const ids = rows.slice(start, start + BATCH).map((row) => row.id);
-    const found = await db.all<{ id: string; updated_at: number }>(
-      `SELECT id, updated_at FROM "${table}" WHERE id IN (${ids.map(() => '?').join(', ')})`, ids);
-    for (const { id, updated_at } of found) held.set(id, updated_at);
-  }
+/**
+ * All columns but `dirty` as JSON, keys in order. Only ASCII, so that JavaScript and the online store's SQLite
+ * put two of them in the same order.
+ */
+export function dataOf(row: Row, columns: Column[]): string {
+  const data = Object.fromEntries(columns.map(({ name }) => name).sort().map((name) => [name, row[name]]));
+  return JSON.stringify(data)
+    .replace(/[^\x00-\x7f]/g, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
 
+/** Above 0 if `a` wins, below 0 if `b` does, 0 if they are equal. Every device and the online store agree. */
+function compare(a: Row, b: Row, columns: Column[]): number {
+  if (a.updated_at !== b.updated_at) return a.updated_at - b.updated_at;
+  const [dataA, dataB] = [dataOf(a, columns), dataOf(b, columns)];
+  if (dataA === dataB) return 0;
+  return dataA > dataB ? 1 : -1;
+}
+
+/**
+ * Writes the checked rows that win over the ones already there. With `dirty` 0, for rows that the online
+ * store has, a row already there that is equal needs no more sending either.
+ */
+export async function writeRows(
+  db: Db, table: string, rows: Row[], columns: Column[], dirty: 0 | 1,
+): Promise<Counts> {
   // Only names that the database itself gave go into the SQL text.
   const names = columns.map(({ name }) => `"${name}"`);
-  const insert = `INSERT INTO "${table}" (${names.join(', ')}, dirty) VALUES (${names.map(() => '?').join(', ')}, 1)`;
-  const update = `UPDATE "${table}" SET ${names.map((name) => `${name} = ?`).join(', ')}, dirty = 1 WHERE id = ?`;
+  const insert = `INSERT INTO "${table}" (${names.join(', ')}, dirty)
+    VALUES (${names.map(() => '?').join(', ')}, ${dirty})`;
+  const update = `UPDATE "${table}" SET ${names.map((name) => `${name} = ?`).join(', ')}, dirty = ${dirty} WHERE id = ?`;
 
   const counts = { added: 0, updated: 0 };
-  for (const row of rows) {
-    const at = held.get(row.id);
-    if (at !== undefined && row.updated_at <= at) continue;
-    const values = columns.map(({ name }) => row[name]);
-    if (at === undefined) {
-      await db.run(insert, values);
-      counts.added++;
-    } else {
-      await db.run(update, [...values, row.id]);
-      counts.updated++;
+  for (let start = 0; start < rows.length; start += BATCH) {
+    const batch = rows.slice(start, start + BATCH);
+    const found = await db.all<Row>(
+      `SELECT * FROM "${table}" WHERE id IN (${batch.map(() => '?').join(', ')})`, batch.map((row) => row.id));
+    const held = new Map(found.map((row) => [row.id, row]));
+    const sent: string[] = [];
+    for (const row of batch) {
+      const old = held.get(row.id);
+      const values = columns.map(({ name }) => row[name]);
+      if (!old) {
+        await db.run(insert, values);
+        counts.added++;
+        continue;
+      }
+      const order = compare(row, old, columns);
+      if (order > 0) {
+        await db.run(update, [...values, row.id]);
+        counts.updated++;
+      } else if (order === 0 && dirty === 0 && old.dirty === 1) {
+        sent.push(row.id);
+      }
+    }
+    if (sent.length > 0) {
+      await db.run(`UPDATE "${table}" SET dirty = 0 WHERE id IN (${sent.map(() => '?').join(', ')})`, sent);
     }
   }
   return counts;
@@ -89,7 +119,7 @@ export async function mergeRows(db: Db, table: string, rows: Row[]): Promise<Cou
   if (!TABLES.includes(table)) throw new BadBackupError(`Unknown table: ${table}`);
   return db.transaction(async () => {
     const columns = await columnsOf(db, table);
-    return write(db, table, checkRows(table, rows, columns), columns);
+    return writeRows(db, table, checkRows(table, rows, columns), columns, 1);
   });
 }
 
@@ -137,7 +167,7 @@ export async function importJson(db: Db, text: string): Promise<Counts> {
 
     const total = { added: 0, updated: 0 };
     for (const { table, rows, columns } of checked) {
-      const { added, updated } = await write(db, table, rows, columns);
+      const { added, updated } = await writeRows(db, table, rows, columns, 1);
       total.added += added;
       total.updated += updated;
     }

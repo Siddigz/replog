@@ -216,14 +216,30 @@ describe('importJson', () => {
     expect(await one('gyms', 'gymA', other)).toMatchObject({ updated_at: 1000, dirty: 1 });
   });
 
-  it('does not touch a row that is as new', async () => {
+  it('takes the greater of two versions that are as new, and leaves the other alone', async () => {
     await fill(store);
+    await store.put('gyms', { id: 'gymB', name: 'Gym B' });
     const backup = parse(await exportJson(db));
     backup.tables.gyms[0].name = 'Other';
+    backup.tables.gyms[1].name = 'A gym';
+    await db.run('UPDATE gyms SET dirty = 0');
+    expect(await importJson(db, JSON.stringify(backup))).toEqual({ added: 0, updated: 1 });
+    expect(await one('gyms', 'gymA')).toMatchObject({ name: 'Other', dirty: 1 });
+    expect(await one('gyms', 'gymB')).toMatchObject({ name: 'Gym B', dirty: 0 });
+  });
+
+  it('changes nothing for equal rows, not even whether they are sent', async () => {
+    await fill(store);
     await db.run('UPDATE gyms SET dirty = 0');
     const before = await everything();
-    expect(await importJson(db, JSON.stringify(backup))).toEqual({ added: 0, updated: 0 });
+    expect(await importJson(db, await exportJson(db))).toEqual({ added: 0, updated: 0 });
     expect(await everything()).toEqual(before);
+  });
+
+  it('orders non-ASCII text as the online store does', async () => {
+    // Escaped, é starts with a backslash, which comes before z.
+    await store.put('gyms', { id: 'a', name: 'é' });
+    expect(await mergeRows(db, 'gyms', [gym('a', { updated_at: 1000, name: 'z' })])).toEqual({ added: 0, updated: 1 });
   });
 
   it('keeps a deleted set deleted after importing an older file that still has it', async () => {
@@ -417,8 +433,15 @@ describe('importJson', () => {
     ['gyms', 'id', ''],
     ['gyms', 'id', null],
     ['gyms', 'id', 7],
+    ['gyms', 'id', 'a\ud800b'],
+    ['machines', 'note', 'a\udcaab'],
   ])('refuses %s.%s of %j', async (table, column, value) => {
     await refuses(await spoiled((b) => { b.tables[table][0][column] = value as SqlValue; }));
+  });
+
+  it('refuses text over 2,000 characters', async () => {
+    await refuses(await spoiled((b) => { b.tables.gyms[0].name = 'x'.repeat(2001); }));
+    await refuses(await spoiled((b) => { b.tables.settings[0].value = `"${'x'.repeat(1999)}"`; }));
   });
 
   it('refuses a hold of less than 0 seconds', async () => {
@@ -473,7 +496,7 @@ describe('mergeRows', () => {
     await store.put('gyms', { id: 'b', name: 'b' });
     const rows = [
       gym('a', { name: 'newer' }),
-      gym('b', { name: 'tie', updated_at: 1000 }),
+      gym('b', { name: 'a tie', updated_at: 1000 }),
       gym('c'),
     ];
     expect(await mergeRows(db, 'gyms', rows)).toEqual({ added: 1, updated: 1 });
