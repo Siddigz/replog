@@ -546,6 +546,9 @@ const pictures: Record<string, {
   'Lying_Face_Up_Plate_Neck_Resistance': { start: 'static-neck-flexion-extension-1', end: null, list: 'static-neck-flexion-extension-1-list' },
 };
 
+/** False for an exercise that the owner added. */
+export const hasPicture = (exerciseId: string): boolean => Object.hasOwn(pictures, exerciseId);
+
 /** The drawings of a library exercise. Some have only one position. `list` is the clearest one, cropped for a small size. */
 export function pictureOf(exerciseId: string): { start: ImageSource; end: ImageSource | null; list: ImageSource } {
   const picture = pictures[exerciseId];

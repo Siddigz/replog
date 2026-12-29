@@ -255,6 +255,9 @@ ${Object.entries(shown).map(([id, { start, end, list }]) =>
     `  '${id}': { start: '${start}', end: ${end === null ? null : `'${end}'`}, list: '${list === 'end' ? end : start}-list' },`).join('\n')}
 };
 
+/** False for an exercise that the owner added. */
+export const hasPicture = (exerciseId: string): boolean => Object.hasOwn(pictures, exerciseId);
+
 /** The drawings of a library exercise. Some have only one position. \`list\` is the clearest one, cropped for a small size. */
 export function pictureOf(exerciseId: string): { start: ImageSource; end: ImageSource | null; list: ImageSource } {
   const picture = pictures[exerciseId];

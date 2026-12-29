@@ -1,15 +1,40 @@
+import type { ReactNode } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
+import type { Kind } from '../core/types';
+import { useApp } from './app';
 import { Press } from './Button';
-import { pictureOf } from './pictures';
+import { useLive } from './live';
+import { hasPicture, pictureOf } from './pictures';
 import { colours } from './theme';
+
+// Library exercises whose picture is only the equipment, for exercises that the owner added.
+const EQUIPMENT: Record<Kind, string> = {
+  barbell: 'Palms-Up_Barbell_Wrist_Curl_Over_A_Bench', dumbbell: 'Palms-Up_Dumbbell_Wrist_Curl_Over_A_Bench',
+  machine: 'Knee_Hip_Raise_On_Parallel_Bars', cable: 'Standing_Cable_Wood_Chop', bodyweight: 'Natural_Glute_Ham_Raise',
+  other: 'One-Arm_Kettlebell_Swings',
+};
+
+/** Gives the exercise whose picture stands for one that the owner added, null until it is known. */
+function Own({ exerciseId, children }: { exerciseId: string; children(pictured: string | null): ReactNode }) {
+  const { store } = useApp();
+  const { value } = useLive(async () => (await store.get<{ kind: Kind }>('exercises', exerciseId))?.kind ?? 'other', exerciseId);
+  return children(value && EQUIPMENT[value]);
+}
 
 interface ThumbProps { exerciseId: string; width: number; height: number; colour?: 'background' | 'card'; onPress?(): void }
 
 /** A small drawing of the part of an exercise that says most. On a screen of its own (`card`) it has space around it. */
-export function Thumb({ exerciseId, width, height, colour = 'background', onPress }: ThumbProps) {
+export function Thumb({ exerciseId, ...props }: ThumbProps) {
+  if (hasPicture(exerciseId)) return <Drawing exerciseId={exerciseId} {...props} />;
+  return <Own exerciseId={exerciseId}>{(pictured) => <Drawing exerciseId={pictured} {...props} />}</Own>;
+}
+
+function Drawing(
+  { exerciseId, width, height, colour = 'background', onPress }: Omit<ThumbProps, 'exerciseId'> & { exerciseId: string | null },
+) {
   const style = [styles.thumb, { width, height, backgroundColor: colours[colour] }];
   const space = colour === 'card' ? 18 : 6;
-  const image = <Image source={pictureOf(exerciseId).list} resizeMode="contain" style={{ width: width - space, height: height - space }} />;
+  const image = exerciseId && <Image source={pictureOf(exerciseId).list} resizeMode="contain" style={{ width: width - space, height: height - space }} />;
   return onPress
     ? <Press onPress={onPress} accessibilityLabel="Show the exercise" style={style}>{image}</Press>
     : <View style={style}>{image}</View>;
@@ -17,6 +42,11 @@ export function Thumb({ exerciseId, width, height, colour = 'background', onPres
 
 /** The start and the end of an exercise, large, one above the other. Some have only one drawing. */
 export function Picture({ exerciseId }: { exerciseId: string }) {
+  if (hasPicture(exerciseId)) return <Drawings exerciseId={exerciseId} />;
+  return <Own exerciseId={exerciseId}>{(pictured) => pictured && <Drawings exerciseId={pictured} />}</Own>;
+}
+
+function Drawings({ exerciseId }: { exerciseId: string }) {
   const { start, end } = pictureOf(exerciseId);
   return (
     <View style={styles.pictures}>

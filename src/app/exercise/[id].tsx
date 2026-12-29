@@ -6,10 +6,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '../../ui/app';
 import { BAR_HEIGHT, Bar } from '../../ui/Bar';
 import { BestsSheet } from '../../ui/BestsSheet';
-import { Body } from '../../ui/Body';
 import { Button, IconButton } from '../../ui/Button';
 import { EditSetSheet } from '../../ui/EditSetSheet';
 import type { Amounts } from '../../ui/EditSetSheet';
+import { ExerciseAbout } from '../../ui/ExerciseAbout';
 import { ExerciseSettingsSheet } from '../../ui/ExerciseSettingsSheet';
 import { Header } from '../../ui/Header';
 import { HoldTimer } from '../../ui/HoldTimer';
@@ -19,7 +19,6 @@ import type { Live } from '../../ui/live';
 import { MachinePicker } from '../../ui/MachinePicker';
 import { OldMachineSheet } from '../../ui/OldMachineSheet';
 import { useOpenWorkout } from '../../ui/openWorkout';
-import { Thumb } from '../../ui/Picture';
 import { PictureSheet } from '../../ui/PictureSheet';
 import { readProblem } from '../../ui/Problem';
 import { useRest } from '../../ui/rest';
@@ -39,11 +38,14 @@ import { deleteSet, editSet, logNext, undoDelete } from '../../view/logging';
 import type { Changed } from '../../view/logging';
 import { answerSame, attachOld } from '../../view/machines';
 import type { OldMachine } from '../../view/machines';
-import { capital, musclesText } from '../../view/names';
+import { musclesText } from '../../view/names';
 import { scrollFor } from '../../view/scroll';
 
 /** What is in the boxes when it is not what is suggested. It counts for one set only. */
 interface Typed { key: string; weight?: number | null; reps?: number | null; seconds?: number | null }
+
+/** A number typed for one machine, unit, empty weight or set must not be taken for another. */
+const keyOf = ({ machineId, setup, next }: ExerciseView): string => `${machineId} ${setup.unit} ${setup.emptyWeight ?? 0} ${next}`;
 
 // A second tap this soon is part of a double tap.
 const DOUBLE_TAP_MS = 700;
@@ -121,8 +123,8 @@ export default function ExerciseScreen() {
 
   if (!view) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
-  const { title, setup, suggestion, today, next, muscles, note, reason, same } = view;
-  const key = `${view.machineId} ${setup.unit} ${next}`;
+  const { title, setup, suggestion, today, next, muscles, reason, same } = view;
+  const key = keyOf(view);
   const own = typed?.key === key ? typed : null;
   const isHold = view.measure === 'time';
   const suggested = {
@@ -163,6 +165,7 @@ export default function ExerciseScreen() {
       else {
         logged.current = result.id;
         if (result.old.length > 0) {
+          setFailed(false);
           setOld({ setId: result.id, machines: result.old });
           setSheet('old');
         }
@@ -204,6 +207,8 @@ export default function ExerciseScreen() {
     }
   });
   const answerOld = (oldId: string | null) => {
+    // Until Yes is saved, or its failure would not be seen.
+    if (isAnswering.current) return;
     if (oldId === null || !old) {
       close();
       return;
@@ -222,12 +227,23 @@ export default function ExerciseScreen() {
     }, () => setFailed(true)));
   };
 
+  /** As on the workout screen, which then suggests another one. The screen under this one tells it, with Undo. */
+  const hide = ({ machineId: machine, gymName }: { machineId: string | null; gymName: string }) => once(async () => {
+    if (view.gymId === null) return;
+    try {
+      const rows = await app.store.hideAt(id, machine, view.gymId);
+      app.justHidden = { title, gymName, rows };
+      close();
+      router.back();
+    } catch {
+      close();
+      notWorked();
+    }
+  });
+
   const plates = isHold ? null : platesFor(setup, weight);
   const room = Math.floor(height - top - bottom - contentHeight - ABOVE_PLATES - BELOW_PLATES - TIGHT);
   const isReady = isHold ? !!seconds : weight !== null && !!reps;
-  const bodyColours = Object.fromEntries([
-    ...muscles.secondary.map((muscle) => [muscle, colours.gold]), ...muscles.primary.map((muscle) => [muscle, colours.muscle]),
-  ]);
 
   return (
     <>
@@ -290,16 +306,7 @@ export default function ExerciseScreen() {
             <IconButton icon="settings" label="Settings of this exercise" onPress={() => setSheet('settings')} />
           </Header>
         </View>
-        <View style={styles.about}>
-          <Body colours={bodyColours} height={100} />
-          <View style={styles.words}>
-            {view.type && <Text lines={2}>{view.type}</Text>}
-            <Muscles names={muscles.primary} colour={colours.muscle} main />
-            <Muscles names={muscles.secondary} colour={colours.gold} />
-            {note && <Text colour="quiet" lines={2}>{note}</Text>}
-          </View>
-          <Thumb exerciseId={id} width={78} height={92} colour="card" onPress={() => setSheet('picture')} />
-        </View>
+        <ExerciseAbout exerciseId={id} view={view} onNote={() => setSheet('settings')} onPicture={() => setSheet('picture')} />
         <SetTable
           rows={view.rows}
           onPress={(set, number) => {
@@ -317,7 +324,15 @@ export default function ExerciseScreen() {
 
       <BestsSheet bests={view.bests} unit={setup.unit} name={title} reps={reps} open={sheet === 'bests'} onClose={close} />
       <PictureSheet exerciseId={id} title={title} muscles={musclesText(muscles)} open={sheet === 'picture'} onClose={close} />
-      <ExerciseSettingsSheet title={title} open={sheet === 'settings'} onClose={close} />
+      <ExerciseSettingsSheet
+        exerciseId={id} machineId={view.machineId} gymId={view.gymId} title={title} open={sheet === 'settings'} onClose={close}
+        onMachine={(machine) => {
+          setPicked(machine);
+          // The numbers typed before the machine was added are for the same one.
+          if (own) setTyped({ ...own, key: keyOf({ ...view, machineId: machine }) });
+        }}
+        onHide={hide} onFailedLate={() => say('The settings were not saved. Try again.')}
+      />
       <MachinePicker
         exercise={view.type ?? title} machines={view.machines} chosen={view.machineId} open={sheet === 'machine' || mustPick}
         onPick={(machine) => {
@@ -335,11 +350,15 @@ export default function ExerciseScreen() {
       )}
       {old && (
         <OldMachineSheet
-          exerciseId={id} machines={old.machines} open={sheet === 'old'} failed={failed} onAnswer={answerOld} onClose={close}
+          exerciseId={id} machines={old.machines} open={sheet === 'old'} failed={failed} onAnswer={answerOld}
+          onClose={() => answerOld(null)}
         />
       )}
       {same && (
-        <SameMachineSheet exerciseId={id} question={same} open failed={failed} onAnswer={answer} onClose={() => router.back()} />
+        <SameMachineSheet
+          exerciseId={id} question={same} open failed={failed} onAnswer={answer}
+          onClose={() => { if (!isAnswering.current) router.back(); }}
+        />
       )}
       {/* It would not be seen under a sheet, so it waits. */}
       <Toast message={sheet ? null : message} onDone={() => setMessage(null)} />
@@ -347,23 +366,8 @@ export default function ExerciseScreen() {
   );
 }
 
-function Muscles({ names, colour, main = false }: { names: string[]; colour: string; main?: boolean }) {
-  if (names.length === 0) return null;
-  return (
-    <View style={styles.muscles}>
-      <View style={[styles.dot, { backgroundColor: colour }]} />
-      <Text kind={main ? 'strong' : 'text'} lines={2} style={styles.names}>{capital(names.join(', '))}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   header: { paddingTop: TIGHT, paddingBottom: 4, backgroundColor: colours.background },
-  about: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8, marginBottom: 12 },
-  words: { flex: 1, gap: 2 },
-  muscles: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 12, height: 12, borderRadius: 6 },
-  names: { flex: 1 },
   reason: { marginTop: 8 },
   bar: { marginTop: 12 },
   boxes: { flexDirection: 'row', gap: 10, marginTop: 12 },

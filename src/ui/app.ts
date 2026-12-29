@@ -5,10 +5,12 @@ import type { Db } from '../data/db';
 import { openExpoDb } from '../data/expoDb';
 import { migrate } from '../data/schema';
 import { createStore } from '../data/store';
-import type { Store } from '../data/store';
+import type { HiddenRow, Store } from '../data/store';
 import { createChanges, tellWrites } from '../view/live';
 import type { Changes } from '../view/live';
 import { closeStaleWorkouts } from '../view/openWorkout';
+
+export interface Hidden { title: string; gymName: string; rows: HiddenRow[] }
 
 export interface App {
   db: Db;
@@ -19,6 +21,8 @@ export interface App {
   changes: Changes;
   /** For Home to do once, the next time it is in front: open the workout in progress, or show a message. */
   forHome: { workoutId?: string; message?: string };
+  /** What the exercise screen hid at this gym before it closed, for the screen under it to tell. */
+  justHidden: Hidden | null;
 }
 
 export const AppContext = createContext<App | null>(null);
@@ -39,7 +43,7 @@ export async function startApp(): Promise<App> {
   await store.seedLibrary();
   await closeStaleWorkouts(store, now());
   return {
-    db, store, now, changes,
+    db, store, now, changes, justHidden: null,
     forHome: { workoutId: (await store.openWorkout())?.id },
     // Read each time, since the owner can travel while the app stays open.
     get timeZone() { return Intl.DateTimeFormat().resolvedOptions().timeZone; },

@@ -22,7 +22,7 @@ export function ExerciseRow({ exerciseId, title, lines, right, onPress, onLongPr
       <Thumb exerciseId={exerciseId} width={large ? 86 : 72} height={large ? 74 : 62} />
       <View style={styles.names}>
         <Text kind="strong" size={large ? 19 : 18} lines={2}>{title}</Text>
-        {lines.map((line, i) => <Text key={i} lines={2} colour={i === lines.length - 1 ? 'quiet' : 'text'}>{line}</Text>)}
+        {lines.map((line, i) => <Text key={i} lines={3} colour={i === lines.length - 1 ? 'quiet' : 'text'}>{line}</Text>)}
       </View>
       {right}
     </Press>

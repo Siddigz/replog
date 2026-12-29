@@ -9,6 +9,7 @@ import { DayTypeSheet, MORE_DAYS } from '../ui/DayTypeSheet';
 import { DoneCard } from '../ui/DoneCard';
 import { ExerciseRow } from '../ui/ExerciseRow';
 import { useGo } from '../ui/go';
+import { useHidden } from '../ui/hidden';
 import { useLive } from '../ui/live';
 import type { Live } from '../ui/live';
 import { useOpenWorkout } from '../ui/openWorkout';
@@ -44,6 +45,7 @@ export default function WorkoutScreen() {
   // Until its sheet has gone, the button can be pressed again.
   const canHide = useRef(false);
   const [message, setMessage] = useState<Message | null>(null);
+  const tellHidden = useHidden(setMessage);
 
   const { value: workout, error } = live;
   if (!workout) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
@@ -61,12 +63,10 @@ export default function WorkoutScreen() {
   };
   const hide = () => {
     close();
-    if (!canHide.current || !held || gymId === null) return;
+    if (!canHide.current || !held || gymId === null || gymName === null) return;
     canHide.current = false;
-    app.store.hideAt(held.exerciseId, held.machineId, gymId).then((hidden) => setMessage({
-      text: `${held.title} hidden at ${gymName}`,
-      onUndo: () => { app.store.undoHide(hidden).catch(failed); },
-    }), failed);
+    app.store.hideAt(held.exerciseId, held.machineId, gymId)
+      .then((rows) => tellHidden({ title: held.title, gymName, rows }), failed);
   };
 
   return (

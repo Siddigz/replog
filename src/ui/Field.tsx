@@ -14,10 +14,12 @@ interface FieldProps {
   focus?: boolean;
   /** The check key on the keyboard. */
   onDone?(): void;
+  /** When the keyboard goes to something else. */
+  onLeave?(): void;
 }
 
 /** A box to type in, on a sheet. */
-export function Field({ label, value, onChange, multiline, focus, onDone }: FieldProps) {
+export function Field({ label, value, onChange, multiline, focus, onDone, onLeave }: FieldProps) {
   const input = useRef<TextInputInstance>(null);
   // Android shows no keyboard for a field that gets the focus before its sheet has it.
   useEffect(() => {
@@ -31,7 +33,7 @@ export function Field({ label, value, onChange, multiline, focus, onDone }: Fiel
       <Text size={15} colour="quiet">{label}</Text>
       <TextInput
         ref={input} value={value} onChangeText={onChange} accessibilityLabel={label} multiline={multiline}
-        maxLength={multiline ? 2000 : 200} onSubmitEditing={onDone}
+        maxLength={multiline ? 2000 : 200} onSubmitEditing={onDone} onBlur={onLeave}
         selectionColor={SELECTION} cursorColor={colours.text}
         maxFontSizeMultiplier={MAX_SCALE} style={styles.input}
       />
