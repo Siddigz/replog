@@ -296,13 +296,19 @@ describe('a machine used for the first time', () => {
       expect(nextAfterGuess(guess.sets[0], logged, { step: 5 })).toEqual({ weight: next, reps: 10 });
     }
 
-    const before = await phone.store.history({ ...on('B'), exceptWorkoutId: w }, 'lb');
-    expect(logged.map((set) => isRecord(before.flatMap((session) => session.sets), set))).toEqual([false, false, false, false]);
+    // Records are kept for each machine, so the first time on B sets none.
+    const doneOnB = async (exceptWorkoutId: string) =>
+      (await phone.store.history({ ...on('B'), exceptWorkoutId }, 'lb')).flatMap((session) => session.sets);
+    expect(await doneOnB(w)).toEqual([]);
+    expect(logged.map((set) => isRecord([], set))).toEqual([false, false, false, false]);
 
     const later = await start('2026-03-08', 'gymB');
     expect(await plan(later, '2026-03-08', on('B'))).toMatchObject({
       mode: 'progress', sets: [{ weight: 110, reps: 13 }, { weight: 115, reps: 12 }, { weight: 120, reps: 9 }, { weight: 115, reps: 10 }],
     });
+    // A record on B, although A had 140 x 10.
+    expect(isRecord(await doneOnB(later), { weight: 125, reps: 8 })).toBe(true);
+    expect(isRecord(await doneOnB(later), { weight: 120, reps: 8 })).toBe(false);
   });
 
   it('is guessed for before it is added, in its own unit and above its empty weight', async () => {

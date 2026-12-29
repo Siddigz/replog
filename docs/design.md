@@ -16,7 +16,8 @@ consistently and lifting heavier over time.
 | Time at the gym | From arrival to End workout, shown live | Detecting when you leave: needs background tracking |
 | Widget | One on the Android home screen | Several: the lock screen already shows the rest timer |
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
-| Backup | Cloudflare free plan | Supabase: free projects pause after a week unused |
+| Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
+| Records | Separate for each machine | One for all: a big number on an easy machine hides progress on a harder one |
 | Exercise pictures | Free public-domain library | Videos: large, and not needed to recognise a machine |
 | Machine pictures | Simple drawings of each type of equipment | Own photos: not wanted in the app. Pictures from the web: usually not free to share |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |
