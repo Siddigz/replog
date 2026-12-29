@@ -1,11 +1,15 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Unit } from '../core/types';
+import { formatNumber } from '../view/numbers';
 import { eachSide, loadedPlates, weekPlates } from '../view/plates';
 import { Text } from './Text';
 import { EDGE, colours } from './theme';
 
-type BarProps = { plates: number[]; unit: Unit } | { week: { done: string[]; goal: number } };
+/** `makes` is the weight, when the plates come to less than the one asked for. `height` is that of the largest plate. */
+type BarProps = { plates: number[]; unit: Unit; makes?: number | null; height?: number } | { week: { done: string[]; goal: number } };
+
+export const BAR_HEIGHT = 112;
 
 /** One end of a bar, from the left edge of the screen: with the plates to put on, or a plate for each workout this week. */
 export function Bar(props: BarProps) {
@@ -27,17 +31,18 @@ export function Bar(props: BarProps) {
     );
   }
 
-  const { plates, unit } = props;
+  const { plates, unit, makes, height: tallest = BAR_HEIGHT } = props;
   const text = eachSide(plates);
   return (
-    <Sleeve height={112} label={plates.length ? `Each side: ${text}` : text} right={(
+    <Sleeve height={tallest} label={`${plates.length ? `Each side: ${text}` : text}${makes == null ? '' : `, makes ${makes} ${unit}`}`} right={(
       <>
         {plates.length > 0 && <Text colour="quiet">Each side</Text>}
-        <Text kind="title" size={plates.length > 3 || plates.length === 0 ? 24 : 32} style={styles.sum}>{text.replaceAll(' +', '\u00A0+')}</Text>
+        <Text kind="title" size={plates.length > 3 || plates.length === 0 || makes != null ? 24 : 32} style={styles.sum}>{text.replaceAll(' +', '\u00A0+')}</Text>
+        {makes != null && <Text size={15} colour="quiet">makes {formatNumber(makes)} {unit}</Text>}
       </>
     )}>
       {loadedPlates(plates, unit).map(({ colour, height, width }, i) => (
-        <View key={i} style={[styles.plate, { height, width, backgroundColor: colours[colour] }]} />
+        <View key={i} style={[styles.plate, { height: height * tallest / BAR_HEIGHT, width, backgroundColor: colours[colour] }]} />
       ))}
     </Sleeve>
   );

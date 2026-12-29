@@ -15,13 +15,13 @@
         "backgroundColor": "#1B2027",
         "foregroundImage": "./assets/icon-foreground.png"
       },
+      "permissions": ["android.permission.VIBRATE"],
       "blockedPermissions": [
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.ACCESS_WIFI_STATE",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.VIBRATE"
+        "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
     },
     "plugins": [

@@ -12,10 +12,15 @@ interface ScreenProps {
   footer?: ReactNode;
   /** What went wrong while the screen still has something to show. */
   problem?: Problem | null;
+  /** Less space around it, for a screen that has to fit without scrolling. */
+  tight?: boolean;
 }
 
+/** The space above and below what is on a tight screen, and below its footer. */
+export const TIGHT = 8;
+
 /** The frame of a screen: it scrolls, and `footer` stays at the bottom, above the keyboard. */
-export function Screen({ children, footer, problem }: ScreenProps) {
+export function Screen({ children, footer, problem, tight = false }: ScreenProps) {
   const appProblem = useContext(AppProblem);
   const shown = problem ?? appProblem;
   const { top, bottom } = useSafeAreaInsets();
@@ -25,11 +30,11 @@ export function Screen({ children, footer, problem }: ScreenProps) {
       {shown && <ProblemBar {...shown} />}
       <ScrollView
         keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: EDGE, paddingTop: 12, paddingBottom: footer ? 16 : space + 22 }}
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: EDGE, paddingTop: tight ? TIGHT : 12, paddingBottom: tight ? TIGHT : footer ? 16 : space + 22 }}
       >
         {children}
       </ScrollView>
-      {footer && <View style={{ paddingHorizontal: EDGE, paddingBottom: bottom + 12 }}>{footer}</View>}
+      {footer && <View style={{ paddingHorizontal: EDGE, paddingBottom: bottom + (tight ? TIGHT : 12) }}>{footer}</View>}
       {!footer && <View style={{ height: buttons }} />}
     </KeyboardAvoidingView>
   );

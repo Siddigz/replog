@@ -1,0 +1,43 @@
+import { StyleSheet, View } from 'react-native';
+import type { SetRow, TodaySet } from '../view/exercise';
+import { Press } from './Button';
+import { Icon } from './Icon';
+import { Text } from './Text';
+import { colours } from './theme';
+
+/** Last time beside today, with a line for each set. Tapping one of today opens it. */
+export function SetTable({ rows, onPress }: { rows: SetRow[]; onPress(set: TodaySet, number: number): void }) {
+  return (
+    <View>
+      <View style={styles.head}>
+        <Text size={15} colour="quiet" style={styles.number}>Set</Text>
+        <Text size={15} colour="quiet" style={styles.cell}>Last time</Text>
+        <Text size={15} colour="quiet" style={styles.cell}>Today</Text>
+      </View>
+      {rows.map(({ last, today, hint }, i) => (
+        <Press
+          key={i} disabled={!today} hitSlop={{ top: 8, bottom: 8 }} style={styles.row}
+          onPress={() => { if (today) onPress(today, i + 1); }}
+          accessibilityLabel={[
+            `Set ${i + 1}`, last && `last time ${last}`, today && `today ${today.text}`, today?.record && 'record', hint,
+          ].filter(Boolean).join(', ')}
+        >
+          <Text colour="quiet" style={styles.number}>{i + 1}</Text>
+          <Text colour="quiet" lines={1} style={styles.cell}>{last ?? (rows.length === 1 ? 'First time' : '')}</Text>
+          <View style={[styles.cell, styles.today]}>
+            {today ? <Text kind="strong" lines={1}>{today.text}</Text> : hint && <Text colour="gold" lines={1}>{hint}</Text>}
+            {today?.record && <Icon name="trophy" size={17} colour="gold" />}
+          </View>
+        </Press>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: { flexDirection: 'row', minHeight: 27 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 31, borderTopWidth: 1.5, borderTopColor: colours.line },
+  number: { width: 44 },
+  cell: { flex: 1 },
+  today: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+});

@@ -86,12 +86,7 @@ export default function Pieces() {
             <Stepper label="Weight" unit="lb" value={weight} step={5} min={0} onChange={setWeight} />
             <Stepper label="Reps" value={reps} step={1} min={1} onChange={setReps} />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text kind="strong">Rest</Text>
-            <View style={{ flex: 1 }}><Text kind="title" size={32}>1:12</Text></View>
-            <Button kind="pill" text="+30 s" onPress={none} />
-            <Button kind="pill" text="Skip" onPress={none} />
-          </View>
+          <View style={{ alignItems: 'center' }}><Text kind="title" size={32}>72 s</Text></View>
           <Row title="Weight becomes 200 in 8 s" onPress={() => setTimeout(() => setWeight(200), 8000)} />
           <Row title="Long names" right={<Switch label="Long names" on={long} onChange={setLong} />} />
 

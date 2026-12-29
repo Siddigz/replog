@@ -25,6 +25,7 @@ consistently and lifting heavier over time.
 | Pictures | Everkinetic's free drawings (CC BY-SA 4.0), recoloured with the main muscle in red | Own photos: not wanted in the app. Other sites' drawings: not free to use. Videos: large |
 | Look | Dark slate with gym plates as the theme | Bright or neon styles: tiring in a gym |
 | Keeping screens up to date | Each reads again after any saved change | Tracking what each change affects: more code, and easy to get wrong |
+| Screens behind another | Wait to read until they are in front again | Reading at once: it would slow down the set being logged |
 | Parts of the screen | Written for this app | A ready-made set: it would have to be restyled piece by piece to match the design |
 | Tapping the body figure | Counts for the closest muscle | Only an exact hit: some muscles are smaller than a fingertip |
 | Muscle groups | Five on screen, tracked one by one underneath | Biceps and triceps apart: too much to read. Tracking only five: a triceps day would count for biceps |
@@ -33,6 +34,9 @@ consistently and lifting heavier over time.
 | Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |
 | What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |
 | Same name at two gyms | Two machines unless said otherwise | Assuming one: mixed numbers are hard to separate |
+| Old FitNotes machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
+| Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
+| Rest timer | Only the seconds left | Buttons to skip or add time: not needed, and one more thing on the screen |
 | Best lifts | Best weight at each number of reps | Only the heaviest: hides progress at higher reps |
 | Body weight | One a day, and saving again corrects it | Several a day: a typing mistake would stay |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |
