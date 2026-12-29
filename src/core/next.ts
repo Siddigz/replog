@@ -9,11 +9,26 @@ export interface NextInput {
   all: Candidate[];
   done: DoneExercise[];
   today: LocalDate;
+  focus?: Focus | null;                                                  // what the workout is for, if chosen
 }
+export type Focus = 'push' | 'pull' | 'legs' | 'upper' | 'arms' | 'core' | 'full';
 
 /** Always considered, and listed in the order that settles ties. */
 export const MAIN_MUSCLES: readonly Muscle[] = ['chest', 'lats', 'quadriceps', 'shoulders', 'hamstrings',
   'middle back', 'triceps', 'biceps', 'glutes', 'calves', 'abdominals'];
+
+const PUSH: readonly Muscle[] = ['chest', 'shoulders', 'triceps'];
+const PULL: readonly Muscle[] = ['lats', 'middle back', 'biceps', 'traps', 'forearms'];
+
+export const FOCUS_MUSCLES: Record<Focus, readonly Muscle[]> = {
+  push: PUSH,
+  pull: PULL,
+  legs: ['quadriceps', 'hamstrings', 'glutes', 'calves', 'abductors', 'adductors'],
+  upper: [...PUSH, ...PULL],
+  arms: ['biceps', 'triceps', 'forearms'],
+  core: ['abdominals', 'lower back'],
+  full: MAIN_MUSCLES,
+};
 
 const MAX_PICKS = 3;
 const MAX_REST_DAYS = 14;                 // longer rest does not raise a muscle's score
@@ -23,8 +38,16 @@ const MAX_RECENT_SETS = 4;                // more do not lower the score, so tha
 
 interface Trained { daysAgo: number | null; recentSets: number }
 
+/** Travelling west can leave a workout dated after today, which counts as today. */
+function upToToday(done: DoneExercise[], today: LocalDate): DoneExercise[] {
+  return done.map((entry) => (entry.date > today ? { ...entry, date: today } : entry));
+}
+
 /** When each muscle was last a primary muscle, and its sets in the recent days. */
-function trainedMuscles(all: Candidate[], done: DoneExercise[], today: LocalDate): Map<Muscle, Trained> {
+export function trainedMuscles(
+  all: Candidate[], history: DoneExercise[], today: LocalDate,
+): Map<Muscle, Trained> {
+  const done = upToToday(history, today);
   const byId = new Map(all.map((exercise) => [exercise.id, exercise]));
   const trained = new Map<Muscle, Trained>();
   const entry = (muscle: Muscle): Trained => {
@@ -59,10 +82,12 @@ function dayCounts(done: DoneExercise[]): Map<string, number> {
   return new Map([...dates].map(([id, days]) => [id, days.size]));
 }
 
-/** Up to three exercises to do next, for the muscles most in need of one. */
-export function suggestNext({ available, all, done: history, today }: NextInput): NextPick[] {
-  // Travelling west can leave a workout dated after today, which counts as today.
-  const done = history.map((entry) => (entry.date > today ? { ...entry, date: today } : entry));
+/**
+ * Up to three exercises to do next, for the muscles most in need of one. With a focus only its muscles
+ * count, and they take turns again until there are three.
+ */
+export function suggestNext({ available, all, done: history, today, focus }: NextInput): NextPick[] {
+  const done = upToToday(history, today);
   const trained = trainedMuscles(all, done, today);
   const score = (muscle: Muscle): number => {
     const found = trained.get(muscle);
@@ -76,7 +101,8 @@ export function suggestNext({ available, all, done: history, today }: NextInput)
     .map(([muscle]) => muscle)
     .sort();
   // The sort is stable, so tied muscles stay in this order.
-  const muscles = [...MAIN_MUSCLES, ...others].sort((a, b) => score(b) - score(a));
+  const muscles = [...(focus ? FOCUS_MUSCLES[focus] : [...MAIN_MUSCLES, ...others])]
+    .sort((a, b) => score(b) - score(a));
 
   const days = dayCounts(done);
   const preferred = [...available].sort((a, b) =>
@@ -87,13 +113,18 @@ export function suggestNext({ available, all, done: history, today }: NextInput)
   // Exercises done today or already picked.
   const used = new Set(done.filter((entry) => entry.date === today).map((entry) => entry.exerciseId));
   const picks: NextPick[] = [];
-  for (const muscle of muscles) {
-    if (picks.length === MAX_PICKS) break;
-    const exercise = preferred.find((c) => !used.has(c.id) && c.primary.includes(muscle));
-    if (!exercise) continue;
-    used.add(exercise.id);
-    picks.push({ exerciseId: exercise.id, muscle, daysAgo: trained.get(muscle)?.daysAgo ?? null });
-  }
+  let added: number;
+  do {
+    added = 0;
+    for (const muscle of muscles) {
+      if (picks.length === MAX_PICKS) break;
+      const exercise = preferred.find((c) => !used.has(c.id) && c.primary.includes(muscle));
+      if (!exercise) continue;
+      used.add(exercise.id);
+      picks.push({ exerciseId: exercise.id, muscle, daysAgo: trained.get(muscle)?.daysAgo ?? null });
+      added++;
+    }
+  } while (focus && added > 0 && picks.length < MAX_PICKS);
   return picks;
 }
 

@@ -393,6 +393,7 @@ describe('importJson', () => {
     ['body_weights', 'unit', ''],
     ['workouts', 'date', '2026-02-30'],
     ['workouts', 'date', 'today'],
+    ['workouts', 'focus', 'cardio'],
     ['body_weights', 'date', '2026-3-1'],
     ['exercises', 'primary_muscles', 'chest'],
     ['exercises', 'primary_muscles', '"chest"'],
@@ -451,6 +452,14 @@ describe('importJson', () => {
   it('refuses a number too large to be finite', async () => {
     const text = await spoiled((b) => { b.tables.gyms[0].lat = 12345; });
     await refuses(text.replace('12345', '1e999'));
+  });
+
+  it('focus survives export and import', async () => {
+    await fill(store);
+    await store.put('workouts', { id: 'w1', focus: 'upper' });
+    const other = await emptyDb();
+    await importJson(other, await exportJson(db));
+    expect(await one('workouts', 'w1', other)).toMatchObject({ focus: 'upper' });
   });
 
   it('accepts null where the schema and the settings allow it', async () => {

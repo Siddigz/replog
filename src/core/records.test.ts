@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHoldRecord, isRecord } from './records';
+import { isHoldRecord, isRecord, repBests } from './records';
 
 const set = (weight: number, reps: number) => ({ weight, reps });
 
@@ -66,5 +66,48 @@ describe('isHoldRecord', () => {
   it('ignores earlier holds of 0 seconds', () => {
     expect(isHoldRecord([0], 30)).toBe(false);
     expect(isHoldRecord([0, 20], 30)).toBe(true);
+  });
+});
+
+describe('repBests', () => {
+  const on = (weight: number, reps: number, date = '2026-03-01') => ({ weight, reps, date });
+
+  it('a set of 5 counts for 4 reps and says it came from 5', () => {
+    const rows = repBests([on(100, 5)]);
+    expect(rows.map((row) => row.reps)).toEqual([1, 2, 3, 4, 5]);
+    expect(rows[3]).toEqual({ reps: 4, weight: 100, date: '2026-03-01', fromReps: 5 });
+  });
+
+  it('gives the heaviest weight done for at least that many reps', () => {
+    expect(repBests([on(100, 3), on(80, 1), on(90, 4)]).map((row) => [row.weight, row.fromReps]))
+      .toEqual([[100, 3], [100, 3], [100, 3], [90, 4]]);
+  });
+
+  it('gives an equal weight to the set with the fewest reps that is enough, then to the earliest', () => {
+    const rows = repBests([
+      on(100, 3, '2026-03-01'), on(100, 2, '2026-03-05'), on(100, 2, '2026-03-03'),
+    ]);
+    expect(rows.map((row) => [row.date, row.fromReps]))
+      .toEqual([['2026-03-03', 2], ['2026-03-03', 2], ['2026-03-01', 3]]);
+  });
+
+  it('takes weights less than 0.2 apart as equal', () => {
+    expect(repBests([on(110.23, 2), on(110.1, 1)])[0]).toMatchObject({ weight: 110.1, fromReps: 1 });
+    expect(repBests([on(110.5, 2), on(110, 1)])[0]).toMatchObject({ weight: 110.5, fromReps: 2 });
+  });
+
+  it('reps above 15 count for 15', () => {
+    const rows = repBests([on(50, 20)]);
+    expect(rows).toHaveLength(15);
+    expect(rows[14]).toEqual({ reps: 15, weight: 50, date: '2026-03-01', fromReps: 20 });
+  });
+
+  it('gives at most as many rows as asked', () => {
+    expect(repBests([on(100, 8)], 3).map((row) => row.reps)).toEqual([1, 2, 3]);
+  });
+
+  it('ignores sets with 0 reps', () => {
+    expect(repBests([on(200, 0), on(100, 1)])).toEqual([{ reps: 1, weight: 100, date: '2026-03-01', fromReps: 1 }]);
+    expect(repBests([on(200, 0)])).toEqual([]);
   });
 });

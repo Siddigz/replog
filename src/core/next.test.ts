@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { exercisesFor, MAIN_MUSCLES, suggestNext } from './next';
-import type { Candidate, DoneExercise, NextPick } from './next';
+import type { Candidate, DoneExercise, NextInput, NextPick } from './next';
 import type { Muscle } from './types';
 
 const exercise = (
@@ -267,5 +267,42 @@ describe('exercisesFor', () => {
   it('puts an exercise listing the muscle as both in main only', () => {
     const both = exercise('both', ['chest'], ['chest']);
     expect(exercisesFor('chest', [both])).toEqual({ main: [both], little: [] });
+  });
+});
+
+describe('suggestNext with a focus', () => {
+  const press = exercise('press', ['shoulders']);
+  const pushdown = exercise('pushdown', ['triceps']);
+  const crunch = exercise('crunch', ['abdominals']);
+  const plank = exercise('plank', ['abdominals'], [], 2);
+  const extension = exercise('extension', ['lower back']);
+  const list = [...all, press, pushdown, crunch, plank, extension];
+  const focused = (focus: NextInput['focus'], history: DoneExercise[] = [], available = list) =>
+    suggestNext({ available, all: list, done: history, today, focus });
+
+  it('push offers only push muscles', () => {
+    expect(ids(focused('push'))).toEqual(['bench', 'press', 'pushdown']);
+  });
+
+  it('ranks the muscles of the focus by rest', () => {
+    expect(ids(focused('push', [did('bench', '2026-07-09')]))).toEqual(['press', 'pushdown', 'bench']);
+  });
+
+  it('core fills three picks from two muscles', () => {
+    expect(focused('core').map((pick) => [pick.exerciseId, pick.muscle])).toEqual(
+      [['crunch', 'abdominals'], ['extension', 'lower back'], ['plank', 'abdominals']]);
+  });
+
+  it('gives fewer than three picks when no exercise is left', () => {
+    expect(ids(focused('core', [], [crunch, extension]))).toEqual(['crunch', 'extension']);
+    expect(focused('core', [], [bench])).toEqual([]);
+  });
+
+  it('no focus gives the same picks as before', () => {
+    const history = [did('bench', '2026-07-09'), did('pulldown', '2026-07-04')];
+    expect(focused(null, history)).toEqual(focused(undefined, history));
+    expect(ids(focused(null, history))).toEqual(['squat', 'crunch', 'press']);
+    // Without a focus a muscle gets one pick, however few muscles there are.
+    expect(ids(focused(null, [], [crunch, plank]))).toEqual(['crunch']);
   });
 });

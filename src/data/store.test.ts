@@ -1255,3 +1255,111 @@ describe('seedLibrary', () => {
     expect(await rows('exercises')).toEqual(before);
   });
 });
+
+describe('workout focus', () => {
+  it('is saved, and can be cleared', async () => {
+    await workout('w1');
+    const focus = async () => (await store.get<{ focus: string | null }>('workouts', 'w1'))!.focus;
+    expect(await focus()).toBeNull();
+    await store.put('workouts', { id: 'w1', focus: 'push' });
+    expect(await focus()).toBe('push');
+    await store.put('workouts', { id: 'w1', focus: null });
+    expect(await focus()).toBeNull();
+  });
+
+  it('an unknown focus is refused', async () => {
+    await workout('w1');
+    await expect(store.put('workouts', { id: 'w1', focus: 'cardio' })).rejects.toThrow('workouts.focus');
+  });
+});
+
+describe('hideAt', () => {
+  const machinesHere = async (gymId = 'gymA') =>
+    (await store.machinesAt('legPress', gymId)).map((machine) => machine.id);
+
+  beforeEach(async () => {
+    for (const id of ['m1', 'm2']) {
+      await store.put('machines', { id, exercise_id: 'legPress', name: id });
+      for (const gym of ['gymA', 'gymB']) await store.put('machine_gyms', { machine_id: id, gym_id: gym });
+    }
+    for (const gym of ['gymA', 'gymB']) {
+      await store.put('exercise_gyms', { exercise_id: 'legPress', gym_id: gym, available: 1 });
+    }
+  });
+
+  it('hiding one of two machines keeps it', async () => {
+    await store.hideAt('legPress', 'm1', 'gymA');
+    expect(await machinesHere()).toEqual(['m2']);
+    expect(await availableIds('gymA')).toContain('legPress');
+    expect(await machinesHere('gymB')).toEqual(['m1', 'm2']);
+  });
+
+  it('hiding the last machine hides the exercise', async () => {
+    await store.hideAt('legPress', 'm1', 'gymA');
+    await store.hideAt('legPress', 'm2', 'gymA');
+    expect(await machinesHere()).toEqual([]);
+    expect(await availableIds('gymA')).not.toContain('legPress');
+    expect(await availableIds('gymB')).toContain('legPress');
+  });
+
+  it('removes every link of merged machines at that gym', async () => {
+    await store.mergeMachines('m1', 'm2');
+    await store.hideAt('legPress', 'm2', 'gymA');
+    expect(await machinesHere()).toEqual([]);
+    expect(await machinesHere('gymB')).toEqual(['m2']);
+    expect(await availableIds('gymA')).not.toContain('legPress');
+  });
+
+  it('hides an exercise with no machine at one gym only', async () => {
+    await store.hideAt('bench', null, 'gymA');
+    expect(await availableIds('gymA')).not.toContain('bench');
+    expect(await availableIds('gymB')).toContain('bench');
+  });
+
+  it('logging a set undoes a hiding', async () => {
+    await workout('w1');
+    await store.hideAt('legPress', 'm1', 'gymA');
+    await store.hideAt('legPress', 'm2', 'gymA');
+    await log('w1', 'legPress', { machineId: 'm1' });
+    expect(await machinesHere()).toEqual(['m1']);
+    expect(await availableIds('gymA')).toContain('legPress');
+  });
+
+  it('refuses a machine of another exercise, and hides nothing', async () => {
+    await expect(store.hideAt('pulldown', 'm1', 'gymA')).rejects.toThrow(/No machine/);
+    expect(await machinesHere()).toEqual(['m1', 'm2']);
+    expect(await rows('exercise_gyms')).toHaveLength(2);
+  });
+});
+
+describe('setsWith', () => {
+  it('lists every set with its date, oldest first, in the unit asked', async () => {
+    await workout('late', 'gymA', '2026-03-05');
+    await workout('early', 'gymB', '2026-03-01');
+    await log('late', 'bench', { weight: 110, reps: 5 });
+    await log('early', 'bench', { weight: 45, unit: 'kg', reps: 8 });
+    await log('early', 'bench', { weight: 100, reps: 3 });
+    expect(await store.setsWith({ exerciseId: 'bench', machineId: null }, 'lb')).toEqual([
+      { weight: expect.closeTo(99.2, 1), reps: 8, date: '2026-03-01' },
+      { weight: 100, reps: 3, date: '2026-03-01' },
+      { weight: 110, reps: 5, date: '2026-03-05' },
+    ]);
+  });
+
+  it('includes the sets of merged machines and no others', async () => {
+    await workout('w1');
+    for (const id of ['m1', 'm2', 'm3']) await store.put('machines', { id, exercise_id: 'legPress', name: id });
+    await log('w1', 'legPress', { machineId: 'm1', weight: 200 });
+    await log('w1', 'legPress', { machineId: 'm2', weight: 210 });
+    await log('w1', 'legPress', { machineId: 'm3', weight: 300 });
+    await store.mergeMachines('m1', 'm2');
+    const found = await store.setsWith({ exerciseId: 'legPress', machineId: 'm1' }, 'lb');
+    expect(found.map((set) => set.weight)).toEqual([200, 210]);
+  });
+
+  it('leaves out holds', async () => {
+    await workout('w1');
+    await hold('w1', 30);
+    expect(await store.setsWith({ exerciseId: 'hang', machineId: null }, 'lb')).toEqual([]);
+  });
+});

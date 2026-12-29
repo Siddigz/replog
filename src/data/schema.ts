@@ -15,7 +15,7 @@ const VERSION_1_TABLES: Record<string, string> = {
     step_unit TEXT, plates INTEGER, empty_weight REAL, empty_unit TEXT, note TEXT, link_group TEXT, merged_into TEXT`,
   machine_gyms: 'machine_id TEXT NOT NULL, gym_id TEXT NOT NULL',
   exercise_gyms: 'exercise_id TEXT NOT NULL, gym_id TEXT NOT NULL, available INTEGER NOT NULL',
-  workouts: 'gym_id TEXT, date TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER',
+  workouts: 'gym_id TEXT, date TEXT NOT NULL, started_at INTEGER NOT NULL, ended_at INTEGER, focus TEXT',
   sets: `workout_id TEXT NOT NULL, exercise_id TEXT NOT NULL, machine_id TEXT,
     position INTEGER NOT NULL, weight REAL, unit TEXT, reps INTEGER, seconds INTEGER,
     suggested_reps INTEGER, logged_at INTEGER`,

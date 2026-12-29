@@ -1,5 +1,6 @@
 // What each column may hold. Saving and importing check the same, so that whatever is stored can be restored.
 import { isLocalDate } from '../core/dates';
+import type { Focus } from '../core/groups';
 import type { Kind, Measure, Muscle, Unit } from '../core/types';
 import type { Db } from './db';
 
@@ -11,6 +12,9 @@ const KINDS: Record<Kind, true> = {
 };
 const MEASURES: Record<Measure, true> = { reps: true, time: true };
 const UNITS: Record<Unit, true> = { lb: true, kg: true };
+const FOCUSES: Record<Focus, true> = {
+  push: true, pull: true, legs: true, upper: true, arms: true, core: true, full: true,
+};
 const MUSCLES: Record<Muscle, true> = {
   abdominals: true, abductors: true, adductors: true, biceps: true, calves: true, chest: true, forearms: true,
   glutes: true, hamstrings: true, lats: true, 'lower back': true, 'middle back': true, neck: true,
@@ -55,6 +59,7 @@ const RULES: Record<string, Rule> = {
   plates: flag,
   kind: within(KINDS),
   measure: within(MEASURES),
+  focus: within(FOCUSES),
   unit: within(UNITS),
   step_unit: within(UNITS),
   bar_unit: within(UNITS),
