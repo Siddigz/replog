@@ -57,17 +57,20 @@ export async function readWorkout(
   if (!workout || workout.ended_at !== null) return null;
   const { gym_id: gymId, started_at: startedAt, focus } = workout;
   const today = toLocal(now, timeZone).date;
-  const [gym, all, available, history, sets, machines] = await Promise.all([
+  const [gym, all, available, history, sets, machines, rows] = await Promise.all([
     gymId === null ? null : store.get<{ name: string }>('gyms', gymId),
     store.candidates(), store.availableAt(gymId), store.done(BEGINNING), store.setsOf(workoutId), store.machineNames(),
+    store.list<{ id: string; kind: Kind }>('exercises'),
   ]);
+  const onMachine = new Set(rows.filter(({ kind }) => usesMachines(kind)).map(({ id }) => id));
   const nameOf = machineNamer(machines);
   const exercises = new Map(all.map((exercise) => [exercise.id, exercise]));
   // They come oldest first.
   const lastDone = new Map(history.map(({ exerciseId, date }) => [exerciseId, date]));
 
   async function toNext(exercise: Candidate): Promise<NextExercise> {
-    const machine = gymId === null ? null : await store.usualMachine(exercise.id, gymId);
+    // One whose kind was changed can still have a machine from before.
+    const machine = gymId !== null && onMachine.has(exercise.id) ? await store.usualMachine(exercise.id, gymId) : null;
     const machineId = machine?.id ?? null;
     const last = lastDone.get(exercise.id);
     return {

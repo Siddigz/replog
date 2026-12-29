@@ -6,7 +6,6 @@ import { convert } from '../core/units';
 import { closeStale } from '../core/visits';
 import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
-import { readMissing } from './emptyWeight';
 import { lastSetTimes, machineGroups } from './machines';
 import type { Machine, MachineGroup } from './machines';
 import { TABLES } from './schema';
@@ -27,14 +26,12 @@ export interface OpenWorkout { id: string; gym_id: string | null; started_at: nu
 
 export type MachineChoice = Omit<Machine, 'exercise_id' | 'merged_into' | 'deleted'>;
 
-/** A set of a workout. */
+/** A set, as it was logged. */
 export interface LoggedSet {
   id: string;
   exercise_id: string;
   machine_id: string | null;
   weight: number | null;
-  /** The part of the weight that was left out when it was logged: what the machine weighs with no plates on. */
-  added: number;
   unit: Unit | null;
   reps: number | null;
   seconds: number | null;
@@ -97,6 +94,8 @@ export interface Store {
   usualMachine(exerciseId: string, gymId: string): Promise<MachineChoice | null>;
   /** The machine that sets logged without one go to, or null when the next such set makes it. */
   unnamedAt(exerciseId: string, gymId: string | null): Promise<string | null>;
+  /** The same machine, made if needed. */
+  unnamedMachine(exerciseId: string, gymId: string | null): Promise<string>;
   machineNames(): Promise<Map<string, MachineName>>;                                       // by id, also of deleted ones
   availableAt(gymId: string | null): Promise<Candidate[]>;                                 // without a gym, what is everywhere
   /**
@@ -108,6 +107,7 @@ export interface Store {
   /** Whether a workout ended by itself, after 2 hours without a set. An empty one was then removed. */
   wasLeftOpen(workoutId: string): Promise<boolean>;
   setsOf(workoutId: string): Promise<LoggedSet[]>;                                         // in the order logged
+  everySetOf(exerciseId: string): Promise<LoggedSet[]>;                                    // on any machine, with those of today
   /** Every set counted in reps, with its date, oldest first. Takes what `history` takes. */
   setsWith(
     of: { exerciseId: string; machineId: string | null }, unit: Unit,
@@ -125,7 +125,6 @@ export interface Store {
 
 interface SetRow {
   workout_id: string;
-  exercise_id: string;
   machine_id: string | null;
   date: LocalDate;
   weight: number | null;
@@ -133,8 +132,10 @@ interface SetRow {
   reps: number;
   seconds: number;
   suggested_reps: number | null;
-  logged_at: number | null;
 }
+
+/** Whether a machine was made by using one that nobody had chosen or added. */
+export const isMadeByUse = (machineId: string): boolean => machineId.startsWith('um|');
 
 /** Machines and cable stations differ in weight, so each one has its own history. */
 export const usesMachines = (kind: Kind | undefined): boolean => kind === 'machine' || kind === 'cable';
@@ -169,7 +170,6 @@ interface Deps { now(): number; newId(): string }
 /** The store and the steps its calls are made of. Inside a transaction they are made again from its `tx`. */
 interface Steps extends Store {
   write(table: string, row: { id?: string } & Record<string, SqlValue>, updatedAt: number): Promise<string>;
-  unnamedMachine(exerciseId: string, gymId: string | null): Promise<string>;
   /** Everything a set needs before it is saved. Without a machine it takes the unnamed one if `usesMachine`. */
   useAt(
     of: { exerciseId: string; machineId: string | null; usesMachine: boolean }, gymId: string | null,
@@ -182,7 +182,7 @@ interface Steps extends Store {
 }
 
 export function createStore(db: Db, deps: Deps): Store {
-  const { write, unnamedMachine, useAt, added, takeBack, readAdded, saveAdded, ...store } = createSteps(db, deps);
+  const { write, useAt, added, takeBack, readAdded, saveAdded, ...store } = createSteps(db, deps);
   return store;
 }
 
@@ -333,15 +333,13 @@ function createSteps(db: Db, deps: Deps): Steps {
     condition: string, params: SqlValue[] = [],
   ): Promise<SetRow[][]> {
     const rows = await db.all<SetRow>(
-      `SELECT s.workout_id, s.exercise_id, s.machine_id, w.date, s.weight, s.unit, s.reps, s.seconds, s.suggested_reps, s.logged_at
+      `SELECT s.workout_id, s.machine_id, w.date, s.weight, s.unit, s.reps, s.seconds, s.suggested_reps
        FROM sets s JOIN workouts w ON w.id = s.workout_id
        WHERE s.exercise_id = ? AND s.deleted = 0 AND w.deleted = 0 AND w.id IS NOT ? AND ${condition}
        ORDER BY w.date, w.started_at, w.id, s.position, s.logged_at`,
       [exerciseId, exceptWorkoutId, ...params]);
-    const missing = await readMissing(db);
     const groups: SetRow[][] = [];
     for (const row of rows) {
-      row.weight = (row.weight ?? 0) + missing(row);
       const group = groups.at(-1);
       if (group && group[0].workout_id === row.workout_id) group.push(row);
       else groups.push([row]);
@@ -667,16 +665,14 @@ function createSteps(db: Db, deps: Deps): Steps {
       return row.deleted === 1 && closeStale({ startedAt: row.started_at, lastSetAt: null }, row.updated_at) !== null;
     },
 
-    async setsOf(workoutId) {
-      const sets = await db.all<Omit<LoggedSet, 'added'>>(
-        `SELECT id, exercise_id, machine_id, weight, unit, reps, seconds, logged_at FROM sets
-         WHERE workout_id = ? AND deleted = 0 ORDER BY position, logged_at`, [workoutId]);
-      const missing = await readMissing(db);
-      return sets.map((set) => {
-        const added = missing(set);
-        return { ...set, weight: added > 0 ? (set.weight ?? 0) + added : set.weight, added };
-      });
-    },
+    setsOf: (workoutId) => db.all<LoggedSet>(
+      `SELECT id, exercise_id, machine_id, weight, unit, reps, seconds, logged_at FROM sets
+       WHERE workout_id = ? AND deleted = 0 ORDER BY position, logged_at`, [workoutId]),
+
+    everySetOf: (exerciseId) => db.all<LoggedSet>(
+      `SELECT s.id, s.exercise_id, s.machine_id, s.weight, s.unit, s.reps, s.seconds, s.logged_at
+       FROM sets s JOIN workouts w ON w.id = s.workout_id
+       WHERE s.exercise_id = ? AND s.deleted = 0 AND w.deleted = 0 ORDER BY w.date, w.started_at, s.position`, [exerciseId]),
 
     async setsWith(of, unit) {
       const sessions = await history(of, unit);

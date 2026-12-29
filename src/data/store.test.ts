@@ -1613,8 +1613,8 @@ describe('setsOf', () => {
     await store.remove('sets', await log('w1', 'bench'));
     const last = await hold('w1', 30);
     expect(await store.setsOf('w1')).toEqual([
-      { id: first, exercise_id: 'bench', machine_id: null, weight: 45, added: 0, unit: 'kg', reps: 8, seconds: null, logged_at: clock },
-      { id: last, exercise_id: 'hang', machine_id: null, weight: 0, added: 0, unit: 'lb', reps: null, seconds: 30, logged_at: clock },
+      { id: first, exercise_id: 'bench', machine_id: null, weight: 45, unit: 'kg', reps: 8, seconds: null, logged_at: clock },
+      { id: last, exercise_id: 'hang', machine_id: null, weight: 0, unit: 'lb', reps: null, seconds: 30, logged_at: clock },
     ]);
   });
 });

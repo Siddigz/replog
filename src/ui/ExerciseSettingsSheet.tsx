@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Unit } from '../core/types';
 import { nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings } from '../view/exerciseSettings';
-import type { ExerciseChanges, ExerciseSettings, SettingsOf } from '../view/exerciseSettings';
+import type { AddedWeight, ExerciseChanges, ExerciseSettings, SettingsOf } from '../view/exerciseSettings';
+import { UNNAMED } from '../view/machines';
 import { KINDS, capital } from '../view/names';
 import { formatNumber } from '../view/numbers';
 import { useApp } from './app';
@@ -23,6 +24,8 @@ interface ExerciseSettingsSheetProps extends SettingsOf {
   onClose(): void;
   /** A setting added the machine. */
   onMachine(id: string): void;
+  /** The weight with no plates on was added to earlier sets. */
+  onAdded(added: AddedWeight): void;
   onHide(of: { machineId: string | null; gymName: string }): void;
   /** For something typed that could not be saved after the sheet was closed. */
   onFailedLate(): void;
@@ -30,7 +33,7 @@ interface ExerciseSettingsSheetProps extends SettingsOf {
 
 /** Every change is saved at once. What is typed is saved when the field or the sheet is left. */
 export function ExerciseSettingsSheet(
-  { exerciseId, machineId, gymId, title, open, onClose, onMachine, onHide, onFailedLate }: ExerciseSettingsSheetProps,
+  { exerciseId, machineId, gymId, title, open, onClose, onMachine, onAdded, onHide, onFailedLate }: ExerciseSettingsSheetProps,
 ) {
   const app = useApp();
   // What is on screen, which can be ahead of what is saved.
@@ -55,11 +58,12 @@ export function ExerciseSettingsSheet(
 
   const save = async (changes: ExerciseChanges) => {
     try {
-      const id = await saveExerciseSettings(app.store, of(), changes, app.now());
+      const { machineId: id, added } = await saveExerciseSettings(app.store, of(), changes);
       if (id !== null && id !== machine.current) {
         machine.current = id;
         onMachine(id);
       }
+      if (added) onAdded(added);
     } catch {
       if (isOpen.current) setProblem('save');
       else onFailedLate();
@@ -199,7 +203,7 @@ export function ExerciseSettingsSheet(
       {shown.canChangeKind && !isTimed && (
         <Row title="Kind of exercise" value={KINDS.find(({ key }) => key === shown.kind)!.text} onPress={() => setPage('kind')} />
       )}
-      {gymName && (
+      {gymName && machineId !== UNNAMED && (
         <Row
           title="Not at this gym"
           onPress={() => {

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Focus } from '../core/groups';
 import { createStore } from '../data/store';
 import type { LogSet } from '../data/store';
+import { saveExerciseSettings } from './exerciseSettings';
 import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
 import { stillOpen } from './openWorkout';
@@ -112,6 +113,13 @@ describe('what to do next', () => {
     expect(await press()).toMatchObject({ machineId: 'new', title: 'Blue Press', type: 'Press' });
     await test.store.hideAt('press', 'new', gymA);
     expect(await press()).toMatchObject({ machineId: 'old', title: 'Red Press' });
+  });
+
+  it('an exercise that is no longer on a machine does not show one', async () => {
+    await machine('iso', 'press', 'Iso Press');
+    await saveExerciseSettings(test.store, { exerciseId: 'press', machineId: 'iso', gymId: gymA }, { kind: 'barbell' });
+    for (const other of ['bench', 'fly']) await test.store.remove('exercises', other);
+    expect((await read()).next.find(({ exerciseId }) => exerciseId === 'press')).toMatchObject({ machineId: null, title: 'press', type: null });
   });
 
   it('two machines with one name show their gyms', async () => {

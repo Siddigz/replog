@@ -1,6 +1,7 @@
 // Which machine an exercise is done on, and the questions about it.
 import type { LocalDate, Unit } from '../core/types';
 import type { Machine } from '../data/machines';
+import { isMadeByUse } from '../data/store';
 import type { LoggedSet, MachineChoice, MachineName, Store } from '../data/store';
 import { shown } from './amounts';
 import { capital, dateText, listText } from './names';
@@ -60,7 +61,7 @@ export function setsOn(sets: LoggedSet[], { exerciseId, machineId }: Of, onMachi
 }
 
 /** The import gives them these ids. One that was only taken out of its gym is in no gym either. */
-const isOld = ({ id }: MachineChoice): boolean => id.startsWith('fn-m-');
+const isOld = ({ id }: Pick<MachineChoice, 'id'>): boolean => id.startsWith('fn-m-');
 
 /** The machines to pick from. `known` leaves out the one still to be made. */
 export async function readMachines(store: Store, exerciseId: string, gymId: string | null): Promise<{ all: MachineOption[]; known: number }> {
@@ -125,17 +126,35 @@ export function answerSame(
 }
 
 /**
- * Makes the machine that a set was just logged on count as an old one, which keeps its name. Gives the one to go on
- * with. Once it counts as another one, this changes nothing.
+ * Whether the first set on a machine can have been on an old one. A setting can have made the machine before that set.
+ * One that was picked, added by name or said to be different from another is known not to be.
+ */
+export async function canBeOld(store: Store, { exerciseId, machineId }: Of, names: Map<string, MachineName>): Promise<boolean> {
+  if (machineId === null) return true;
+  if (!isMadeByUse(machineId) || [...names].some(([id, one]) => one.id === machineId && isOld({ id }))) return false;
+  return setsOn(await store.everySetOf(exerciseId), { exerciseId, machineId }, true, names).length === 0;
+}
+
+/**
+ * Makes the machine that a set was just logged on count as an old one, which gets the settings that were entered on it.
+ * Gives the one to go on with. Once it counts as another one, this changes nothing.
  */
 export function attachOld(store: Store, { setId, oldId }: { setId: string; oldId: string }): Promise<string> {
   return store.transaction(async (inside) => {
     const set = await inside.get<{ machine_id: string | null }>('sets', setId);
     if (!set || set.machine_id === null) throw new Error(`No set ${setId} on a machine`);
-    const end = (await inside.machineNames()).get(set.machine_id)?.id ?? set.machine_id;
+    const names = await inside.machineNames();
+    const end = names.get(set.machine_id)?.id ?? set.machine_id;
     if (end !== set.machine_id) return end;
-    await inside.mergeMachines(set.machine_id, oldId);
-    return oldId;
+    const old = names.get(oldId)?.id ?? oldId;
+    await inside.mergeMachines(set.machine_id, old);
+    const { name, note, unit, step, step_unit, plates, empty_weight, empty_unit } = (await inside.get<Machine>('machines', set.machine_id))!;
+    const entered = {
+      ...(name !== null && { name }), ...(note && { note }), ...(unit !== null && { unit }),
+      ...(step !== null && { step, step_unit }), ...(plates !== null && { plates }), ...(empty_weight && { empty_weight, empty_unit }),
+    };
+    if (Object.keys(entered).length > 0) await inside.put('machines', { id: old, ...entered });
+    return old;
   });
 }
 

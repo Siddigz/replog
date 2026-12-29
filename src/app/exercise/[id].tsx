@@ -32,11 +32,12 @@ import { Text } from '../../ui/Text';
 import { colours } from '../../ui/theme';
 import { Toast } from '../../ui/Toast';
 import type { Message } from '../../ui/Toast';
+import { addedText, undoEmptyWeight } from '../../view/exerciseSettings';
 import { platesFor, readExercise } from '../../view/exercise';
 import type { ExerciseView, TodaySet } from '../../view/exercise';
 import { deleteSet, editSet, logNext, undoDelete } from '../../view/logging';
 import type { Changed } from '../../view/logging';
-import { answerSame, attachOld } from '../../view/machines';
+import { UNNAMED, answerSame, attachOld } from '../../view/machines';
 import type { OldMachine } from '../../view/machines';
 import { musclesText } from '../../view/names';
 import { scrollFor } from '../../view/scroll';
@@ -126,6 +127,8 @@ export default function ExerciseScreen() {
   const { title, setup, suggestion, today, next, muscles, reason, same } = view;
   const key = keyOf(view);
   const own = typed?.key === key ? typed : null;
+  // A setting is for one machine, so that has to be chosen first.
+  const openSettings = () => setSheet(view.mustPick ? 'machine' : 'settings');
   const isHold = view.measure === 'time';
   const suggested = {
     weight: suggestion && 'weight' in suggestion ? suggestion.weight : view.noWeight ? 0 : null,
@@ -303,10 +306,10 @@ export default function ExerciseScreen() {
         <View style={styles.header} onLayout={({ nativeEvent: { layout } }) => place({ header: layout.height })}>
           <Header title={title} onBack={() => router.back()} onTitle={view.canPick ? () => setSheet('machine') : undefined}>
             <IconButton icon="trophy" label="Your best" onPress={() => setSheet('bests')} />
-            <IconButton icon="settings" label="Settings of this exercise" onPress={() => setSheet('settings')} />
+            <IconButton icon="settings" label="Settings of this exercise" onPress={openSettings} />
           </Header>
         </View>
-        <ExerciseAbout exerciseId={id} view={view} onNote={() => setSheet('settings')} onPicture={() => setSheet('picture')} />
+        <ExerciseAbout exerciseId={id} view={view} onNote={openSettings} onPicture={() => setSheet('picture')} />
         <SetTable
           rows={view.rows}
           onPress={(set, number) => {
@@ -325,11 +328,17 @@ export default function ExerciseScreen() {
       <BestsSheet bests={view.bests} unit={setup.unit} name={title} reps={reps} open={sheet === 'bests'} onClose={close} />
       <PictureSheet exerciseId={id} title={title} muscles={musclesText(muscles)} open={sheet === 'picture'} onClose={close} />
       <ExerciseSettingsSheet
-        exerciseId={id} machineId={view.machineId} gymId={view.gymId} title={title} open={sheet === 'settings'} onClose={close}
+        exerciseId={id} machineId={view.machineId ?? (picked === UNNAMED ? UNNAMED : null)} gymId={view.gymId} title={title}
+        open={sheet === 'settings'} onClose={close}
         onMachine={(machine) => {
           setPicked(machine);
           // The numbers typed before the machine was added are for the same one.
           if (own) setTyped({ ...own, key: keyOf({ ...view, machineId: machine }) });
+        }}
+        onAdded={(added) => {
+          // The message would not be seen under the sheet.
+          close();
+          setMessage({ text: addedText(added), onUndo: () => { undoEmptyWeight(app.store, added).catch(notWorked); } });
         }}
         onHide={hide} onFailedLate={() => say('The settings were not saved. Try again.')}
       />

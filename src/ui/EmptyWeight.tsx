@@ -29,7 +29,7 @@ export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier,
           <Button kind="main" text="Yes" onPress={() => answer(true)} />
           <Button kind="other" text="No, only the plates" onPress={() => answer(false)} />
         </View>
-        <Text colour="quiet">With No, {weight} is added when your older sets are shown. The sets themselves do not change.</Text>
+        <Text colour="quiet">With No, {weight} is added to your older sets. You can undo it right after.</Text>
       </Sheet>
     );
   }

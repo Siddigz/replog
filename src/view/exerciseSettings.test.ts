@@ -2,11 +2,15 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Kind } from '../core/types';
 import { platesFor, readExercise } from './exercise';
 import type { ExerciseView } from './exercise';
-import { addExercise, nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings } from './exerciseSettings';
-import type { ExerciseChanges } from './exerciseSettings';
-import { addGym } from './gyms';
+import { exportCsv } from '../data/transfer';
+import {
+  addExercise, addedText, nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings, undoEmptyWeight,
+} from './exerciseSettings';
+import type { AddedWeight, ExerciseChanges } from './exerciseSettings';
+import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
-import { editSet, logNext } from './logging';
+import { deleteSet, editSet, logNext } from './logging';
+import { UNNAMED, attachOld } from './machines';
 import { readRest } from './rest';
 import { settings } from './settings';
 import { at, openTestStore, ZONE } from './testStore';
@@ -19,8 +23,11 @@ let test: TestStore;
 let gymA: string;
 let id: string;
 
-const save = (exerciseId: string, machineId: string | null, changes: ExerciseChanges) =>
-  saveExerciseSettings(test.store, { exerciseId, machineId, gymId: gymA }, changes, test.clock.now);
+const save = async (exerciseId: string, machineId: string | null, changes: ExerciseChanges): Promise<string | null> =>
+  (await saveExerciseSettings(test.store, { exerciseId, machineId, gymId: gymA }, changes)).machineId;
+/** Enters the weight with no plates on, and says that earlier weights did not include it. */
+const answerNo = async (exerciseId: string, machineId: string | null, emptyWeight: number): Promise<AddedWeight | null> =>
+  (await saveExerciseSettings(test.store, { exerciseId, machineId, gymId: gymA }, { emptyWeight, earlierIncluded: false })).added;
 const read = (exerciseId: string, machineId: string | null = null) =>
   readExerciseSettings(test.store, { exerciseId, machineId, gymId: gymA });
 const screen = async (exerciseId: string, machineId: string | null = null): Promise<ExerciseView> =>
@@ -34,12 +41,12 @@ async function machine(machineId: string, name: string | null, more = {}): Promi
 }
 
 /** A workout that is over. */
-async function earlier(date: string, exerciseId: string, machineId: string | null, weights: number[]): Promise<void> {
+async function earlier(date: string, exerciseId: string, machineId: string | null, weights: number[], more = {}): Promise<void> {
   const time = at(`${date} 18:00`);
   const workoutId = await test.store.put('workouts', { gym_id: gymA, date, started_at: time, ended_at: time });
   for (const [position, weight] of weights.entries()) {
     await test.store.put('sets', {
-      workout_id: workoutId, exercise_id: exerciseId, machine_id: machineId, position, weight, unit: 'lb', reps: 10, logged_at: time,
+      workout_id: workoutId, exercise_id: exerciseId, machine_id: machineId, position, weight, unit: 'lb', reps: 10, logged_at: time, ...more,
     });
   }
 }
@@ -153,6 +160,27 @@ describe('a machine that is not added yet', () => {
   });
 });
 
+describe('a machine to choose first', () => {
+  beforeEach(async () => {
+    await machine('iso', 'Iso Press');
+    await machine('red', 'Red Press');
+  });
+
+  it('gets no setting before it is chosen, and no third one is made', async () => {
+    expect((await screen('press')).mustPick).toBe(true);
+    await expect(save('press', null, { note: 'Seat 4' })).rejects.toThrow('which machine');
+    expect(await test.store.list('machines')).toHaveLength(2);
+    // Those of the exercise do not need one.
+    await save('press', null, { rest: 60 });
+  });
+
+  it('can be another one', async () => {
+    const made = await save('press', UNNAMED, { note: 'Seat 4' });
+    expect(await test.store.list('machines')).toHaveLength(3);
+    expect(await screen('press', made)).toMatchObject({ machineId: made, note: 'Seat 4' });
+  });
+});
+
 describe('the exercise screen follows', () => {
   beforeEach(async () => {
     await machine('iso', 'Iso Press');
@@ -172,6 +200,36 @@ describe('the exercise screen follows', () => {
     expect((await screen('press', 'iso')).suggestion).toEqual({ weight: 120, reps: 8 });
     await save('press', 'iso', { unit: 'kg', step: 2.5 });
     expect(await screen('press', 'iso')).toMatchObject({ suggestion: { weight: 47.5, reps: 8 }, setup: { unit: 'kg', step: 2.5 } });
+  });
+});
+
+describe('the unit', () => {
+  beforeEach(() => machine('iso', 'Iso Press'));
+  const stepIn = async (unit: 'lb' | 'kg') => {
+    await save('press', 'iso', { unit });
+    return (await read('press', 'iso')).step;
+  };
+
+  it('brings the closest step of the new one', async () => {
+    await save('press', 'iso', { step: 6 });
+    expect(await stepIn('kg')).toBe(2.5);
+    expect(await stepIn('lb')).toBe(6);
+    await stepIn('kg');
+    await save('press', 'iso', { step: 1.25 });
+    expect(await stepIn('lb')).toBe(3);
+  });
+
+  it('switched there and back leaves the usual step', async () => {
+    expect(await stepIn('kg')).toBe(2.5);
+    expect(await stepIn('lb')).toBe(5);
+    await save('press', 'iso', { step: 5 });
+    expect(await stepIn('kg')).toBe(2.5);
+    expect(await stepIn('lb')).toBe(5);
+  });
+
+  it('does not change a step given with it', async () => {
+    await save('press', 'iso', { unit: 'kg', step: 1.25 });
+    expect((await read('press', 'iso')).step).toBe(1.25);
   });
 });
 
@@ -214,7 +272,7 @@ it('steps through the usual reps and weight steps, from any number', () => {
 });
 
 describe('the weight with no plates on', () => {
-  const rows = () => test.db.all('SELECT * FROM sets ORDER BY id');
+  const weights = async () => (await test.db.all<{ weight: number | null }>('SELECT weight FROM sets ORDER BY rowid')).map(({ weight }) => weight);
 
   beforeEach(async () => {
     await machine('iso', 'Iso Press', { plates: 1 });
@@ -232,51 +290,174 @@ describe('the weight with no plates on', () => {
     expect((await read('bench')).asksEarlier).toBe(false);
   });
 
+  it('is not asked about when no earlier set would change', async () => {
+    await machine('new', 'New Press', { plates: 1 });
+    await earlier('2026-03-01', 'press', 'new', [0], { reps: null, seconds: 30 });
+    expect((await read('press', 'new')).asksEarlier).toBe(false);
+  });
+
+  it('0 is not entered yet, for a machine as for an exercise', async () => {
+    await save('press', 'iso', { emptyWeight: 0 });
+    expect(await row('machines', 'iso')).toMatchObject({ empty_weight: null, empty_unit: null });
+    expect((await read('press', 'iso')).asksEarlier).toBe(true);
+    // As an older version of the app left it.
+    await test.store.put('machines', { id: 'iso', empty_weight: 0, empty_unit: 'lb' });
+    expect((await read('press', 'iso')).asksEarlier).toBe(true);
+    await earlier('2026-03-02', 'row', null, [90]);
+    await save('row', null, { emptyWeight: 0 });
+    expect((await read('row')).asksEarlier).toBe(true);
+  });
+
   it('yes: earlier weights stay as they are', async () => {
-    const before = await rows();
+    const before = await test.db.all('SELECT * FROM sets');
     await save('press', 'iso', { emptyWeight: 50, earlierIncluded: true });
-    expect(await rows()).toEqual(before);
+    expect(await test.db.all('SELECT * FROM sets')).toEqual(before);
     expect(await screen('press', 'iso')).toMatchObject({ suggestion: { weight: 90 }, rows: [{ last: '90 × 10' }] });
   });
 
-  it('no: old sets are not changed, and it is added to them when they are compared', async () => {
-    const before = await rows();
-    await save('press', 'iso', { emptyWeight: 50, earlierIncluded: false });
-    expect(await rows()).toEqual(before);
+  it('no: it is added to the earlier sets, with those of today', async () => {
+    const setId = await log('press', 'iso', 100);
+    const added = await answerNo('press', 'iso', 50);
+    expect(addedText(added!)).toBe('Added 50 lb to 2 older sets');
+    expect(await weights()).toEqual([140, 150]);
     const view = await screen('press', 'iso');
-    expect(view).toMatchObject({ suggestion: { weight: 140, reps: 11 }, rows: [{ last: '140 × 10' }] });
+    expect(view).toMatchObject({ rows: [{ last: '140 × 10' }], today: [{ text: '150 × 10' }] });
     expect(platesFor(view.setup, 140)).toEqual({ plates: [45], makes: null });
-    // A new set has it already, and the same weight is no record.
+    expect((await readWorkout(test.store, id, test.clock.now, ZONE))!.done[0].sets).toMatchObject([{ weight: 150 }]);
+    // What is typed later is what is saved.
+    await editSet(test.store, { workoutId: id, setId, weight: 145, reps: 10, seconds: null }, test.clock.now);
     await log('press', 'iso', 140);
-    expect((await test.store.setsOf(id))[0]).toMatchObject({ weight: 140, added: 0 });
-    expect((await screen('press', 'iso')).today).toMatchObject([{ text: '140 × 10', record: false }]);
+    expect(await weights()).toEqual([140, 145, 140]);
   });
 
-  it('no: follows a later correction, and sets on a machine merged into it', async () => {
-    await machine('b', 'Second');
-    await test.store.mergeMachines('iso', 'b');
-    await test.store.put('machines', { id: 'b', plates: 1 });
-    await save('press', 'iso', { emptyWeight: 50, earlierIncluded: false });
-    await save('press', 'iso', { emptyWeight: 60 });
-    expect((await screen('press', 'iso')).suggestion).toMatchObject({ weight: 150 });
+  it('no: a spreadsheet has it too', async () => {
+    await answerNo('press', 'iso', 50);
+    expect(await exportCsv(test.db)).toContain('2026-03-02,Gym A,press,Iso Press,1,140,lb,10,');
   });
 
-  it('no: counts for a set of today from before, which can still be changed', async () => {
-    const setId = await log('press', 'iso', 90);
-    test.clock.now += 60_000;
-    await save('press', 'iso', { emptyWeight: 50, earlierIncluded: false });
-    expect((await screen('press', 'iso')).today).toMatchObject([{ weight: 140, text: '140 × 10' }]);
-    expect((await readWorkout(test.store, id, test.clock.now, ZONE))!.done[0].sets).toMatchObject([{ weight: 140 }]);
-    await editSet(test.store, { workoutId: id, setId, weight: 150, reps: 10, seconds: null }, test.clock.now);
-    expect((await screen('press', 'iso')).today).toMatchObject([{ weight: 150 }]);
-    expect(await row('sets', setId)).toMatchObject({ weight: 100 });
+  it('no: a double tap adds it once', async () => {
+    const both = await Promise.all([answerNo('press', 'iso', 50), answerNo('press', 'iso', 50)]);
+    expect(both.map((one) => one?.sets.length)).toEqual([1, undefined]);
+    expect(await weights()).toEqual([140]);
+  });
+
+  it('no: is not added again when it is corrected', async () => {
+    await answerNo('press', 'iso', 50);
+    expect(await answerNo('press', 'iso', 60)).toBeNull();
+    expect(await weights()).toEqual([140]);
+  });
+
+  it('no: is in the unit of each set', async () => {
+    await test.store.put('machines', { id: 'iso', unit: 'kg' });
+    await earlier('2026-03-03', 'press', 'iso', [40], { unit: 'kg' });
+    expect(addedText((await answerNo('press', 'iso', 20))!)).toBe('Added 20 kg to 2 older sets');
+    expect(await weights()).toEqual([134.09, 60]);
+  });
+
+  it.each([['a', 'b'], ['b', 'a']])('no: counts for %s merged into %s, before and after', async (from, into) => {
+    await machine('a', 'First', { plates: 1 });
+    await machine('b', 'Second', { plates: 1 });
+    await machine('c', 'Third');
+    await earlier('2026-03-01', 'press', 'a', [10]);
+    await earlier('2026-03-01', 'press', 'b', [20]);
+    await earlier('2026-03-01', 'press', 'c', [30]);
+    await test.store.mergeMachines(from, into);
+    expect((await answerNo('press', into, 50))!.sets).toHaveLength(2);
+    expect(await weights()).toEqual([90, 60, 70, 30]);
+    await test.store.mergeMachines(into, 'c');
+    expect((await test.store.history({ exerciseId: 'press', machineId: 'c' }, 'lb')).flatMap(({ sets }) => sets.map(({ weight }) => weight)).sort())
+      .toEqual([30, 60, 70]);
+  });
+
+  it('no: stays when the machine is attached to an old one, whose own sets do not change', async () => {
+    await machine('fn-m-1', 'Old Press');
+    await test.store.remove('machine_gyms', (await test.store.list<{ id: string; machine_id: string }>('machine_gyms'))
+      .find((link) => link.machine_id === 'fn-m-1')!.id);
+    await earlier('2026-02-20', 'press', 'fn-m-1', [70]);
+    const setId = await log('press', 'iso', 100);
+    await answerNo('press', 'iso', 50);
+    await attachOld(test.store, { setId, oldId: 'fn-m-1' });
+    expect(await weights()).toEqual([140, 70, 150]);
+    expect(await screen('press', 'fn-m-1')).toMatchObject({ rows: [{ last: '140 × 10' }], today: [{ text: '150 × 10' }] });
+  });
+
+  it('no: stays when the workout moves to another gym', async () => {
+    const setId = await log('row', null, 100);
+    const machineSet = await log('press', UNNAMED, 100);
+    const { machine_id: made } = (await row('sets', machineSet))!;
+    await answerNo('press', made as string, 50);
+    await answerNo('row', null, 25);
+    await chooseGym(test.store, await addGym(test.store, 'Gym B', test.clock.now), test.clock.now);
+    expect(await row('sets', setId)).toMatchObject({ weight: 125 });
+    expect(await row('sets', machineSet)).toMatchObject({ weight: 150 });
+  });
+
+  it('no: a set without plates has it, but not a hold, nor one without a weight', async () => {
+    await earlier('2026-03-03', 'press', 'iso', [0]);
+    await earlier('2026-03-04', 'press', 'iso', [0], { reps: null, seconds: 30 });
+    await earlier('2026-03-04', 'press', 'iso', [0], { weight: null });
+    expect((await answerNo('press', 'iso', 50))!.sets).toHaveLength(2);
+    expect(await weights()).toEqual([140, 50, 0, null]);
+  });
+
+  it('no: with only the body, there was nothing to hang plates on', async () => {
+    await test.store.put('exercises', { id: 'dip', name: 'dip', kind: 'bodyweight', everywhere: 1, primary_muscles: '["chest"]', plates: 1 });
+    await earlier('2026-03-03', 'dip', null, [0, 25]);
+    expect((await answerNo('dip', null, 5))!.sets).toHaveLength(1);
+    expect(await weights()).toEqual([90, 0, 30]);
   });
 
   it('no: works for an exercise without machines too', async () => {
     await test.store.put('exercises', { id: 'row', plates: 1 });
     await earlier('2026-03-02', 'row', null, [90]);
-    await save('row', null, { emptyWeight: 25, earlierIncluded: false });
+    expect(addedText((await answerNo('row', null, 25))!)).toBe('Added 25 lb to 1 older set');
     expect((await screen('row')).suggestion).toMatchObject({ weight: 115 });
+  });
+
+  it('no: a deleted set is left alone', async () => {
+    const setId = await log('press', 'iso', 100);
+    await deleteSet(test.store, { workoutId: id, setId }, test.clock.now);
+    expect((await answerNo('press', 'iso', 50))!.sets).toHaveLength(1);
+  });
+
+  it('Undo takes it off again, and it is not entered any more', async () => {
+    await test.store.put('sets', { id: (await test.db.all<{ id: string }>('SELECT id FROM sets'))[0].id, weight: 90.1 });
+    const added = (await answerNo('press', 'iso', 50))!;
+    await undoEmptyWeight(test.store, added);
+    expect(await weights()).toEqual([90.1]);
+    expect(await row('machines', 'iso')).toMatchObject({ empty_weight: null, empty_unit: null });
+    expect((await read('press', 'iso')).asksEarlier).toBe(true);
+    // A second tap changes nothing.
+    await undoEmptyWeight(test.store, added);
+    expect(await weights()).toEqual([90.1]);
+  });
+
+  it('Undo leaves a set alone that was edited since', async () => {
+    const setId = await log('press', 'iso', 100);
+    const added = (await answerNo('press', 'iso', 50))!;
+    await editSet(test.store, { workoutId: id, setId, weight: 120, reps: 10, seconds: null }, test.clock.now);
+    await undoEmptyWeight(test.store, added);
+    expect(await weights()).toEqual([90, 120]);
+  });
+
+  it('Undo works for an exercise without machines, and on a machine that was attached since', async () => {
+    await earlier('2026-03-02', 'row', null, [90]);
+    await undoEmptyWeight(test.store, (await answerNo('row', null, 25))!);
+    expect(await row('exercises', 'row')).toMatchObject({ bar_weight: null, bar_unit: null });
+    await machine('fn-m-1', 'Old Press');
+    const setId = await log('press', 'iso', 100);
+    const added = (await answerNo('press', 'iso', 50))!;
+    await attachOld(test.store, { setId, oldId: 'fn-m-1' });
+    await undoEmptyWeight(test.store, added);
+    expect((await read('press', 'fn-m-1')).emptyWeight).toBe(0);
+    expect(await weights()).toEqual([90, 90, 100]);
+  });
+
+  it('Undo changes all or nothing', async () => {
+    const added = (await answerNo('press', 'iso', 50))!;
+    await test.store.remove('machines', 'iso');
+    await expect(undoEmptyWeight(test.store, added)).rejects.toThrow();
+    expect(await weights()).toEqual([140]);
   });
 });
 
@@ -303,7 +484,7 @@ describe('the kind', () => {
       await inside.logSet({
         workoutId: id, exerciseId: 'bench', machineId: null, weight: 100, unit: 'lb', reps: 5, seconds: null, suggestedReps: null,
       });
-      await saveExerciseSettings(inside, { exerciseId: 'bench', machineId: null, gymId: gymA }, { kind: 'machine' }, NOW);
+      await saveExerciseSettings(inside, { exerciseId: 'bench', machineId: null, gymId: gymA }, { kind: 'machine' });
     })).rejects.toThrow('sets');
     expect(await row('exercises', 'bench')).toMatchObject({ kind: 'barbell' });
     expect(await test.store.setsOf(id)).toEqual([]);

@@ -2,8 +2,7 @@
 import type { Kind, LocalDate } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { LogSet, Store } from '../data/store';
-import { round } from './amounts';
-import { chooseMachine, oldMachines, setsOn, UNNAMED } from './machines';
+import { canBeOld, chooseMachine, oldMachines, setsOn, UNNAMED } from './machines';
 import type { OldMachine } from './machines';
 import { MAX } from './numbers';
 import { stillOpen } from './openWorkout';
@@ -42,7 +41,8 @@ export function logNext(store: Store, { number, ...set }: NextSet, now: number):
     const sets = setsOn(await inside.setsOf(workoutId), { exerciseId, machineId }, onMachine, names);
     if (sets.length !== number - 1) return 'already';
 
-    const old = onMachine && machineId === null && set.machineId !== UNNAMED ? await oldMachines(inside, exerciseId, set.unit, date) : [];
+    const old = onMachine && set.machineId !== UNNAMED && await canBeOld(inside, { exerciseId, machineId }, names)
+      ? await oldMachines(inside, exerciseId, set.unit, date) : [];
     if (set.machineId === UNNAMED && machineId === null) {
       // The one that takes sets without a machine can count as a named one by now, and this is another.
       const taken = await inside.unnamedAt(exerciseId, workout.gym_id);
@@ -66,12 +66,11 @@ function change(store: Store, { workoutId, setId }: SetOf, now: number, work: (i
   });
 }
 
-/** The weight is in the unit the set was logged in, and as `setsOf` gives it. */
+/** The weight is in the unit the set was logged in. */
 export function editSet(store: Store, { weight, reps, seconds, ...of }: SetOf & Amounts, now: number): Promise<Changed> {
   return change(store, of, now, async (inside) => {
     check({ weight, reps, seconds });
-    const added = (await inside.setsOf(of.workoutId)).find(({ id }) => id === of.setId)?.added ?? 0;
-    await inside.put('sets', { id: of.setId, weight: Math.max(0, round(weight - added, 2)), reps, seconds });
+    await inside.put('sets', { id: of.setId, weight, reps, seconds });
   });
 }
 

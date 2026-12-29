@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { LogSet } from '../data/store';
 import { markedRow, platesFor, readExercise, reasonText } from './exercise';
 import type { ExerciseView } from './exercise';
+import { saveExerciseSettings } from './exerciseSettings';
+import type { ExerciseChanges } from './exerciseSettings';
 import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
 import { deleteSet, editSet, logNext, undoDelete } from './logging';
@@ -154,6 +156,32 @@ describe('the numbers in the boxes', () => {
     const view = await read('fly');
     expect(table(view)).toEqual([['20.4 × 8', null, null]]);
     expect(view.suggestion).toEqual({ weight: 20, reps: 9 });
+  });
+
+  describe('after the unit is changed in the middle of a workout', () => {
+    const toKg = () => saveExerciseSettings(test.store, { exerciseId: 'press', machineId: 'iso', gymId: gymA }, { unit: 'kg' });
+
+    it('goes on with a weight that can be set, and shows what was logged', async () => {
+      await machine('iso', 'Iso Press');
+      await earlier('2026-03-02', 'press', [[102, 10], [102, 10]], { machineId: 'iso' });
+      await press('press', { machineId: 'iso', weight: 102, reps: 10 });
+      await toKg();
+      const view = await read('press', 'iso');
+      expect(view).toMatchObject({ suggestion: { weight: 47.5 }, today: [{ text: '46.3 × 10', weight: 102, unit: 'lb' }] });
+      await press('press', { machineId: 'iso' });
+      // More sets than last time repeat the last one.
+      expect((await read('press', 'iso')).suggestion).toMatchObject({ weight: 47.5 });
+    });
+
+    it('also without a last time, and after a guess', async () => {
+      await machine('iso', 'Iso Press');
+      await press('press', { machineId: 'iso', weight: 102, reps: 10 });
+      await toKg();
+      expect((await read('press', 'iso')).suggestion).toEqual({ weight: 47.5, reps: 10 });
+      await machine('red', 'Red Press');
+      await earlier('2026-03-02', 'press', [[120, 8]], { machineId: 'red' });
+      expect((await read('press', 'iso')).suggestion).toEqual({ weight: 50, reps: 8 });
+    });
   });
 
   it('a body-weight exercise shows only reps until weight is added', async () => {
@@ -495,6 +523,78 @@ describe('machines', () => {
     expect(view.today).toHaveLength(1);
     // It is asked only once.
     expect(await press('press')).toMatchObject({ old: [] });
+  });
+
+  describe('one that a setting made before the first set', () => {
+    const set = async (changes: ExerciseChanges, machineId: string | null = null) =>
+      (await saveExerciseSettings(test.store, { exerciseId: 'press', machineId, gymId: gymA }, changes)).machineId!;
+    const offered = async (machineId: string | null, more: Partial<NextSet> = {}) => {
+      const logged = await press('press', { machineId, weight: 50, reps: 5, ...more });
+      if (typeof logged === 'string') throw new Error(logged);
+      return { setId: logged.id, old: logged.old.map((one) => one.id) };
+    };
+    beforeEach(() => oldMachine('fn-m-1', 'Chest Fly'));
+
+    it('is asked about after that set, once', async () => {
+      const made = await set({ note: 'Seat 4' });
+      expect((await offered(made)).old).toEqual(['fn-m-1']);
+      expect((await offered(made)).old).toEqual([]);
+    });
+
+    it('is asked about when it was named, and when it was not picked', async () => {
+      await set({ name: 'Red Press' });
+      expect((await offered(null)).old).toEqual(['fn-m-1']);
+    });
+
+    it('is not asked about when it was picked as another one', async () => {
+      const made = await set({ note: 'Seat 4' }, UNNAMED);
+      expect((await offered(made)).old).toEqual([]);
+    });
+
+    it('gives its settings to the old one', async () => {
+      const made = await set({ name: 'Red Press', note: 'Seat 4', unit: 'kg', step: 1.25, plates: true, emptyWeight: 20 });
+      const { setId } = await offered(made);
+      await attachOld(test.store, { setId, oldId: 'fn-m-1' });
+      expect(await read('press', made)).toMatchObject({
+        machineId: 'fn-m-1', title: 'Red Press', note: 'Seat 4', setup: { unit: 'kg', step: 1.25, plates: true, emptyWeight: 20 },
+      });
+    });
+
+    it('leaves what was not set as it was on the old one', async () => {
+      await test.store.put('machines', { id: 'fn-m-1', note: 'Pin 3', step: 10, step_unit: 'lb', plates: 0 });
+      const made = await set({ plates: true });
+      const { setId } = await offered(made);
+      await attachOld(test.store, { setId, oldId: 'fn-m-1' });
+      expect(await read('press', made)).toMatchObject({
+        title: 'Chest Fly', note: 'Pin 3', setup: { unit: 'lb', step: 10, plates: true },
+      });
+    });
+
+    it('gives them to the one that the old one counts as', async () => {
+      await machine('fn-m-2', 'Pec Deck', null);
+      await test.store.mergeMachines('fn-m-1', 'fn-m-2');
+      const { setId } = await offered(await set({ note: 'Seat 4' }));
+      await attachOld(test.store, { setId, oldId: 'fn-m-1' });
+      expect(await read('press', 'fn-m-1')).toMatchObject({ machineId: 'fn-m-2', title: 'Pec Deck', note: 'Seat 4' });
+    });
+  });
+
+  it('asks about old ones only for a machine that nobody chose', async () => {
+    await oldMachine('fn-m-1', 'Chest Fly');
+    const asks = async (machineId: string) => {
+      const logged = await press('press', { machineId, weight: 50, reps: 5 });
+      return typeof logged !== 'string' && logged.old.length > 0;
+    };
+    // On the list of this gym, added there by name.
+    await machine('listed', 'Red Press');
+    expect(await asks('listed')).toBe(false);
+    // The old one itself, without sets.
+    await machine('fn-m-2', 'Pec Deck', null);
+    expect(await asks('fn-m-2')).toBe(false);
+    // Said to be another one than that of the other gym.
+    const gymB = await addGym(test.store, 'Gym B', NOW);
+    await machine('there', 'Blue Press', gymB);
+    expect(await asks(await answerSame(test.store, { machineId: 'there', gymId: gymA, same: false }))).toBe(false);
   });
 
   it('attaches a set only once', async () => {
