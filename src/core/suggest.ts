@@ -59,7 +59,7 @@ function topWeight(session: PastSession): number {
 }
 
 /** A converted weight can fall between steps, so it is rounded to one a machine or bar can be set to. */
-function loadable(set: PastSet, step: number, minWeight: number): PastSet {
+export function loadable(set: PastSet, step: number, minWeight: number): PastSet {
   if (!set.converted || set.weight <= 0) return set;
   // The empty weight may itself be converted, so the two are compared as finely as that is rounded.
   const least = roundToStep(set.weight, SMALLEST) >= minWeight ? minWeight : 0;

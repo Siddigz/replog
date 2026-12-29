@@ -29,12 +29,14 @@ describe('setupFor', () => {
     expect(setupFor(own, null, 'lb').step).toBe(10);
   });
 
-  it('converts a step to a quarter when its unit differs, never to 0', () => {
+  it('takes the closest step to choose when its unit differs, and the usual one for the usual one', () => {
     const step = (value: number, unit: 'lb' | 'kg', to: 'lb' | 'kg') =>
       setupFor({ ...barbell, step: value, step_unit: unit }, null, to).step;
-    expect(step(5, 'lb', 'kg')).toBe(2.25);
-    expect(step(2.5, 'kg', 'lb')).toBe(5.5);
-    expect(step(0.1, 'lb', 'kg')).toBe(0.25);
+    expect(step(5, 'lb', 'kg')).toBe(2.5);
+    expect(step(2.5, 'kg', 'lb')).toBe(5);
+    expect(step(6, 'lb', 'kg')).toBe(2.5);
+    expect(step(10, 'lb', 'kg')).toBe(5);
+    expect(step(0.1, 'lb', 'kg')).toBe(0.5);
     expect(step(1.1, 'kg', 'kg')).toBe(1.1);
   });
 

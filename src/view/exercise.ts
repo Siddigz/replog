@@ -4,9 +4,10 @@ import { DEFAULT_PLATES, platesPerSide } from '../core/plates';
 import { repBests } from '../core/records';
 import { setupFor } from '../core/setup';
 import type { ExerciseSetup, Setup } from '../core/setup';
-import { comebackTarget, nextAfterGuess, nextPlanned, suggestHold, suggestSets } from '../core/suggest';
+import { comebackTarget, loadable, nextAfterGuess, nextPlanned, suggestHold, suggestSets } from '../core/suggest';
 import type { PastSession, PlannedSet, Reason, Training } from '../core/suggest';
 import type { LocalDate, Measure, Muscle, Unit } from '../core/types';
+import { convert } from '../core/units';
 import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
@@ -143,7 +144,10 @@ function nextSet({ history, today, training, setup, muscles, repMin, repMax, els
   const input = { ...training, history, elsewhere, repMin, repMax, step, minWeight };
   const plan = suggestSets(input);
   const logged = today.filter(({ reps }) => reps !== null)
-    .map(({ weight, unit: from, reps }) => ({ weight: inUnit(weight, from, unit), reps: reps! }));
+    // As earlier workouts are, since the unit can be changed in between.
+    .map(({ weight, unit: from, reps }): PlannedSet => loadable({
+      weight: convert(weight, from, unit), reps: reps!, suggestedReps: null, ...(from !== unit && { converted: true }),
+    }, step, minWeight ?? 0));
   const next = plan.mode === 'guess' ? nextAfterGuess(plan.sets[0], logged, { step, minWeight }) : nextPlanned(plan.sets, logged);
 
   const done = history.map(({ sets }) => sets.filter(({ reps }) => reps > 0)).findLast((sets) => sets.length > 0) ?? [];

@@ -22,12 +22,26 @@ export interface Setup {
 export const DEFAULT_STEP: Record<Unit, number> = { lb: 5, kg: 2.5 };
 export const DEFAULT_BAR: Record<Unit, number> = { lb: 45, kg: 20 };
 
-export const SMALLEST = 0.25;             // converted steps and empty weights are rounded to this
+/** The steps to choose from. */
+export const STEPS: Record<Unit, readonly number[]> = {
+  lb: [1, 2, 2.5, 3, 4, 5, 6, 7, 7.5, 8, 9, 10, 12.5, 15, 20, 25, 30, 35, 40, 45, 50],
+  kg: [0.5, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 7.5, 8, 9, 10, 12.5, 15, 20, 25],
+};
+
+export const SMALLEST = 0.25;             // converted empty weights are rounded to this
 
 /** A weight given in one unit, as a sensible one in another. With no unit it is already in the other. */
 function inUnit(weight: number, from: Unit | null, to: Unit): number {
   if (from === null || from === to || weight === 0) return weight;
   return Math.max(roundToStep(convert(weight, from, to), SMALLEST), SMALLEST);
+}
+
+/** A step given in one unit, as the closest one to choose in another. The usual one stays the usual one. */
+function stepIn(step: number, from: Unit | null, to: Unit): number {
+  if (from === null || from === to) return step;
+  if (step === DEFAULT_STEP[from]) return DEFAULT_STEP[to];
+  const exact = convert(step, from, to);
+  return STEPS[to].reduce((closest, one) => (Math.abs(one - exact) < Math.abs(closest - exact) ? one : closest));
 }
 
 function emptyWeight(exercise: ExerciseSetup, machine: MachineSetup | null, unit: Unit): number {
@@ -43,7 +57,7 @@ export function setupFor(exercise: ExerciseSetup, machine: MachineSetup | null, 
   const plates = (machine?.plates ?? exercise.plates) === 1;
   return {
     unit,
-    step: stepped.step === null ? DEFAULT_STEP[unit] : inUnit(stepped.step, stepped.step_unit, unit),
+    step: stepped.step === null ? DEFAULT_STEP[unit] : stepIn(stepped.step, stepped.step_unit, unit),
     plates,
     emptyWeight: plates ? emptyWeight(exercise, machine, unit) : null,
   };
