@@ -119,15 +119,51 @@ describe('a transaction', () => {
     expect(await names()).toEqual(['b']);
   });
 
-  it('works after one that could not start or be saved', async () => {
-    for (const broken of ['BEGIN', 'COMMIT']) {
-      const run = raw.run;
-      raw.run = (sql, params) => (sql === broken ? Promise.reject(new Error('disk full')) : run(sql, params));
-      await expect(db.transaction((tx) => add(tx, 'a'))).rejects.toThrow('disk full');
-      raw.run = run;
-    }
-    await db.transaction((tx) => add(tx, 'b'));
-    expect(await names()).toEqual(['b']);
+  /** Makes the given statements fail, each once. */
+  function failOnce(...broken: string[]): void {
+    const run = raw.run;
+    raw.run = (sql, params) => {
+      const at = broken.indexOf(sql);
+      if (at < 0) return run(sql, params);
+      broken.splice(at, 1);
+      return Promise.reject(new Error(`${sql}: disk full`));
+    };
+  }
+
+  it.each([
+    ['start', ['BEGIN'], 'BEGIN'],
+    ['be saved', ['COMMIT'], 'COMMIT'],
+    ['be saved or rolled back', ['COMMIT', 'ROLLBACK'], 'COMMIT'],
+  ])('works after one that could not %s', async (_, broken, reported) => {
+    failOnce(...broken);
+    await expect(db.transaction((tx) => add(tx, 'undone'))).rejects.toThrow(`${reported}: disk full`);
+    expect(await names()).toEqual([]);
+    await add(db, 'single');
+    await expect(db.transaction(async (tx) => {
+      await add(tx, 'undone too');
+      throw new Error('stop');
+    })).rejects.toThrow('stop');
+    await db.transaction((tx) => add(tx, 'together'));
+    expect(await names()).toEqual(['single', 'together']);
+  });
+
+  it('refuses calls for as long as one before them cannot be rolled back', async () => {
+    failOnce('COMMIT', 'ROLLBACK', 'ROLLBACK', 'ROLLBACK');
+    await expect(db.transaction((tx) => add(tx, 'undone'))).rejects.toThrow('COMMIT');
+    await expect(add(db, 'refused')).rejects.toThrow('ROLLBACK');
+    await expect(db.transaction((tx) => add(tx, 'refused'))).rejects.toThrow('ROLLBACK');
+    await add(db, 'kept');
+    expect(await names()).toEqual(['kept']);
+  });
+
+  it('works after one that SQLite rolled back by itself', async () => {
+    await expect(db.transaction(async (tx) => {
+      await add(tx, 'undone');
+      await tx.run('ROLLBACK');
+      throw new Error('disk full');
+    })).rejects.toThrow('disk full');
+    await add(db, 'kept');
+    expect(await names()).toEqual(['kept']);
   });
 
   it('waits for calls still on their way before it rolls back', async () => {

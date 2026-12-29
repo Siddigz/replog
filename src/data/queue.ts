@@ -40,9 +40,25 @@ function join(raw: RawDb): { tx: Db; finish(): Promise<void> } {
 
 export function createDb(raw: RawDb): Db {
   let last: Promise<unknown> = Promise.resolve();
+  let stuck: { error: unknown } | undefined;               // why the last transaction could not be rolled back
+
+  async function rollBack(): Promise<void> {
+    try {
+      await raw.run('ROLLBACK', []);
+      stuck = undefined;
+    } catch (error) {
+      // SQLite has already rolled back by itself after some failures, such as a full disk.
+      stuck = /no transaction is active/.test(String(error)) ? undefined : { error };
+    }
+  }
 
   function queue<T>(work: () => Promise<T>): Promise<T> {
-    const result = last.then(work);
+    const result = last.then(async () => {
+      // Anything run now would become part of the failed transaction.
+      if (stuck) await rollBack();
+      if (stuck) throw stuck.error;
+      return work();
+    });
     last = result.catch(() => {});
     return result;
   }
@@ -60,8 +76,7 @@ export function createDb(raw: RawDb): Db {
         return result;
       } catch (error) {
         await finish().catch(() => {});
-        // SQLite has already rolled back by itself after some failures, such as a full disk.
-        await raw.run('ROLLBACK', []).catch(() => {});
+        await rollBack();
         throw error;
       }
     }),
