@@ -1,32 +1,77 @@
 import { describe, expect, it } from 'vitest';
-import { barChart, lineChart, monthLabels, nearest } from './charts';
+import { barChart, firstLabel, lineChart, monthLabels, nearest } from './charts';
 
 describe('lineChart', () => {
   const size = { width: 320, height: 100, right: 60 };
+  /** One value a day. */
+  const daily = (...values: number[]) => values.map((value, i) => ({ date: `2026-10-0${i + 1}`, value }));
 
   it('goes from the left edge to the room kept for the last value', () => {
-    const { line } = lineChart([165, 170, 185], [], size);
+    const { line } = lineChart(daily(165, 170, 185), [], size);
     expect(line.map((point) => point.x)).toEqual([8, 134, 260]);
   });
 
+  it('spaces by date, so a long break is wide', () => {
+    const { line } = lineChart([
+      { date: '2026-10-01', value: 1 }, { date: '2026-10-03', value: 2 }, { date: '2026-12-10', value: 3 },
+    ], [], size);
+    expect(line.map((point) => point.x)).toEqual([8, 8 + (252 * 2) / 70, 260]);
+  });
+
+  it('puts dots at their own dates, also with more dots than points', () => {
+    const { line, dots } = lineChart([{ date: '2026-10-05', value: 1 }], daily(1, 2, 3, 4, 5), size);
+    expect(dots.map((point) => point.x)).toEqual([8, 71, 134, 197, 260]);
+    expect(line[0].x).toBe(260);
+  });
+
   it('puts the highest value at the top and the lowest above the axis', () => {
-    const { line } = lineChart([165, 175, 185], [], size);
-    expect(line.map((point) => point.y)).toEqual([14, 52, 90].reverse());
+    const { line } = lineChart(daily(165, 175, 185), [], size);
+    expect(line.map((point) => point.y)).toEqual([90, 52, 14]);
   });
 
   it('gives the dots and the line one scale', () => {
-    const { line, dots } = lineChart([10, 20], [0, 40], size);
+    const { line, dots } = lineChart(daily(10, 20), daily(0, 40), size);
     expect(dots.map((point) => point.y)).toEqual([90, 14]);
     expect(line.map((point) => point.y)).toEqual([71, 52]);
   });
 
   it('draws equal values as a level line in the middle', () => {
-    expect(lineChart([80, 80], [], size).line.map((point) => point.y)).toEqual([52, 52]);
+    expect(lineChart(daily(80, 80), [], size).line.map((point) => point.y)).toEqual([52, 52]);
   });
 
-  it('copes with one value and with none', () => {
-    expect(lineChart([80], [], size).line).toEqual([{ x: 8, y: 52 }]);
+  it('copes with one value, one day and none', () => {
+    expect(lineChart(daily(80), [], size).line).toEqual([{ x: 8, y: 52 }]);
+    const day = [{ date: '2026-10-01', value: 80 }, { date: '2026-10-01', value: 80 }];
+    expect(lineChart(day, [], size).line.map((point) => point.x)).toEqual([8, 8]);
     expect(lineChart([], [], size).line).toEqual([]);
+  });
+});
+
+describe('firstLabel', () => {
+  const label = { width: 26, height: 18 };
+  const from = (x: number, y: number, ...rest: [number, number][]) => [{ x, y }, ...rest.map(([a, b]) => ({ x: a, y: b }))];
+
+  it('is above the first point when the line is level or rises slowly', () => {
+    expect(firstLabel(from(8, 89, [48, 89]), label, 99)).toEqual({ x: 4, y: 63 });
+    expect(firstLabel(from(8, 89, [108, 70]), label, 99)).toEqual({ x: 4, y: 63 });
+  });
+
+  it('is under a point at the top', () => {
+    expect(firstLabel(from(8, 14, [150, 30]), label, 99)).toEqual({ x: 4, y: 20 });
+    expect(firstLabel(from(8, 14, [150, 80]), label, 99)).toEqual({ x: 4, y: 30 });
+  });
+
+  it('is beside the point when the line rises or falls steeply', () => {
+    expect(firstLabel(from(8, 89, [28, 40]), label, 99)).toEqual({ x: 22, y: 80 });
+    expect(firstLabel(from(8, 14, [28, 80]), label, 99)).toEqual({ x: 22, y: 5 });
+  });
+
+  it('moves further away from a line that rises a little faster', () => {
+    expect(firstLabel(from(8, 89, [150, 23]), label, 99)).toEqual({ x: 4, y: 53 });
+  });
+
+  it('is left out when the line is everywhere', () => {
+    expect(firstLabel(from(8, 89, [18, 20], [26, 89], [34, 20]), label, 99)).toBeNull();
   });
 });
 

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
 import type { TextInputInstance } from 'react-native';
-import { fitSize, formatNumber, parseNumber, stepBy } from '../view/numbers';
+import { followValue, leave, show, startEntry, typeText } from '../view/entry';
+import { fitSize, stepBy } from '../view/numbers';
 import { Press } from './Button';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
@@ -15,18 +16,20 @@ interface StepperProps {
   /** Shown after the label. Only lb and kg can have decimals. */
   unit?: string;
   step: number;
-  min: number;
-  onChange(value: number): void;
+  min: 0 | 1;
+  /** Null only while the value is null and what was typed is taken out again. Keep the new value at once. */
+  onChange(value: number | null): void;
 }
 
 /** A large number with minus and plus. Tapping the number opens the number keyboard. */
 export function Stepper({ label, value, unit, step, min, onChange }: StepperProps) {
   const input = useRef<TextInputInstance>(null);
-  const [typed, setTyped] = useState<string | null>(null);
-  const before = useRef<number | null>(null);
+  const [last, setEntry] = useState(() => startEntry(value));
   const [room, setRoom] = useState(0);
   const whole = unit !== 'lb' && unit !== 'kg';
-  const shown = typed ?? (value === null ? '' : formatNumber(value));
+  const entry = followValue(last, value);
+  if (entry !== last) setEntry(entry);
+  const shown = show(entry, value);
 
   // Android's back button hides the keyboard but would leave the number half typed.
   useEffect(() => {
@@ -35,26 +38,30 @@ export function Stepper({ label, value, unit, step, min, onChange }: StepperProp
   }, []);
 
   const type = (text: string) => {
-    setTyped(text);
+    const next = typeText(entry, text, { min, whole });
+    setEntry(next);
     // Passed on with every key, so that a button pressed next to it already has the new number.
-    onChange(parseNumber(text, { min, whole }) ?? before.current ?? min);
+    if (next.sent !== entry.sent) onChange(next.sent);
   };
   const press = (by: number) => {
-    setTyped(null);
     Keyboard.dismiss();
-    onChange(stepBy(value, by, min));
+    const next = stepBy(value, by, min);
+    setEntry(startEntry(next));
+    onChange(next);
   };
 
   return (
     <View style={styles.box}>
       <Text kind="strong" colour="quiet" lines={1}>{unit ? `${label}, ${unit}` : label}</Text>
-      <TextInput
-        ref={input} value={shown} onChangeText={type} onFocus={() => { before.current = value; }} onBlur={() => setTyped(null)}
-        onLayout={(event) => setRoom(event.nativeEvent.layout.width)} accessibilityLabel={unit ? `${label}, ${unit}` : label}
-        keyboardType={whole ? 'number-pad' : 'decimal-pad'} selectTextOnFocus maxLength={7} allowFontScaling={false}
-        placeholder="0" placeholderTextColor={colours.steel} selectionColor={SELECTION} cursorColor={colours.text}
-        style={[styles.number, { fontSize: fitSize(shown, 68, room) }]}
-      />
+      <View style={styles.field}>
+        <TextInput
+          ref={input} value={shown} onChangeText={type} onBlur={() => setEntry(leave)}
+          onLayout={(event) => setRoom(event.nativeEvent.layout.width)} accessibilityLabel={unit ? `${label}, ${unit}` : label}
+          keyboardType={whole ? 'number-pad' : 'decimal-pad'} selectTextOnFocus maxLength={7} allowFontScaling={false}
+          placeholder="0" placeholderTextColor={colours.steel} selectionColor={SELECTION} cursorColor={colours.text}
+          style={[styles.number, { fontSize: fitSize(shown, 68, room) }]}
+        />
+      </View>
       <View style={styles.buttons}>
         <StepButton icon="minus" label={`${label}, less`} size={26} style={styles.large} onPress={() => press(-step)} />
         <StepButton icon="plus" label={`${label}, more`} size={26} style={styles.large} onPress={() => press(step)} />
@@ -85,9 +92,10 @@ function StepButton({ icon, label, size, style, onPress }: StepButtonProps) {
 
 const styles = StyleSheet.create({
   box: { flex: 1, alignItems: 'center', padding: 9, borderRadius: 18, backgroundColor: colours.card },
-  // The empty space above and below the digits is part of the letters, so it is taken back.
+  // Cuts off the empty space above and below the digits, or the colour of selected text would cover the label.
+  field: { alignSelf: 'stretch', height: 62, overflow: 'hidden' },
   number: {
-    alignSelf: 'stretch', height: 82, marginTop: -12, marginBottom: -8, padding: 0, textAlign: 'center',
+    height: 82, marginTop: -12, padding: 0, textAlign: 'center',
     fontFamily: fonts.title, color: colours.text, includeFontPadding: false,
   },
   buttons: { flexDirection: 'row', gap: 8, marginTop: 6 },

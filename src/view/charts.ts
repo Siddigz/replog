@@ -1,24 +1,50 @@
 // Where the parts of the charts go, in points from the top left.
+import { daysBetween } from '../core/dates';
 import type { LocalDate } from '../core/types';
 
 export interface Point { x: number; y: number }
 
+export interface Measured { date: LocalDate; value: number }
+
 /**
- * A line, evenly spaced from left to right, and loose dots on the same scale.
+ * A line and loose dots on the same scale, spaced from left to right by date.
  * `height` is where the axis is, `right` the room kept for the last value.
  */
 export function lineChart(
-  values: number[], dots: number[], { width, height, right }: { width: number; height: number; right: number },
+  points: Measured[], dots: Measured[], { width, height, right }: { width: number; height: number; right: number },
 ): { line: Point[]; dots: Point[] } {
   const TOP = 14, BOTTOM = 10, LEFT = 8;
-  const low = Math.min(...values, ...dots);
-  const high = Math.max(...values, ...dots);
-  const y = (value: number) => TOP + (high === low ? 0.5 : (high - value) / (high - low)) * (height - TOP - BOTTOM);
-  const place = (list: number[]) => list.map((value, i) => ({
-    x: LEFT + (list.length > 1 ? (i * (width - right - LEFT)) / (list.length - 1) : 0),
-    y: y(value),
+  const all = [...points, ...dots];
+  if (all.length === 0) return { line: [], dots: [] };
+  const values = all.map(({ value }) => value);
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const dates = all.map(({ date }) => date).sort();
+  const days = daysBetween(dates[0], dates[dates.length - 1]);
+  const place = (list: Measured[]) => list.map(({ date, value }) => ({
+    x: LEFT + (days && (daysBetween(dates[0], date) / days) * (width - right - LEFT)),
+    y: TOP + (high === low ? 0.5 : (high - value) / (high - low)) * (height - TOP - BOTTOM),
   }));
-  return { line: place(values), dots: place(dots) };
+  return { line: place(points), dots: place(dots) };
+}
+
+/** Where the first value fits without the line through it: above its point, under it or beside it. Null for nowhere. */
+export function firstLabel(line: Point[], { width, height }: { width: number; height: number }, axis: number): Point | null {
+  const { x, y } = line[0];
+  const lineIsClear = (left: number, top: number) => line.slice(1).every((b, i) => {
+    const a = line[i];
+    for (let at = Math.max(left, a.x); at <= Math.min(left + width, b.x); at++) {
+      const lineY = b.x === a.x ? b.y : a.y + ((b.y - a.y) * (at - a.x)) / (b.x - a.x);
+      if (lineY > top && lineY < top + height) return false;
+    }
+    return true;
+  });
+  const places = [
+    { x: x - 4, y: y - 8 - height }, { x: x - 4, y: y + 6 },
+    { x: x + 14, y: y - height / 2 },
+    { x: x - 4, y: y - 18 - height }, { x: x - 4, y: y + 16 },
+  ];
+  return places.find((place) => place.y >= 0 && place.y + height <= axis && lineIsClear(place.x, place.y)) ?? null;
 }
 
 export interface Bar extends Point { width: number; height: number }

@@ -50,5 +50,6 @@ export function eachSide(plates: number[]): string {
 
 /** One place for each day done, then an empty one (null) for each day left of the goal. */
 export function weekPlates(done: string[], goal: number): (string | null)[] {
-  return [...done, ...Array<null>(Math.max(0, goal - done.length)).fill(null)];
+  const names = Math.max(done.length, goal) > 5 ? done.map((day) => day.slice(0, 2)) : done;
+  return [...names, ...Array<null>(Math.max(0, goal - done.length)).fill(null)];
 }

@@ -6,19 +6,18 @@ interface FieldProps {
   label: string;
   value: string;
   onChange(text: string): void;
-  placeholder?: string;
   /** Grows with the text, for a note. */
   multiline?: boolean;
 }
 
 /** A box to type in, on a sheet. */
-export function Field({ label, value, onChange, placeholder, multiline }: FieldProps) {
+export function Field({ label, value, onChange, multiline }: FieldProps) {
   return (
     <View style={styles.field}>
       <Text size={15} colour="quiet">{label}</Text>
       <TextInput
         value={value} onChangeText={onChange} accessibilityLabel={label} multiline={multiline} maxLength={multiline ? 2000 : 200}
-        placeholder={placeholder} placeholderTextColor={colours.quiet} selectionColor={SELECTION} cursorColor={colours.text}
+        selectionColor={SELECTION} cursorColor={colours.text}
         maxFontSizeMultiplier={MAX_SCALE} style={styles.input}
       />
     </View>

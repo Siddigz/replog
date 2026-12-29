@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet } from 'react-native';
+import { Keyboard, Pressable, StyleSheet } from 'react-native';
 import type { PressableProps, StyleProp, ViewStyle } from 'react-native';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
@@ -14,8 +14,9 @@ export function Press({ style, ...props }: Omit<PressableProps, 'style'> & { sty
 interface Kind { ink: Colour; size?: number; font?: keyof typeof fonts; icon?: number; box: ViewStyle }
 
 const kinds = {
-  /** The one thing to do on a screen: Start workout, Log set. */
+  /** The one thing to do on a screen: Start workout, and Log set, which is less tall. */
   go: { ink: 'onRed', size: 42, font: 'title', box: { minHeight: 100, borderRadius: 18, backgroundColor: colours.red } },
+  log: { ink: 'onRed', size: 42, font: 'title', box: { minHeight: 92, borderRadius: 18, backgroundColor: colours.red } },
   /** The main choice in a sheet, and the other one. */
   main: { ink: 'onRed', size: 19, box: { minHeight: 62, borderRadius: 16, backgroundColor: colours.red } },
   other: { ink: 'text', size: 19, box: { minHeight: 62, borderRadius: 16, backgroundColor: colours.button } },
@@ -31,6 +32,8 @@ const kinds = {
   outline: { ink: 'text', box: { minHeight: 48, borderRadius: 24, borderWidth: 2, borderColor: colours.steel } },
 } satisfies Record<string, Kind>;
 
+const closesKeyboard = new Set<keyof typeof kinds>(['go', 'log', 'main']);
+
 interface ButtonProps {
   text: string;
   kind: keyof typeof kinds;
@@ -43,9 +46,14 @@ interface ButtonProps {
 
 export function Button({ text, kind, onPress, icon, disabled, style }: ButtonProps) {
   const { ink, size, font, icon: iconSize, box }: Kind = kinds[kind];
+  const press = () => {
+    // An emptied number field shows its number again before it is saved.
+    if (closesKeyboard.has(kind)) Keyboard.dismiss();
+    onPress();
+  };
   return (
     <Press
-      onPress={onPress} disabled={disabled} accessibilityState={{ disabled }} hitSlop={kind === 'small' ? 5 : undefined}
+      onPress={press} disabled={disabled} accessibilityState={{ disabled }} hitSlop={kind === 'small' ? 5 : undefined}
       style={[styles.button, box, disabled && styles.disabled, style]}
     >
       {icon && <Icon name={icon} size={iconSize} colour={ink} />}

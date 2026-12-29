@@ -22,15 +22,10 @@ describe('parseNumber', () => {
   });
 });
 
-describe('parseNumber with limits', () => {
+describe('parseNumber with a lowest value', () => {
   it('refuses less than the lowest value', () => {
     expect(parseNumber('0', { min: 1 })).toBeNull();
     expect(parseNumber('1', { min: 1 })).toBe(1);
-  });
-
-  it('refuses part of a rep', () => {
-    expect(parseNumber('7.5', { whole: true })).toBeNull();
-    expect(parseNumber('7', { whole: true })).toBe(7);
   });
 });
 

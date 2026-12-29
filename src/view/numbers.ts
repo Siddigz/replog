@@ -3,11 +3,11 @@
 const MAX = 9999;
 
 /** Null for anything that is not a number from 0 to 9999. A comma counts as a decimal point. */
-export function parseNumber(text: string, { min = 0, whole = false } = {}): number | null {
+export function parseNumber(text: string, { min = 0 } = {}): number | null {
   const plain = text.trim().replace(',', '.');
   if (!/^(\d+\.?\d*|\.\d+)$/.test(plain)) return null;
   const value = Number(plain);
-  return value >= min && value <= MAX && (!whole || Number.isInteger(value)) ? value : null;
+  return value >= min && value <= MAX ? value : null;
 }
 
 /** One tap on plus, or on minus with a negative step. */

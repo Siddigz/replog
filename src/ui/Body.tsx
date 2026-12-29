@@ -16,8 +16,12 @@ interface BodyProps {
 export function Body({ colours, height, onPress }: BodyProps) {
   const scale = height / BODY_HEIGHT;
   const width = BODY_WIDTH * scale;
+  // When it is small, the gaps between the muscles would be most of what shows, so they are drawn thinner. The one
+  // between abductors and glutes would still look like an X, so it goes.
+  const small = height < 150;
+  const wider = (muscle: Muscle) => (!small ? 0 : muscle === 'abductors' ? 2.8 : 1);
   const half = (shapes: typeof SHAPES.front) => shapes.map(({ d, muscle }) => (
-    <Path key={muscle} d={d} fill={colours[muscle] ?? palette.body} />
+    <Path key={muscle} d={d} fill={colours[muscle] ?? palette.body} stroke={colours[muscle] ?? palette.body} strokeWidth={wider(muscle)} />
   ));
   return (
     <Pressable

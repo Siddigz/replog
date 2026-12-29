@@ -41,7 +41,12 @@ const COUNTS = [2, 3, 1, 3, 2, 0, 1, 2, 3, 3, 2, 1];
 const mondays = COUNTS.map((_, i) => addDays('2026-10-05', i * 7));
 const months = monthLabels(mondays);
 
-const line = (values: number[]) => values.map((value, i) => ({ value, detail: `Day ${i + 1}, ${value} lb` }));
+/** One value every `days` days. */
+const line = (values: number[], days = 7) => values.map((value, i) => {
+  const date = addDays('2026-10-05', i * days);
+  return { date, value, detail: `${date}, ${value} lb` };
+});
+const BREAK = line([165, 170, 175, 165, 170]).map((point, i) => (i < 3 ? point : { ...point, date: addDays(point.date, 60) }));
 
 const none = () => {};
 
@@ -50,7 +55,8 @@ export default function Pieces() {
   const [gym, setGym] = useState('a');
   const [focus, setFocus] = useState('Push');
   const [weight, setWeight] = useState<number | null>(185);
-  const [reps, setReps] = useState(7);
+  const [reps, setReps] = useState<number | null>(7);
+  const [empty, setEmpty] = useState<number | null>(null);
   const [muscle, setMuscle] = useState<Muscle | null>('triceps');
   const [text, setText] = useState('');
   const [note, setNote] = useState('Seat 4, handles at 2');
@@ -64,7 +70,7 @@ export default function Pieces() {
 
   return (
     <>
-      <Screen footer={<Button kind="go" text="Log set 3" onPress={() => setMessage({ text: 'Best at 7 reps', icon: 'trophy' })} />}>
+      <Screen footer={<Button kind="log" text="Log set 3" onPress={() => setMessage({ text: `Logged ${weight} lb, ${reps} reps`, icon: 'trophy' })} />}>
         <View style={{ gap: 18 }}>
           <Header title={called('Bench press')} onBack={none}>
             <IconButton icon="trophy" label="Best weights" onPress={() => setSheet('question')} />
@@ -86,6 +92,7 @@ export default function Pieces() {
             <Button kind="pill" text="+30 s" onPress={none} />
             <Button kind="pill" text="Skip" onPress={none} />
           </View>
+          <Row title="Weight becomes 200 in 8 s" onPress={() => setTimeout(() => setWeight(200), 8000)} />
           <Row title="Long names" right={<Switch label="Long names" on={long} onChange={setLong} />} />
 
           <Chips
@@ -158,7 +165,7 @@ export default function Pieces() {
 
           <View style={{ gap: 10 }}>
             <View style={{ flexDirection: 'row', gap: 8 }}><Tile value="112" label="workouts this year" /><Tile value="58 min" label="usual workout" /></View>
-            <ChartCard title={called('Bench press')} side="Change" onSide={none}>
+            <ChartCard title={called('Bench press')} side="Change" onSide={() => setMessage({ text: 'Change' })}>
               <LineChart points={line([165, 165, 170, 170, 175, 180, 180, 185])} unit="lb" from="Oct 5" to="Today" />
             </ChartCard>
             <ChartCard title="Workouts each week" side="Goal is 3">
@@ -178,8 +185,8 @@ export default function Pieces() {
             </ChartCard>
             <ChartCard title="My body weight">
               <LineChart
-                points={line([171.6, 171.4, 171.5, 172, 172.3, 172.5, 172.9, 173.1, 173.4, 173.5])} unit="lb" from="Oct" to="Dec"
-                dots={[171.2, 172, 171, 172.6, 171.9, 172.9, 172.4, 173.8, 173, 173.9]}
+                points={line([171.6, 171.4, 171.5, 172, 172.3, 172.5, 172.9, 173.1, 173.4, 173.4871])} unit="lb" from="Oct" to="Dec"
+                dots={line([171.2, 172, 171, 172.6, 171.9, 172.9, 172.4, 173.8, 173, 173.9, 172.8, 173.3, 173.9], 5)}
               />
             </ChartCard>
             <ChartCard title="Time at each gym" side="Average visit">
@@ -209,10 +216,11 @@ export default function Pieces() {
             ))}
           </View>
           <LineChart points={line([185, 150, 140])} unit="lb" from="Oct 5" to="Today" />
+          <LineChart points={BREAK} unit="lb" from="Oct 5" to="Today" />
           <LineChart points={line([185])} unit="lb" from="Today" to="Today" />
           <Button kind="main" text="Not now" disabled onPress={none} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Stepper label="Weight" unit="kg" value={null} step={2.5} min={0} onChange={setWeight} />
+            <Stepper label="Weight" unit="kg" value={empty} step={2.5} min={0} onChange={setEmpty} />
             <Stepper label="Weight" unit="kg" value={1234.75} step={2.5} min={0} onChange={setWeight} />
           </View>
         </View>

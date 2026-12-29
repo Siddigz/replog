@@ -58,4 +58,9 @@ describe('weekPlates', () => {
   it('shows every day when there are more than the goal', () => {
     expect(weekPlates(['Mon', 'Tue', 'Thu', 'Sat'], 3)).toEqual(['Mon', 'Tue', 'Thu', 'Sat']);
   });
+
+  it('shortens the names when there are six or more plates', () => {
+    expect(weekPlates(['Mon', 'Tue'], 7)).toEqual(['Mo', 'Tu', null, null, null, null, null]);
+    expect(weekPlates(['Mon', 'Tue'], 5)).toEqual(['Mon', 'Tue', null, null, null]);
+  });
 });

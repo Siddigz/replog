@@ -2,8 +2,9 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { barChart, lineChart, nearest } from '../view/charts';
-import type { Point } from '../view/charts';
+import { barChart, firstLabel, lineChart, nearest } from '../view/charts';
+import type { Measured, Point } from '../view/charts';
+import { formatNumber } from '../view/numbers';
 import { Press } from './Button';
 import { Card } from './Card';
 import { Icon } from './Icon';
@@ -35,7 +36,7 @@ export function ChartCard({ title, side, onSide, children }: ChartCardProps) {
       <View style={styles.top}>
         <Text kind="strong" size={19} lines={2} style={styles.title}>{title}</Text>
         {side && (onSide
-          ? <Press onPress={onSide} hitSlop={14} style={styles.side}><Text kind="strong">{side}</Text><Icon name="forward" size={18} /></Press>
+          ? <Press onPress={onSide} style={styles.side}><Text kind="strong">{side}</Text><Icon name="forward" size={18} /></Press>
           : <Text colour="quiet">{side}</Text>)}
       </View>
       {children}
@@ -82,9 +83,9 @@ const useScale = () => Math.min(useWindowDimensions().fontScale, MAX_SCALE);
 
 interface LineChartProps {
   /** `detail` shows when the point is tapped, such as "Oct 5, 165 lb". */
-  points: { value: number; detail: string }[];
-  /** Measured values behind a smoothed line. The line then has no dots of its own. */
-  dots?: number[];
+  points: (Measured & { detail: string })[];
+  /** Measured values behind a smoothed line, which then has no dots of its own. There can be more or fewer than points. */
+  dots?: Measured[];
   unit: string;
   /** Under the first and the last point. */
   from: string;
@@ -95,17 +96,18 @@ export function LineChart({ points, dots = [], unit, from, to }: LineChartProps)
   const scale = useScale();
   if (points.length === 0) return null;
   const axis = 99;
-  const values = points.map((point) => point.value);
-  const place = (width: number) => lineChart(values, dots, { width, height: axis, right: 8 + 58 * scale });
+  const place = (width: number) => lineChart(points, dots, { width, height: axis, right: 8 + 58 * scale });
   const last = points.length - 1;
+  const now = `${formatNumber(points[last].value)} ${unit}`;
   return (
     <Plot
-      height={axis + 4 + 18 * scale} label={`${from} to ${to}, now ${values[last]} ${unit}`}
+      height={axis + 4 + 18 * scale} label={`${from} to ${to}, now ${now}`}
       places={(width) => place(width).line.map((point) => point.x)}
     >
       {(width, chosen) => {
         const { line, dots: loose } = place(width);
-        const falls = last > 0 && values[1] < values[0];
+        const first = formatNumber(points[0].value);
+        const beside = dots.length === 0 && last > 0 ? firstLabel(line, { width: first.length * 8.5 * scale, height: 18 * scale }, axis) : null;
         return (
           <>
             <Svg width={width} height={axis + 1}>
@@ -119,13 +121,9 @@ export function LineChart({ points, dots = [], unit, from, to }: LineChartProps)
                 <Circle key={i} cx={x} cy={y} r={i === chosen ? 6 : 4.1} fill={colours.gold} stroke={colours.card} strokeWidth={1.8} />
               ))}
             </Svg>
-            {dots.length === 0 && last > 0 && (
-              <Label x={line[0].x - 4} y={line[0].y + (falls ? 6 : -8 - 18 * scale)} at="start">
-                <Text size={14} colour="quiet">{values[0]}</Text>
-              </Label>
-            )}
+            {beside && <Label {...beside} at="start"><Text size={14} colour="quiet">{first}</Text></Label>}
             <Label x={line[last].x + 9} y={line[last].y - 10 * scale} at="start">
-              <Text size={15} kind="strong">{`${values[last]} ${unit}`}</Text>
+              <Text size={15} kind="strong">{now}</Text>
             </Label>
             <Label x={0} y={axis + 4} at="start"><Text size={13} colour="quiet">{from}</Text></Label>
             {last > 0 && <Label x={line[last].x} y={axis + 4}><Text size={13} colour="quiet">{to}</Text></Label>}
@@ -174,7 +172,7 @@ export function BarChart({ bars, goal, label }: BarChartProps) {
             {places.map(({ x, y, width: wide }, i) => {
               const { value, name, marked } = bars[i];
               return [
-                marked && <Label key={`value ${i}`} x={x + wide / 2} y={y - 18 * scale}><Text size={14} kind="strong">{value}</Text></Label>,
+                marked && <Label key={`value ${i}`} x={x + wide / 2} y={y - 18 * scale}><Text size={14} kind="strong">{formatNumber(value)}</Text></Label>,
                 name && <Label key={`name ${i}`} x={x + wide / 2} y={axis + 4}><Text size={13} colour="quiet">{name}</Text></Label>,
               ];
             })}
@@ -210,7 +208,8 @@ const styles = StyleSheet.create({
   card: { borderRadius: 18, paddingHorizontal: 15, paddingTop: 15, paddingBottom: 13 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 8 },
   title: { flexShrink: 1 },
-  side: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  // Large enough to press, without making the card taller.
+  side: { minHeight: 48, marginVertical: -12, flexDirection: 'row', alignItems: 'center', gap: 4 },
   label: { position: 'absolute' },
   middle: { width: 100, alignItems: 'center' },
   detail: { position: 'absolute', width: 180 },

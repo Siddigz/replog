@@ -20,7 +20,7 @@ export function Bar(props: BarProps) {
       )}>
         {weekPlates(done, goal).map((day, i) => (
           <View key={i} style={[styles.plate, styles.day, day ? styles.done : styles.open]}>
-            {day && <Text kind="title" size={21} colour="onRed" fit>{day}</Text>}
+            {day && <Text kind="title" size={day.length > 2 ? 21 : 19} colour="onRed" fit>{day}</Text>}
           </View>
         ))}
       </Sleeve>
@@ -70,7 +70,7 @@ const styles = StyleSheet.create({
   right: { width: 122, paddingLeft: 12, alignItems: 'flex-end' },
   sum: { textAlign: 'right' },
   plate: { flexShrink: 1, borderRadius: 8 },
-  day: { width: 44, height: 104, alignItems: 'center', justifyContent: 'center' },
+  day: { width: 44, height: 104, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'center' },
   done: { backgroundColor: colours.red },
   open: { borderWidth: 2, borderStyle: 'dashed', borderColor: colours.steel, backgroundColor: colours.background },
 });
