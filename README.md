@@ -50,6 +50,22 @@ To rebuild `src/library/exercises.json` after changing the picks, download the s
 node scripts/build-library.ts path/to/exercises.json
 ```
 
+## Exercise pictures
+
+The drawings come from [Everkinetic](https://github.com/everkinetic/data) and are shared under
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). They were recoloured for the dark
+screens, with the main muscle in red. `src/library/pictures.json` says which drawing each exercise
+uses, where the red goes, which gaps are see-through and whether lists show the end position.
+Exercises that the source has no drawing for show their equipment, drawn in
+`scripts/build-pictures.ts`.
+
+To rebuild `assets/exercises/` and `src/ui/pictures.ts` after changing it, run this with a folder
+outside the project. The original drawings are downloaded there if they are missing:
+
+```sh
+node scripts/build-pictures.ts path/to/drawings
+```
+
 ## FitNotes import
 
 To see what a FitNotes backup would import and how its exercise names match the library, without
