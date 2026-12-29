@@ -11,6 +11,7 @@ interface Picture {
 interface Shown {
   start: string;
   end: string | null;
+  list?: string;                        // 'end' where small pictures show the end position
 }
 
 const pictures: Record<string, Picture> = data.pictures;
@@ -60,10 +61,28 @@ test('every drawing from the source has a red area for each position', () => {
   }
 });
 
-// The phone's bundler only takes files that are named in the code, and Node cannot load them, so this reads the text.
-test('the app loads every picture and knows every exercise', () => {
-  const code = readFileSync(new URL('../ui/pictures.ts', import.meta.url), 'utf8');
-  const loaded = [...code.matchAll(/require\('\.\.\/\.\.\/assets\/exercises\/([^']+)'\)/g)].map((match) => match[1]);
-  expect(loaded.sort()).toEqual(files);
-  for (const { id } of library) expect(code, id).toContain(`'${id}': {`);
+test('small pictures show the start, or an end position that exists', () => {
+  const special = Object.entries(shown).filter(([, exercise]) => 'list' in exercise);
+  for (const [id, { end, list }] of special) {
+    expect(list, id).toBe('end');
+    expect(end, id).not.toBeNull();
+  }
+  expect(shown.Side_Lateral_Raise.list).toBe('end');
+  expect(shown['Barbell_Bench_Press_-_Medium_Grip'].list).toBeUndefined();
+});
+
+// The phone's bundler only takes files that are named in the code, and Node cannot load them, so these read the text.
+const code = readFileSync(new URL('../ui/pictures.ts', import.meta.url), 'utf8');
+
+test('the app loads every picture', () => {
+  const loaded = [...code.matchAll(/'([^']+)': require\('\.\.\/\.\.\/assets\/exercises\/([^']+)\.webp'\)/g)];
+  for (const [, key, file] of loaded) expect(key).toBe(file);
+  expect(loaded.map(([, , file]) => `${file}.webp`).sort()).toEqual(files);
+});
+
+test('the app shows the same start, end and list pictures as pictures.json', () => {
+  const lines = code.split('\n').filter((line) => line.includes('{ start: \''));
+  expect(lines).toEqual(Object.entries(shown).map(([id, { start, end, list }]) =>
+    `  '${id}': { start: '${start}', end: ${end === null ? null : `'${end}'`}, list: '${list === 'end' ? end : start}' },`));
+  expect(code).toContain('list: files[picture.list]');
 });

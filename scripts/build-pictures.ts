@@ -194,6 +194,7 @@ async function sourceFile(folder: string, name: string): Promise<string> {
 interface Shown {
   start: string;
   end: string | null;
+  list?: 'end';                         // small pictures show the end, where that tells the exercise apart better
 }
 
 /** The phone's bundler only takes files that are named in the code, so each one gets its own line. */
@@ -205,16 +206,20 @@ const files = {
 ${keys.map((key) => `  '${key}': require('../../assets/exercises/${key}.webp') as ImageSource,`).join('\n')}
 };
 
-const pictures: Record<string, { start: keyof typeof files; end: keyof typeof files | null }> = {
-${Object.entries(shown).map(([id, { start, end }]) =>
-    `  '${id}': { start: '${start}', end: ${end === null ? null : `'${end}'`} },`).join('\n')}
+const pictures: Record<string, {
+  start: keyof typeof files;
+  end: keyof typeof files | null;
+  list: keyof typeof files;
+}> = {
+${Object.entries(shown).map(([id, { start, end, list }]) =>
+    `  '${id}': { start: '${start}', end: ${end === null ? null : `'${end}'`}, list: '${list === 'end' ? end : start}' },`).join('\n')}
 };
 
-/** The drawings of a library exercise. Some have only one position. */
-export function pictureOf(exerciseId: string): { start: ImageSource; end: ImageSource | null } {
+/** The drawings of a library exercise. Some have only one position. \`list\` is the clearest one at a small size. */
+export function pictureOf(exerciseId: string): { start: ImageSource; end: ImageSource | null; list: ImageSource } {
   const picture = pictures[exerciseId];
   if (!picture) throw new Error(\`No picture for "\${exerciseId}"\`);
-  return { start: files[picture.start], end: picture.end && files[picture.end] };
+  return { start: files[picture.start], end: picture.end && files[picture.end], list: files[picture.list] };
 }
 `;
 }
