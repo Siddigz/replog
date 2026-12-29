@@ -1186,6 +1186,17 @@ describe('put checks its values', () => {
     await expect(store.put('machines', { exercise_id: 'legPress', photo: 'm1.jpg' })).rejects.toThrow(/Unknown column/);
   });
 
+  it('takes text of up to 2,000 characters', async () => {
+    await store.put('machines', { id: 'm', exercise_id: 'e', note: 'é'.repeat(2000) });
+    await expect(store.put('machines', { id: 'm', note: 'é'.repeat(2001) })).rejects.toThrow('machines.note');
+  });
+
+  it('takes a whole emoji and refuses half of one', async () => {
+    await store.put('gyms', { id: 'gymA', name: 'a💪b' });
+    await expect(store.put('gyms', { id: 'gymA', name: 'a\ud800b' })).rejects.toThrow('gyms.name');
+    await expect(store.put('gyms', { id: 'a\ud800b', name: 'a' })).rejects.toThrow('gyms.id');
+  });
+
   it('names the column and the value it refuses', async () => {
     await expect(store.put('gyms', { id: 'gymA', lat: 'north' })).rejects.toThrow('Bad value for gyms.lat: "north"');
     await expect(store.put('gyms', { id: 'gymA', lat: Infinity })).rejects.toThrow('Bad value for gyms.lat: Infinity');

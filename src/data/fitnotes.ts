@@ -6,6 +6,7 @@ import { convert, roundToStep } from '../core/units';
 import type { Db } from './db';
 import { machineGroups } from './machines';
 import { createStore, usesMachines } from './store';
+import { MAX_TEXT } from './values';
 
 /** The file is not a FitNotes backup, or is a damaged one. */
 export class NotFitnotesError extends Error {}
@@ -169,6 +170,9 @@ function moment(date: LocalDate, time: string, timeZone: string): number {
   return shown.length > 0 ? Math.min(...shown) : before;
 }
 
+/** Text as a column can hold it: without halves of emoji, also where it is cut. */
+const fitting = (text: string): string => text.toWellFormed().slice(0, MAX_TEXT).replace(/[\ud800-\udbff]$/, '');
+
 export async function importFitnotes(
   target: Db, data: FitnotesData, choices: Map<number, string | 'new' | 'skip'>, timeZone: string,
 ): Promise<{ sets: number; bodyWeights: number; skipped: number }> {
@@ -183,7 +187,7 @@ export async function importFitnotes(
   return target.transaction(async () => {
     const names = new Map<number, string>();
     for (const { id, name } of data.exercises) {
-      names.set(id, name);
+      names.set(id, fitting(name));
       const choice = choices.get(id);
       if (choice === undefined) throw new Error(`No choice for "${name}"`);
       if (choice === 'skip' || choice === 'new') continue;
@@ -200,8 +204,8 @@ export async function importFitnotes(
         throw new Error(`The exercise added for "${names.get(fitnotesId)}" was deleted. Choose another for it.`);
       }
       if (!found) {
-        const { name, measure } = data.exercises.find((e) => e.id === fitnotesId)!;
-        await store.put('exercises', { id, name, measure, kind: 'other', everywhere: 1, custom: 1 });
+        const { measure } = data.exercises.find((e) => e.id === fitnotesId)!;
+        await store.put('exercises', { id, name: names.get(fitnotesId)!, measure, kind: 'other', everywhere: 1, custom: 1 });
       }
       return id;
     }

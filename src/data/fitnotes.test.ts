@@ -297,6 +297,22 @@ describe('importFitnotes', () => {
     });
   });
 
+  it.each<[string, string, string]>([
+    ['shortens a name that is too long', 'x'.repeat(2001), 'x'.repeat(2000)],
+    ['never cuts an emoji in half', `${'x'.repeat(1999)}💪`, 'x'.repeat(1999)],
+    ['keeps an emoji that just fits', `${'x'.repeat(1998)}💪`, `${'x'.repeat(1998)}💪`],
+    ['cleans half an emoji', 'a\ud800b', 'a\ufffdb'],
+  ])('%s', async (_, name, stored) => {
+    const set = { date: '2026-03-02', weightLb: 20, reps: 5, seconds: null };
+    await importFitnotes(target, {
+      exercises: [{ id: 1, name, measure: 'reps', sets: 1 }, { id: 2, name, measure: 'reps', sets: 1 }],
+      sets: [{ ...set, id: 1, exerciseId: 1 }, { ...set, id: 2, exerciseId: 2 }],
+      bodyWeights: [],
+    }, map({ 1: 'new', 2: 'legPress' }), 'UTC');
+    expect((await row('exercises', 'fn-ex-1')).name).toBe(stored);
+    expect((await row('machines', 'fn-m-2')).name).toBe(stored);
+  });
+
   it('writes a hold with its seconds', async () => {
     await sourceExercise(1, 'Wall Hold', 1);
     await sourceSet(1, { reps: 0, duration_seconds: 75 });

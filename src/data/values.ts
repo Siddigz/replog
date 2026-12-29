@@ -17,6 +17,12 @@ const MUSCLES: Record<Muscle, true> = {
   quadriceps: true, shoulders: true, traps: true, triceps: true,
 };
 
+/**
+ * The most characters in any text column. A row with every column this long still fits in the online store's
+ * MAX_DATA, where a character can take 6 bytes, so that no row that is saved is too long to be backed up.
+ */
+export const MAX_TEXT = 2000;
+
 type Rule = (value: unknown) => boolean;
 
 const within = (allowed: object): Rule => (value) => typeof value === 'string' && Object.hasOwn(allowed, value);
@@ -92,7 +98,8 @@ export async function columnsOf(db: Db, table: string): Promise<Column[]> {
 }
 
 function ofType(value: unknown, type: string): boolean {
-  if (type === 'TEXT') return typeof value === 'string';
+  // Half an emoji would come back from a database as another character.
+  if (type === 'TEXT') return typeof value === 'string' && value.length <= MAX_TEXT && value.isWellFormed();
   return type === 'INTEGER' ? Number.isSafeInteger(value) : Number.isFinite(value);
 }
 
