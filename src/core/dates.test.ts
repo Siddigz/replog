@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, daysBetween, isLocalDate, mondayOf, toLocal } from './dates';
+import { addDays, daysBetween, isLocalDate, mondayOf, nextMidnight, toLocal } from './dates';
 
 describe('daysBetween', () => {
   it('counts whole days across daylight saving', () => {
@@ -49,5 +49,23 @@ describe('toLocal', () => {
     const midnight = Date.UTC(2026, 11, 22, 5);
     expect(toLocal(midnight, 'America/New_York')).toEqual({ date: '2026-12-22', minute: 0 });
     expect(toLocal(midnight - 1, 'America/New_York')).toEqual({ date: '2026-12-21', minute: 23 * 60 + 59 });
+  });
+});
+
+describe('nextMidnight', () => {
+  const next = (now: string, timeZone: string) => new Date(nextMidnight(Date.parse(now), timeZone)).toISOString();
+
+  it.each([
+    ['an ordinary day', '2026-12-22T04:30:20.500Z', 'America/New_York', '2026-12-22T05:00:00.000Z'],
+    ['midnight itself', '2026-12-22T05:00:00Z', 'America/New_York', '2026-12-23T05:00:00.000Z'],
+    ['a moment before midnight', '2026-12-22T04:59:59.999Z', 'America/New_York', '2026-12-22T05:00:00.000Z'],
+    ['a day of 23 hours', '2026-03-08T05:30:00Z', 'America/New_York', '2026-03-09T04:00:00.000Z'],
+    ['a day of 25 hours', '2026-11-01T04:30:00Z', 'America/New_York', '2026-11-02T05:00:00.000Z'],
+    ['a clock change of half an hour', '2026-04-04T13:30:00Z', 'Australia/Lord_Howe', '2026-04-05T13:30:00.000Z'],
+    // In Cairo the clock goes from midnight to 1:00 in April, and from midnight back to 23:00 in October.
+    ['a day that starts at 1:00', '2026-04-23T12:00:00Z', 'Africa/Cairo', '2026-04-23T22:00:00.000Z'],
+    ['an evening with 23:00 twice', '2026-10-29T12:00:00Z', 'Africa/Cairo', '2026-10-29T22:00:00.000Z'],
+  ])('is right on %s', (_, now, timeZone, expected) => {
+    expect(next(now, timeZone)).toBe(expected);
   });
 });

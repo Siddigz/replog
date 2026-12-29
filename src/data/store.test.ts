@@ -1352,6 +1352,129 @@ describe('hideAt', () => {
   });
 });
 
+describe('moveWorkout', () => {
+  const machineIds = async () => (await live('sets')).map((set) => set.machine_id);
+  const at = async (gymId: string | null, exerciseId = 'legPress') =>
+    (await store.machinesAt(exerciseId, gymId)).map(({ id }) => id);
+  const named = (id: string, gymId: string) => store.put('machines', { id, exercise_id: 'legPress', name: 'Press 1' })
+    .then(() => store.put('machine_gyms', { machine_id: id, gym_id: gymId }));
+
+  beforeEach(() => workout('w'));
+
+  it.each(['gymA', null])('gives one machine at the new gym with every set, from %s', async (gymId) => {
+    await store.put('workouts', { id: 'w', gym_id: gymId });
+    await log('w', 'legPress');
+    clock = 2000;
+    await store.moveWorkout('w', 'gymB');
+    await log('w', 'legPress');
+    const [first, second] = await machineIds();
+    expect(second).toBe(first);
+    expect(await at('gymB')).toEqual([first]);
+    expect(await at('gymA')).toEqual([]);
+    expect(await at(null)).toEqual([]);
+    expect(await weights('legPress', first as string)).toEqual([[100, 100]]);
+    expect(await availableIds('gymA')).not.toContain('legPress');
+    expect(await availableIds('gymB')).toContain('legPress');
+    expect(await store.get('workouts', 'w')).toMatchObject({ gym_id: 'gymB' });
+  });
+
+  it('leaves older history at the old gym alone', async () => {
+    await workout('old');
+    const old = await machineOf(await log('old', 'legPress', { weight: 80 }));
+    clock = 2000;
+    await log('w', 'legPress');
+    await store.moveWorkout('w', 'gymB');
+    expect(await at('gymA')).toEqual([old]);
+    expect(await weights('legPress', old)).toEqual([[80]]);
+    expect(await availableIds('gymA')).toContain('legPress');
+    expect(await weights('legPress', (await at('gymB'))[0])).toEqual([[100]]);
+  });
+
+  it('keeps the sets of a named machine on it, and puts it at the new gym', async () => {
+    await named('press', 'gymA');
+    await log('w', 'legPress', { machineId: 'press' });
+    await store.moveWorkout('w', 'gymB');
+    expect(await machineIds()).toEqual(['press']);
+    expect(await at('gymB')).toEqual(['press']);
+    expect(await at('gymA')).toEqual(['press']);              // the owner put it there
+  });
+
+  it('takes a named machine out of the old gym when only this workout put it there', async () => {
+    await named('press', 'gymB');
+    await log('w', 'legPress', { machineId: 'press' });
+    await store.moveWorkout('w', 'gymB');
+    expect([await at('gymA'), await at('gymB')]).toEqual([[], ['press']]);
+    expect(await availableIds('gymA')).not.toContain('legPress');
+  });
+
+  it('keeps the sets of a machine that was named during the workout, or merged into a named one', async () => {
+    const first = await machineOf(await log('w', 'legPress'));
+    await store.put('machines', { id: first, name: 'Press 2' });
+    await named('press', 'gymA');
+    const second = await machineOf(await log('w', 'legPress'));
+    expect(second).not.toBe(first);
+    await store.mergeMachines(second, 'press');
+    await store.moveWorkout('w', 'gymB');
+    expect(await machineIds()).toEqual([first, second]);
+    expect((await at('gymB')).sort()).toEqual([first, 'press'].sort());
+  });
+
+  it('keeps what another workout at the old gym also used', async () => {
+    const machine = await machineOf(await log('w', 'legPress'));
+    await workout('other');
+    await log('other', 'legPress');
+    await store.moveWorkout('w', 'gymB');
+    expect(await at('gymA')).toEqual([machine]);
+    expect(await availableIds('gymA')).toContain('legPress');
+  });
+
+  it('keeps a machine the owner wrote a note on, and one another was merged into', async () => {
+    const machine = await machineOf(await log('w', 'legPress'));
+    await store.put('machines', { id: machine, note: 'Seat 4' });
+    const cable = await machineOf(await log('w', 'pulldown'));
+    await store.put('machines', { id: 'other', exercise_id: 'pulldown' });
+    await store.mergeMachines('other', cable);
+    await store.moveWorkout('w', 'gymB');
+    expect(await at('gymA')).toEqual([machine]);
+    expect(await at('gymA', 'pulldown')).toEqual([cable]);
+  });
+
+  it('hides an exercise again that was hidden at the old gym', async () => {
+    await store.hideAt('bench', null, 'gymA');
+    await log('w', 'bench');
+    expect(await availableIds('gymA')).toContain('bench');
+    await store.moveWorkout('w', 'gymB');
+    expect(await availableIds('gymA')).not.toContain('bench');
+  });
+
+  it('can go there and back any number of times', async () => {
+    await log('w', 'legPress');
+    for (const gymId of ['gymB', 'gymA', 'gymB', 'gymA', 'gymB']) {
+      clock += 1000;
+      await store.moveWorkout('w', gymId);
+      const other = gymId === 'gymA' ? 'gymB' : 'gymA';
+      expect(await at(gymId)).toEqual(await machineIds());
+      expect([await at(other), await at(null)]).toEqual([[], []]);
+      expect(await availableIds(other)).not.toContain('legPress');
+    }
+    expect((await live('machines')).filter(({ exercise_id }) => exercise_id === 'legPress')).toHaveLength(1);
+  });
+
+  it('changes nothing when it is already there', async () => {
+    await log('w', 'legPress');
+    const before = [await rows('sets'), await rows('machines'), await rows('workouts')];
+    await store.moveWorkout('w', 'gymA');
+    expect([await rows('sets'), await rows('machines'), await rows('workouts')]).toEqual(before);
+  });
+
+  it('moves everything or nothing', async () => {
+    await log('w', 'legPress');
+    const before = [await rows('sets'), await rows('machines'), await rows('workouts'), await rows('exercise_gyms')];
+    await expect(newStore(failingOn('UPDATE "sets"')).moveWorkout('w', 'gymB')).rejects.toThrow('disk full');
+    expect([await rows('sets'), await rows('machines'), await rows('workouts'), await rows('exercise_gyms')]).toEqual(before);
+  });
+});
+
 describe('setsWith', () => {
   it('lists every set with its date, oldest first, in the unit asked', async () => {
     await workout('late', 'gymA', '2026-03-05');

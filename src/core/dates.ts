@@ -43,3 +43,16 @@ export function toLocal(ms: number, timeZone: string): { date: LocalDate; minute
     minute: Number(parts.hour) * 60 + Number(parts.minute),
   };
 }
+
+/** The moment the next calendar day starts in a time zone. */
+export function nextMidnight(now: number, timeZone: string): number {
+  const MINUTE = 60_000;
+  const today = toLocal(now, timeZone);
+  // A clock change today makes this land a little before or after midnight.
+  const guess = Math.floor(now / MINUTE) * MINUTE + (1440 - today.minute) * MINUTE;
+  const there = toLocal(guess, timeZone);
+  if (there.date === today.date) return guess + (1440 - there.minute) * MINUTE;
+  const midnight = guess - there.minute * MINUTE;
+  // In some places a clock change skips midnight itself.
+  return toLocal(midnight, timeZone).date === today.date ? guess : midnight;
+}
