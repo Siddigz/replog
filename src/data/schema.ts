@@ -45,13 +45,13 @@ export const SCHEMA = MIGRATIONS.length;
 
 /** Brings the database up to the latest version. */
 export async function migrate(db: Db): Promise<void> {
-  await db.transaction(async () => {
-    const [{ user_version: version }] = await db.all<{ user_version: number }>('PRAGMA user_version');
+  await db.transaction(async (tx) => {
+    const [{ user_version: version }] = await tx.all<{ user_version: number }>('PRAGMA user_version');
     if (version > MIGRATIONS.length) {
       throw new Error(`The database is version ${version}, newer than this app knows`);
     }
     if (version === MIGRATIONS.length) return;
-    for (const statement of MIGRATIONS.slice(version).flat()) await db.run(statement);
-    await db.run(`PRAGMA user_version = ${MIGRATIONS.length}`);
+    for (const statement of MIGRATIONS.slice(version).flat()) await tx.run(statement);
+    await tx.run(`PRAGMA user_version = ${MIGRATIONS.length}`);
   });
 }

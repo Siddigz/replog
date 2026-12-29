@@ -9,6 +9,7 @@ import { createStore } from './store';
 import type { Store } from './store';
 import { backupStatus, restoreCopy, syncNow } from './sync';
 import { exportJson, importJson } from './transfer';
+import { watchDb } from './watchDb';
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 0, 10);
@@ -151,10 +152,11 @@ describe('syncNow', () => {
   });
 
   it('sends and receives over 1,200 rows in pages, and a new device ends equal', async () => {
-    await db.transaction(async () => {
-      for (let i = 0; i < 1201; i++) await store.put('gyms', { id: `g${i}`, name: `é${i}` });
-      await store.put('visits', { id: 'v', gym_id: 'g1', arrived_at: 5 });
-      await store.remove('gyms', 'g7');
+    await db.transaction(async (tx) => {
+      const inside = newStore(tx);
+      for (let i = 0; i < 1201; i++) await inside.put('gyms', { id: `g${i}`, name: `é${i}` });
+      await inside.put('visits', { id: 'v', gym_id: 'g1', arrived_at: 5 });
+      await inside.remove('gyms', 'g7');
     });
     const online = fakeOnline();
     expect(await sync(online)).toEqual({ ok: true });
@@ -171,9 +173,9 @@ describe('syncNow', () => {
     let depth = 0;
     const watching: Db = {
       ...db,
-      transaction: (work) => db.transaction(async () => {
+      transaction: (work) => db.transaction(async (tx) => {
         depth++;
-        try { return await work(); } finally { depth--; }
+        try { return await work(tx); } finally { depth--; }
       }),
     };
     await store.put('gyms', { id: 'a', name: 'a' });
@@ -359,11 +361,9 @@ describe('syncNow', () => {
     const online = fakeOnline();
     online.accept([gym('a'), gym('b')]);
     let inserts = 0;
-    const failing: Db = {
-      ...db,
-      run: (sql, params) => (sql.includes('INTO "gyms"') && ++inserts > 1
-        ? Promise.reject(new Error('disk full')) : db.run(sql, params)),
-    };
+    const failing = watchDb(db, ({ sql }) => {
+      if (sql.includes('INTO "gyms"') && ++inserts > 1) throw new Error('disk full');
+    });
     await expect(sync(online, failing)).rejects.toThrow('disk full');
     expect(await db.all('SELECT * FROM gyms')).toEqual([]);
     expect(await sync(online)).toEqual({ ok: true });
@@ -415,10 +415,11 @@ describe('syncNow', () => {
       ['is too long for the store', 'x'.repeat(MAX_DATA)],
       ['would be refused by other devices', 'x'.repeat(2001)],
     ])('that %s does not hold back the others and keeps waiting', async (_, name) => {
-      await db.transaction(async () => {
+      await db.transaction(async (tx) => {
+        const inside = newStore(tx);
         // More of them than fit in one request.
-        for (let i = 0; i <= PAGE; i++) await store.put('gyms', { id: `a${i}`, name: 'a' });
-        await store.put('gyms', { id: 'z', name: 'z' });
+        for (let i = 0; i <= PAGE; i++) await inside.put('gyms', { id: `a${i}`, name: 'a' });
+        await inside.put('gyms', { id: 'z', name: 'z' });
       });
       await db.run("UPDATE gyms SET name = ? WHERE id <> 'z'", [name]);
       const online = fakeOnline();

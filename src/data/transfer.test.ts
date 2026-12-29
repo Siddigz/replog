@@ -7,6 +7,8 @@ import { createStore } from './store';
 import type { Store } from './store';
 import { BadBackupError, exportCsv, exportJson, importJson, mergeRows } from './transfer';
 import type { Row } from './transfer';
+import { watchDb } from './watchDb';
+import type { Statement } from './watchDb';
 
 let db: Db;
 let store: Store;
@@ -87,24 +89,8 @@ async function refuses(text: string, message: RegExp = /damaged/): Promise<void>
 
 /** The database, noting every statement sent to it. */
 function watched(on: Db) {
-  const seen: { sql: string; params: number; inTransaction: boolean }[] = [];
-  let depth = 0;
-  const note = (sql: string, params: SqlValue[] = []) => {
-    seen.push({ sql, params: params.length, inTransaction: depth > 0 });
-  };
-  const watching: Db = {
-    run: (sql, params) => (note(sql, params), on.run(sql, params)),
-    all: <T>(sql: string, params?: SqlValue[]) => (note(sql, params), on.all<T>(sql, params)),
-    transaction: (work) => on.transaction(async () => {
-      depth++;
-      try {
-        return await work();
-      } finally {
-        depth--;
-      }
-    }),
-  };
-  return { db: watching, seen };
+  const seen: Statement[] = [];
+  return { db: watchDb(on, (statement) => { seen.push(statement); }), seen };
 }
 
 const gym = (id: string, more: Partial<Record<string, SqlValue>> = {}): Row =>
@@ -490,10 +476,9 @@ describe('importJson', () => {
   it('leaves the database unchanged when writing fails part way', async () => {
     const text = await spoiled(() => {});
     const before = await everything();
-    const failing: Db = {
-      ...db,
-      run: (sql, params) => (sql.includes('"settings"') ? Promise.reject(new Error('disk full')) : db.run(sql, params)),
-    };
+    const failing = watchDb(db, ({ call, sql }) => {
+      if (call === 'run' && sql.includes('"settings"')) throw new Error('disk full');
+    });
     await expect(importJson(failing, text)).rejects.toThrow('disk full');
     expect(await everything()).toEqual(before);
   });
@@ -530,10 +515,9 @@ describe('mergeRows', () => {
 
   it('writes none of the rows when writing fails part way', async () => {
     let inserts = 0;
-    const failing: Db = {
-      ...db,
-      run: (sql, params) => (++inserts > 1 ? Promise.reject(new Error('disk full')) : db.run(sql, params)),
-    };
+    const failing = watchDb(db, ({ call }) => {
+      if (call === 'run' && ++inserts > 1) throw new Error('disk full');
+    });
     await expect(mergeRows(failing, 'gyms', [gym('a'), gym('b')])).rejects.toThrow('disk full');
     expect((await everything()).gyms).toEqual([]);
   });
@@ -543,7 +527,7 @@ describe('mergeRows', () => {
     const { db: watching, seen } = watched(db);
     expect(await mergeRows(watching, 'gyms', rows)).toEqual({ added: 2500, updated: 0 });
     expect(seen.filter((statement) => statement.sql.startsWith('SELECT')).length).toBeLessThan(10);
-    expect(Math.max(...seen.map((statement) => statement.params))).toBeLessThanOrEqual(999);
+    expect(Math.max(...seen.map((statement) => statement.params.length))).toBeLessThanOrEqual(999);
     expect(await mergeRows(db, 'gyms', rows)).toEqual({ added: 0, updated: 0 });
   });
 });

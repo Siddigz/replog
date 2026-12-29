@@ -171,18 +171,18 @@ const newStore = (db: Db, now: () => number): Store =>
 
 /** What to send next, or null when all is done. `received` tells that the online store has nothing more. */
 function nextRequest(db: Db, now: () => number, received: boolean): Promise<SyncRequest | null> {
-  return db.transaction(async () => {
+  return db.transaction(async (tx) => {
     // Only now, since the set, its workout and the machine can come in different pages.
-    if (received) await reviveMachines(db, newStore(db, now));
-    const changes = await unsent(db);
-    const { waiting } = await waitingRows(db, null);
-    const local = await readLocal(db);
-    if (waiting > 0 && local.waiting_since === undefined) await setLocal(db, 'waiting_since', now());
+    if (received) await reviveMachines(tx, newStore(tx, now));
+    const changes = await unsent(tx);
+    const { waiting } = await waitingRows(tx, null);
+    const local = await readLocal(tx);
+    if (waiting > 0 && local.waiting_since === undefined) await setLocal(tx, 'waiting_since', now());
     if (received && changes.length === 0) {
       // With a row that could not be sent, the backup is not complete.
       if (waiting === 0) {
-        await setLocal(db, 'last_sync', now());
-        await db.run("DELETE FROM local WHERE key = 'waiting_since'");
+        await setLocal(tx, 'last_sync', now());
+        await tx.run("DELETE FROM local WHERE key = 'waiting_since'");
       }
       return null;
     }
@@ -196,28 +196,28 @@ async function takeIn(db: Db, request: SyncRequest, reply: unknown): Promise<boo
   const { store, next, changes, more } = reply as Partial<SyncReply>;
   if (typeof store !== 'string' || store === '' || (request.store !== null && store !== request.store)
     || !Number.isSafeInteger(next) || next! < request.since || typeof more !== 'boolean') throw new SyncError('server');
-  // All checked before the transaction: a set logged meanwhile can join it, and would be undone with it.
+  // All checked before the transaction, so that a set logged meanwhile waits less.
   const received = await readChanges(db, changes);
   // Without a higher number the same page would come for ever.
   if ((more || received.length > 0) && next === request.since) throw new SyncError('server');
   const sent = await readChanges(db, request.changes);
-  await db.transaction(async () => {
+  await db.transaction(async (tx) => {
     // The online store has the rows of the request too. One edited since then is newer, and stays unsent.
     for (const { table, rows, columns } of [...sent, ...received]) {
-      await writeRows(db, table, rows, columns, 0);
+      await writeRows(tx, table, rows, columns, 0);
     }
-    await setLocal(db, 'store', store);
-    await setLocal(db, 'since', next!);
+    await setLocal(tx, 'store', store);
+    await setLocal(tx, 'since', next!);
   });
   return more;
 }
 
 /** Starts over with a store that has not got this device's rows. */
 function startOver(db: Db, store: string): Promise<void> {
-  return db.transaction(async () => {
-    for (const table of TABLES) await db.run(`UPDATE "${table}" SET dirty = 1`);
-    await setLocal(db, 'store', store);
-    await setLocal(db, 'since', 0);
+  return db.transaction(async (tx) => {
+    for (const table of TABLES) await tx.run(`UPDATE "${table}" SET dirty = 1`);
+    await setLocal(tx, 'store', store);
+    await setLocal(tx, 'since', 0);
   });
 }
 
@@ -260,12 +260,12 @@ export async function syncNow(db: Db, deps: SyncDeps): Promise<SyncResult> {
 export function backupStatus(
   db: Db, now: number,
 ): Promise<{ lastBackup: number | null; waiting: number; warn: boolean }> {
-  return db.transaction(async () => {
-    const local = await readLocal(db);
+  return db.transaction(async (tx) => {
+    const local = await readLocal(tx);
     const lastBackup = local.last_sync === undefined ? null : Number(local.last_sync);
     // Library exercises and FitNotes rows are dated 0, which says nothing about how long they have waited.
     const { waiting, oldest } = await waitingRows(
-      db, local.waiting_since === undefined ? null : Number(local.waiting_since));
+      tx, local.waiting_since === undefined ? null : Number(local.waiting_since));
     // Without a complete sync yet, the wait starts at the first try: imported rows can be years old.
     const since = lastBackup ?? (local.waiting_since === undefined ? Infinity : Number(local.waiting_since));
     const warn = oldest !== null && now - Math.max(oldest, since) >= WARN_AFTER;
@@ -295,12 +295,12 @@ export async function restoreCopy(db: Db, deps: SyncDeps, copyId: number): Promi
   }
 
   const copied = await readChanges(db, changes);
-  return db.transaction(async () => {
-    const store = newStore(db, deps.now);
+  return db.transaction(async (tx) => {
+    const store = newStore(tx, deps.now);
     let restored = 0;
     for (const { table, rows } of copied) {
       const live = new Set(
-        (await db.all<{ id: string }>(`SELECT id FROM "${table}" WHERE deleted = 0`)).map(({ id }) => id));
+        (await tx.all<{ id: string }>(`SELECT id FROM "${table}" WHERE deleted = 0`)).map(({ id }) => id));
       for (const row of rows) {
         if (row.deleted || live.has(row.id)) continue;
         await store.put(table, row);

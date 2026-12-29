@@ -103,7 +103,22 @@ const toSession = (sets: SetRow[], unit: Unit): PastSession => ({
   })),
 });
 
-export function createStore(db: Db, deps: { now(): number; newId(): string }): Store {
+interface Deps { now(): number; newId(): string }
+
+/** The store and the steps its calls are made of. Inside a transaction they are made again from its `tx`. */
+interface Steps extends Store {
+  write(table: string, row: { id?: string } & Record<string, SqlValue>, updatedAt: number): Promise<string>;
+  unnamedMachine(exerciseId: string, gymId: string | null): Promise<string>;
+  linkMachine(machineId: string, gymId: string): Promise<void>;
+  makeAvailable(exerciseId: string, gymId: string): Promise<void>;
+}
+
+export function createStore(db: Db, deps: Deps): Store {
+  const { write, unnamedMachine, linkMachine, makeAvailable, ...store } = createSteps(db, deps);
+  return store;
+}
+
+function createSteps(db: Db, deps: Deps): Steps {
   /** As `put`, with the time of the change given. A row already there is dated after its last change. */
   async function write(
     table: string, row: { id?: string } & Record<string, SqlValue>, updatedAt: number,
@@ -114,9 +129,9 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     const unknown = Object.keys(row).find((column) => column !== 'dirty' && !known.some(({ name }) => name === column));
     if (unknown !== undefined) throw new Error(`Unknown column: ${table}.${unknown}`);
 
-    return db.transaction(async () => {
+    return db.transaction(async (tx) => {
       const id = row.id ?? pairId(table, row) ?? deps.newId();
-      const [held] = await db.all<{ updated_at: number }>(`SELECT updated_at FROM "${table}" WHERE id = ?`, [id]);
+      const [held] = await tx.all<{ updated_at: number }>(`SELECT updated_at FROM "${table}" WHERE id = ?`, [id]);
       // A new barbell exercise shows plates until the owner turns them off.
       const start: Record<string, SqlValue> =
         table === 'exercises' && !held && row.kind === 'barbell' ? { plates: 1 } : {};
@@ -135,13 +150,13 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
       const params = Object.values(values);
       if (held) {
         const changes = columns.map((column) => `${column} = ?`).join(', ');
-        await db.run(`UPDATE "${table}" SET ${changes} WHERE id = ?`, [...params, id]);
+        await tx.run(`UPDATE "${table}" SET ${changes} WHERE id = ?`, [...params, id]);
       } else {
         const marks = columns.map(() => '?').join(', ');
-        await db.run(`INSERT INTO "${table}" (${columns.join(', ')}) VALUES (${marks})`, params);
+        await tx.run(`INSERT INTO "${table}" (${columns.join(', ')}) VALUES (${marks})`, params);
       }
       // Only some columns may be given, so the row is checked as it has become. A problem undoes the write.
-      const [saved] = await db.all<Record<string, SqlValue>>(`SELECT * FROM "${table}" WHERE id = ?`, [id]);
+      const [saved] = await tx.all<Record<string, SqlValue>>(`SELECT * FROM "${table}" WHERE id = ?`, [id]);
       const problem = problemWith(table, saved);
       if (problem) throw new Error(`Bad row for ${table}: ${problem}`);
       return id;
@@ -159,10 +174,10 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
 
   async function remove(table: string, id: string): Promise<void> {
     checkTable(table);
-    await db.transaction(async () => {
+    await db.transaction(async (tx) => {
       // A set logged after a machine's deletion brings it back, so one dated in the future must not count as such.
-      const lastSet = table === 'machines' ? (await lastSetTimes(db)).get(id) ?? 0 : 0;
-      await db.run(
+      const lastSet = table === 'machines' ? (await lastSetTimes(tx)).get(id) ?? 0 : 0;
+      await tx.run(
         `UPDATE "${table}" SET deleted = 1, updated_at = MAX(?, updated_at + 1), dirty = 1 WHERE id = ?`,
         [Math.max(deps.now(), lastSet), id]);
     });
@@ -293,6 +308,10 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
   };
 
   return {
+    write,
+    unnamedMachine,
+    linkMachine,
+    makeAvailable,
     put,
     get,
     remove,
@@ -307,7 +326,8 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     },
 
     logSet(set) {
-      return db.transaction(async () => {
+      return db.transaction(async (tx) => {
+        const { get, put, unnamedMachine, linkMachine, makeAvailable } = createSteps(tx, deps);
         const workout = await get<{ gym_id: string | null }>('workouts', set.workoutId);
         if (!workout) throw new Error(`No workout ${set.workoutId}`);
         const exercise = await get<{ kind: Kind }>('exercises', set.exerciseId);
@@ -316,7 +336,7 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
 
         let machineId = set.machineId;
         if (machineId !== null) {
-          const group = (await machineGroups(db, set.exerciseId)).get(machineId);
+          const group = (await machineGroups(tx, set.exerciseId)).get(machineId);
           if (!group || group.end.deleted) {
             throw new Error(`No machine ${machineId} for exercise ${set.exerciseId}`);
           }
@@ -328,7 +348,7 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
           await makeAvailable(set.exerciseId, gymId);
         }
 
-        const [{ position }] = await db.all<{ position: number }>(
+        const [{ position }] = await tx.all<{ position: number }>(
           'SELECT COALESCE(MAX(position) + 1, 0) AS position FROM sets WHERE workout_id = ?', [set.workoutId]);
         return put('sets', {
           workout_id: set.workoutId, exercise_id: set.exerciseId, machine_id: machineId, position,
@@ -384,9 +404,10 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     },
 
     hideAt(exerciseId, machineId, gymId) {
-      return db.transaction(async () => {
+      return db.transaction(async (tx) => {
+        const { get, put, remove, machinesAt } = createSteps(tx, deps);
         if (machineId !== null) {
-          const group = (await machineGroups(db, exerciseId)).get(machineId);
+          const group = (await machineGroups(tx, exerciseId)).get(machineId);
           if (!group) throw new Error(`No machine ${machineId} for exercise ${exerciseId}`);
           for (const { id } of group.machines) {
             const linkId = pairId('machine_gyms', { machine_id: id, gym_id: gymId })!;
@@ -424,7 +445,8 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
     },
 
     mergeMachines(from, into) {
-      return db.transaction(async () => {
+      return db.transaction(async (tx) => {
+        const { get, put } = createSteps(tx, deps);
         if (from === into) throw new Error('A machine cannot be merged into itself');
         const machine = async (id: string) => {
           const found = await get<{ exercise_id: string }>('machines', id);
@@ -436,16 +458,17 @@ export function createStore(db: Db, deps: { now(): number; newId(): string }): S
           throw new Error('Machines of different exercises cannot be merged');
         }
         // Joining a machine that was itself merged into a deleted one would hide the sets.
-        if ((await machineGroups(db, exerciseId)).get(into)!.end.deleted) throw new Error(`No machine ${into}`);
+        if ((await machineGroups(tx, exerciseId)).get(into)!.end.deleted) throw new Error(`No machine ${into}`);
 
         await put('machines', { id: from, merged_into: into });
       });
     },
 
     seedLibrary() {
-      return db.transaction(async () => {
+      return db.transaction(async (tx) => {
+        const { write } = createSteps(tx, deps);
         // Deleted rows count as present, so that a deletion stays.
-        const present = new Set((await db.all<{ id: string }>('SELECT id FROM exercises')).map((row) => row.id));
+        const present = new Set((await tx.all<{ id: string }>('SELECT id FROM exercises')).map((row) => row.id));
         for (const exercise of library) {
           if (present.has(exercise.id)) continue;
           // Older than any edit, so that restoring a backup brings the owner's changes back.

@@ -176,15 +176,15 @@ const fitting = (text: string): string => text.toWellFormed().slice(0, MAX_TEXT)
 export async function importFitnotes(
   target: Db, data: FitnotesData, choices: Map<number, string | 'new' | 'skip'>, timeZone: string,
 ): Promise<{ sets: number; bodyWeights: number; skipped: number }> {
-  // A clock at 0 makes any later edit of an imported row newer than the import. Every id is given.
-  const store = createStore(target, {
-    now: () => 0,
-    newId: () => { throw new Error('An imported row has no id'); },
-  });
-  const find = async (table: string, id: string): Promise<{ deleted: number } | undefined> =>
-    (await target.all<{ deleted: number }>(`SELECT deleted FROM ${table} WHERE id = ?`, [id]))[0];
+  return target.transaction(async (tx) => {
+    // A clock at 0 makes any later edit of an imported row newer than the import. Every id is given.
+    const store = createStore(tx, {
+      now: () => 0,
+      newId: () => { throw new Error('An imported row has no id'); },
+    });
+    const find = async (table: string, id: string): Promise<{ deleted: number } | undefined> =>
+      (await tx.all<{ deleted: number }>(`SELECT deleted FROM ${table} WHERE id = ?`, [id]))[0];
 
-  return target.transaction(async () => {
     const names = new Map<number, string>();
     for (const { id, name } of data.exercises) {
       names.set(id, fitting(name));
@@ -219,7 +219,7 @@ export async function importFitnotes(
       const ready = machines.get(fitnotesId);
       if (ready !== undefined) return ready;
 
-      const groups = await machineGroups(target);
+      const groups = await machineGroups(tx);
       let machineId = `fn-m-${fitnotesId}`;
       let group = groups.get(machineId);
       // Matched to another exercise earlier, or moved to one. That machine keeps its sets, and another is used.
@@ -234,7 +234,7 @@ export async function importFitnotes(
       } else {
         // The sets would not be seen on a deleted machine, or on one merged into a deleted one. The time is
         // just newer than the deletion's, so that syncing cannot bring the deletion back.
-        await target.run(
+        await tx.run(
           'UPDATE machines SET deleted = 0, updated_at = updated_at + 1, dirty = 1 WHERE id IN (?, ?) AND deleted = 1',
           [machineId, group.end.id]);
       }
@@ -259,7 +259,7 @@ export async function importFitnotes(
         const id = `fn-set-${set.id}`;
         const skipped = choices.get(set.exerciseId) === 'skip';
         if (skipped) added.skipped++;
-        const [present] = await target.all<{ position: number }>('SELECT position FROM sets WHERE id = ?', [id]);
+        const [present] = await tx.all<{ position: number }>('SELECT position FROM sets WHERE id = ?', [id]);
         // A set already there keeps its place; one added by a later backup goes after it.
         position = present ? present.position : position + 1;
         if (present || skipped) continue;
@@ -270,7 +270,7 @@ export async function importFitnotes(
 
         const exerciseId = await exerciseFor(set.exerciseId);
         // Sets reordered or added by hand since an earlier import may hold this place.
-        const [{ taken, highest }] = await target.all<{ taken: number | null; highest: number }>(
+        const [{ taken, highest }] = await tx.all<{ taken: number | null; highest: number }>(
           'SELECT MAX(position = ?) AS taken, MAX(position) AS highest FROM sets WHERE workout_id = ?',
           [position, workoutId]);
         if (taken) position = highest + 1;

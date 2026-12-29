@@ -117,18 +117,18 @@ export async function writeRows(
 export async function mergeRows(db: Db, table: string, rows: Row[]): Promise<Counts> {
   // The table name goes into the SQL text, so only names from the schema are let through.
   if (!TABLES.includes(table)) throw new BadBackupError(`Unknown table: ${table}`);
-  return db.transaction(async () => {
-    const columns = await columnsOf(db, table);
-    return writeRows(db, table, checkRows(table, rows, columns), columns, 1);
+  return db.transaction(async (tx) => {
+    const columns = await columnsOf(tx, table);
+    return writeRows(tx, table, checkRows(table, rows, columns), columns, 1);
   });
 }
 
 export function exportJson(db: Db): Promise<string> {
-  return db.transaction(async () => {
+  return db.transaction(async (tx) => {
     const tables: Record<string, unknown[]> = {};
     for (const table of TABLES) {
-      const names = (await columnsOf(db, table)).map(({ name }) => `"${name}"`);
-      tables[table] = await db.all(`SELECT ${names.join(', ')} FROM "${table}" ORDER BY id`);
+      const names = (await columnsOf(tx, table)).map(({ name }) => `"${name}"`);
+      tables[table] = await tx.all(`SELECT ${names.join(', ')} FROM "${table}" ORDER BY id`);
     }
     return JSON.stringify({ app: APP, version: VERSION, tables });
   });
@@ -157,17 +157,17 @@ function readTables(text: string): Record<string, unknown> {
 
 export async function importJson(db: Db, text: string): Promise<Counts> {
   const tables = readTables(text);
-  return db.transaction(async () => {
+  return db.transaction(async (tx) => {
     const checked: { table: string; rows: Row[]; columns: Column[] }[] = [];
     for (const table of TABLES) {
-      const columns = await columnsOf(db, table);
+      const columns = await columnsOf(tx, table);
       const rows = table === 'machines' ? withoutPhotos(tables[table]) : tables[table];
       checked.push({ table, rows: checkRows(table, rows, columns), columns });
     }
 
     const total = { added: 0, updated: 0 };
     for (const { table, rows, columns } of checked) {
-      const { added, updated } = await writeRows(db, table, rows, columns, 1);
+      const { added, updated } = await writeRows(tx, table, rows, columns, 1);
       total.added += added;
       total.updated += updated;
     }

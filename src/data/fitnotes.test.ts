@@ -7,6 +7,7 @@ import { openNodeDb } from './nodeDb';
 import { migrate } from './schema';
 import { createStore } from './store';
 import type { Store } from './store';
+import { watchDb } from './watchDb';
 
 // A small database shaped like a FitNotes backup, with made-up data.
 const FITNOTES_TABLES: Record<string, string> = {
@@ -647,7 +648,7 @@ describe('importFitnotes', () => {
     const data: FitnotesData = await readFitnotes(source);
     const before = await snapshot();
     const writes: string[] = [];
-    const watched: Db = { ...target, run: (sql, params) => (writes.push(sql), target.run(sql, params)) };
+    const watched = watchDb(target, ({ call, sql }) => { if (call === 'run') writes.push(sql); });
     await expect(importFitnotes(watched, data, map(choices), 'UTC')).rejects.toThrow(message);
     expect(writes).toEqual([]);
     expect(await snapshot()).toEqual(before);
@@ -687,11 +688,9 @@ describe('importFitnotes', () => {
     await sourceWeight(1);
     const data = await readFitnotes(source);
     const before = await snapshot();
-    const failing: Db = {
-      ...target,
-      run: (sql, params) => (sql.startsWith('INSERT INTO "body_weights"')
-        ? Promise.reject(new Error('disk full')) : target.run(sql, params)),
-    };
+    const failing = watchDb(target, ({ sql }) => {
+      if (sql.startsWith('INSERT INTO "body_weights"')) throw new Error('disk full');
+    });
     await expect(importFitnotes(failing, data, map({ 1: 'bench' }), 'UTC')).rejects.toThrow('disk full');
     expect(await snapshot()).toEqual(before);
   });

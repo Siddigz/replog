@@ -6,6 +6,8 @@ import { openNodeDb } from './nodeDb';
 import { migrate, TABLES } from './schema';
 import { createStore } from './store';
 import type { LogSet, Store } from './store';
+import { watchDb } from './watchDb';
+import type { Statement } from './watchDb';
 
 let db: Db;
 let store: Store;
@@ -39,8 +41,8 @@ async function workout(id: string, gymId: string | null = 'gymA', date = '2026-0
   return store.put('workouts', { id, gym_id: gymId, date, started_at: clock });
 }
 
-function log(workoutId: string, exerciseId: string, more: Partial<LogSet> = {}): Promise<string> {
-  return store.logSet({
+function log(workoutId: string, exerciseId: string, more: Partial<LogSet> = {}, on = store): Promise<string> {
+  return on.logSet({
     workoutId, exerciseId, machineId: null, weight: 100, unit: 'lb', reps: 10, seconds: null,
     suggestedReps: null, ...more,
   });
@@ -60,9 +62,8 @@ const machineOf = async (setId: string): Promise<string> =>
   (await store.get<{ machine_id: string }>('sets', setId))!.machine_id;
 
 /** The same database, failing on the first statement that starts with the given words. */
-const failingOn = (start: string): Db => ({
-  ...db,
-  run: (sql, params) => (sql.startsWith(start) ? Promise.reject(new Error('disk full')) : db.run(sql, params)),
+const failingOn = (start: string): Db => watchDb(db, ({ sql }) => {
+  if (sql.startsWith(start)) throw new Error('disk full');
 });
 
 describe('migrate', () => {
@@ -92,17 +93,11 @@ describe('migrate', () => {
   it('indexes what history and openWorkout read', async () => {
     await workout('w1');
     await log('w1', 'bench');
-    const queries: [string, (string | number | null)[]][] = [];
-    const recording = newStore({
-      ...db,
-      all: <T>(sql: string, params: (string | number | null)[] = []) => {
-        queries.push([sql, params]);
-        return db.all<T>(sql, params);
-      },
-    });
+    const queries: Statement[] = [];
+    const recording = newStore(watchDb(db, (statement) => { queries.push(statement); }));
     await recording.openWorkout();
     await recording.history({ exerciseId: 'bench', machineId: null }, 'lb');
-    for (const [sql, params] of queries) {
+    for (const { sql, params } of queries) {
       const plan = await db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params);
       expect(plan.filter((step) => /^SCAN (?!.*USING)/.test(step.detail))).toEqual([]);
     }
@@ -214,8 +209,8 @@ describe('put, get and remove', () => {
 
 describe('transaction', () => {
   it('leaves no rows after a failure', async () => {
-    await expect(db.transaction(async () => {
-      await store.put('gyms', { id: 'gymC', name: 'Gym C' });
+    await expect(db.transaction(async (tx) => {
+      await newStore(tx).put('gyms', { id: 'gymC', name: 'Gym C' });
       throw new Error('stop');
     })).rejects.toThrow('stop');
     expect(await store.get('gyms', 'gymC')).toBeNull();
@@ -223,9 +218,9 @@ describe('transaction', () => {
 
   it('takes a transaction started inside it into itself', async () => {
     await workout('w1');
-    await expect(db.transaction(async () => {
-      await log('w1', 'legPress');
-      await log('w1', 'legPress');
+    await expect(db.transaction(async (tx) => {
+      await log('w1', 'legPress', {}, newStore(tx));
+      await log('w1', 'legPress', {}, newStore(tx));
       throw new Error('stop');
     })).rejects.toThrow('stop');
     expect(await rows('sets')).toEqual([]);
@@ -233,16 +228,16 @@ describe('transaction', () => {
   });
 
   it('keeps nothing when a failure inside it is caught', async () => {
-    await expect(db.transaction(async () => {
-      await store.put('gyms', { id: 'gymC', name: 'Gym C' });
-      await db.transaction(() => Promise.reject(new Error('inner'))).catch(() => {});
+    await expect(db.transaction(async (tx) => {
+      await newStore(tx).put('gyms', { id: 'gymC', name: 'Gym C' });
+      await tx.transaction(() => Promise.reject(new Error('inner'))).catch(() => {});
     })).rejects.toThrow('inner');
     expect(await store.get('gyms', 'gymC')).toBeNull();
   });
 
   it('works again after a failure', async () => {
     await db.transaction(() => Promise.reject(new Error('stop'))).catch(() => {});
-    await db.transaction(() => store.put('gyms', { id: 'gymC', name: 'Gym C' }));
+    await db.transaction((tx) => newStore(tx).put('gyms', { id: 'gymC', name: 'Gym C' }));
     expect(await store.get('gyms', 'gymC')).not.toBeNull();
   });
 });
@@ -960,9 +955,10 @@ describe('workoutStarts', () => {
 
 describe('machinesAt', () => {
   const machine = (id: string, more: Record<string, string | number | null> = {}, ...gyms: string[]) =>
-    db.transaction(async () => {
-      await store.put('machines', { id, exercise_id: 'legPress', ...more });
-      for (const gym of gyms) await store.put('machine_gyms', { machine_id: id, gym_id: gym });
+    db.transaction(async (tx) => {
+      const inside = newStore(tx);
+      await inside.put('machines', { id, exercise_id: 'legPress', ...more });
+      for (const gym of gyms) await inside.put('machine_gyms', { machine_id: id, gym_id: gym });
     });
   const listed = async (gymId: string | null) => (await store.machinesAt('legPress', gymId)).map((m) => m.id);
 
