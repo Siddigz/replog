@@ -6,6 +6,7 @@ import { convert } from '../core/units';
 import { closeStale } from '../core/visits';
 import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
+import { readMissing } from './emptyWeight';
 import { lastSetTimes, machineGroups } from './machines';
 import type { Machine, MachineGroup } from './machines';
 import { TABLES } from './schema';
@@ -26,12 +27,14 @@ export interface OpenWorkout { id: string; gym_id: string | null; started_at: nu
 
 export type MachineChoice = Omit<Machine, 'exercise_id' | 'merged_into' | 'deleted'>;
 
-/** A set of a workout, as it was logged. */
+/** A set of a workout. */
 export interface LoggedSet {
   id: string;
   exercise_id: string;
   machine_id: string | null;
   weight: number | null;
+  /** The part of the weight that was left out when it was logged: what the machine weighs with no plates on. */
+  added: number;
   unit: Unit | null;
   reps: number | null;
   seconds: number | null;
@@ -113,6 +116,8 @@ export interface Store {
   /** Workouts with a set, oldest first. An imported one has no real start time. */
   workoutStarts(): Promise<WorkoutStart[]>;
   done(since: LocalDate): Promise<DoneExercise[]>;
+  /** The last day each exercise was done on, one for each machine. */
+  lastDone(): Promise<{ exerciseId: string; machineId: string | null; date: LocalDate }[]>;
   /** Makes two machines count as one, known by the second. */
   mergeMachines(from: string, into: string): Promise<void>;
   seedLibrary(): Promise<void>;               // adds missing library exercises, never overwrites edits
@@ -120,6 +125,7 @@ export interface Store {
 
 interface SetRow {
   workout_id: string;
+  exercise_id: string;
   machine_id: string | null;
   date: LocalDate;
   weight: number | null;
@@ -127,6 +133,7 @@ interface SetRow {
   reps: number;
   seconds: number;
   suggested_reps: number | null;
+  logged_at: number | null;
 }
 
 /** Machines and cable stations differ in weight, so each one has its own history. */
@@ -326,13 +333,15 @@ function createSteps(db: Db, deps: Deps): Steps {
     condition: string, params: SqlValue[] = [],
   ): Promise<SetRow[][]> {
     const rows = await db.all<SetRow>(
-      `SELECT s.workout_id, s.machine_id, w.date, s.weight, s.unit, s.reps, s.seconds, s.suggested_reps
+      `SELECT s.workout_id, s.exercise_id, s.machine_id, w.date, s.weight, s.unit, s.reps, s.seconds, s.suggested_reps, s.logged_at
        FROM sets s JOIN workouts w ON w.id = s.workout_id
        WHERE s.exercise_id = ? AND s.deleted = 0 AND w.deleted = 0 AND w.id IS NOT ? AND ${condition}
        ORDER BY w.date, w.started_at, w.id, s.position, s.logged_at`,
       [exerciseId, exceptWorkoutId, ...params]);
+    const missing = await readMissing(db);
     const groups: SetRow[][] = [];
     for (const row of rows) {
+      row.weight = (row.weight ?? 0) + missing(row);
       const group = groups.at(-1);
       if (group && group[0].workout_id === row.workout_id) group.push(row);
       else groups.push([row]);
@@ -658,9 +667,16 @@ function createSteps(db: Db, deps: Deps): Steps {
       return row.deleted === 1 && closeStale({ startedAt: row.started_at, lastSetAt: null }, row.updated_at) !== null;
     },
 
-    setsOf: (workoutId) => db.all<LoggedSet>(
-      `SELECT id, exercise_id, machine_id, weight, unit, reps, seconds, logged_at FROM sets
-       WHERE workout_id = ? AND deleted = 0 ORDER BY position, logged_at`, [workoutId]),
+    async setsOf(workoutId) {
+      const sets = await db.all<Omit<LoggedSet, 'added'>>(
+        `SELECT id, exercise_id, machine_id, weight, unit, reps, seconds, logged_at FROM sets
+         WHERE workout_id = ? AND deleted = 0 ORDER BY position, logged_at`, [workoutId]);
+      const missing = await readMissing(db);
+      return sets.map((set) => {
+        const added = missing(set);
+        return { ...set, weight: added > 0 ? (set.weight ?? 0) + added : set.weight, added };
+      });
+    },
 
     async setsWith(of, unit) {
       const sessions = await history(of, unit);
@@ -686,6 +702,12 @@ function createSteps(db: Db, deps: Deps): Steps {
          ORDER BY w.date, s.exercise_id`,
         [since]);
     },
+
+    lastDone: () => db.all<{ exerciseId: string; machineId: string | null; date: LocalDate }>(
+      `SELECT s.exercise_id AS exerciseId, s.machine_id AS machineId, MAX(w.date) AS date
+       FROM sets s JOIN workouts w ON w.id = s.workout_id
+       WHERE s.deleted = 0 AND w.deleted = 0
+       GROUP BY s.exercise_id, s.machine_id`),
 
     mergeMachines(from, into) {
       return db.transaction(async (tx) => {

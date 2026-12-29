@@ -1,9 +1,14 @@
 // How exercises, machines, muscles and days read on screen.
-import type { LocalDate, Muscle } from '../core/types';
+import type { Kind, LocalDate, Muscle } from '../core/types';
 import type { MachineName } from '../data/store';
 import { MONTHS } from './charts';
 
 export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+export const KINDS: { key: Kind; text: string }[] = [
+  { key: 'barbell', text: 'Barbell' }, { key: 'dumbbell', text: 'Dumbbell' }, { key: 'machine', text: 'Machine' },
+  { key: 'cable', text: 'Cable' }, { key: 'bodyweight', text: 'Body weight' }, { key: 'other', text: 'Other' },
+];
 
 /** "a, b and c" */
 export function listText(words: readonly string[]): string {

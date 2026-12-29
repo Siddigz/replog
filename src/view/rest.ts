@@ -6,7 +6,7 @@ import { settings } from './settings';
 export interface Rest { setId: string; at: number; seconds: number }
 
 /** What a new exercise has. One that was never changed follows the setting. */
-const USUAL_REST = 90;
+export const USUAL_REST = 90;
 
 // The clock of the phone corrects itself by this much now and then. More means that it was set to another time.
 const CORRECTION_MS = 5000;

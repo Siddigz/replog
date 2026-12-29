@@ -2,6 +2,7 @@
 import type { Kind, LocalDate } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { LogSet, Store } from '../data/store';
+import { round } from './amounts';
 import { chooseMachine, oldMachines, setsOn, UNNAMED } from './machines';
 import type { OldMachine } from './machines';
 import { MAX } from './numbers';
@@ -65,11 +66,12 @@ function change(store: Store, { workoutId, setId }: SetOf, now: number, work: (i
   });
 }
 
-/** The weight is in the unit the set was logged in. */
+/** The weight is in the unit the set was logged in, and as `setsOf` gives it. */
 export function editSet(store: Store, { weight, reps, seconds, ...of }: SetOf & Amounts, now: number): Promise<Changed> {
   return change(store, of, now, async (inside) => {
     check({ weight, reps, seconds });
-    await inside.put('sets', { id: of.setId, weight, reps, seconds });
+    const added = (await inside.setsOf(of.workoutId)).find(({ id }) => id === of.setId)?.added ?? 0;
+    await inside.put('sets', { id: of.setId, weight: Math.max(0, round(weight - added, 2)), reps, seconds });
   });
 }
 

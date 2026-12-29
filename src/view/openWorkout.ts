@@ -22,3 +22,11 @@ export function stillOpen(store: Store, workoutId: string, now: number): Promise
     return (await inside.openWorkouts()).find(({ id }) => id === workoutId) ?? null;
   });
 }
+
+/** The workout in progress, after ending those that were left open. */
+export function currentWorkout(store: Store, now: number): Promise<OpenWorkout | null> {
+  return store.transaction(async (inside) => {
+    await closeStaleWorkouts(inside, now);
+    return inside.openWorkout();
+  });
+}
