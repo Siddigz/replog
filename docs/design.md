@@ -37,7 +37,8 @@ consistently and lifting heavier over time.
 | Old FitNotes machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
 | Weight and reps | Always at the same place, right above Log set; only the sets above them scroll | Scrolling with the rest: after many sets they would be out of sight |
-| Weight of a machine without plates | Entered once, with the question whether older sets included it. If not, it is added when they are read | Changing the older sets: an answer by mistake would be hard to take back |
+| Weight of a machine without plates | When older sets did not include it, it is added to those sets once, with Undo | Adding it each time they are read: it went wrong when machines were joined or a workout moved, and was missing from exports |
+| Settings entered before the first set | The machine from FitNotes is still offered after that set, and gets those settings | Making no offer: the old sets would stay apart |
 | Searching at a gym | What other gyms have comes last, under its own heading | Hiding it: a machine that is new at this gym would seem to be missing |
 | Opening an exercise without a workout | Asks to start one | Starting it at once: just looking would count as a workout |
 | Exercise settings | Each change is saved at once | A Save button: one more tap, and changes lost when it is forgotten |
