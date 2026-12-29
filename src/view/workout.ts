@@ -4,14 +4,14 @@ import { groupRest } from '../core/groups';
 import type { Focus, GroupRest } from '../core/groups';
 import { suggestNext } from '../core/next';
 import type { Candidate } from '../core/next';
-import { isHoldRecord, isRecord } from '../core/records';
-import type { Kind, LocalDate, Unit } from '../core/types';
-import { convert } from '../core/units';
+import type { Kind, LocalDate } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { LoggedSet, Store } from '../data/store';
 import { machineNamer, musclesText } from './names';
 import type { Title } from './names';
 import { stillOpen } from './openWorkout';
+import { withRecords } from './records';
+import type { DoneSet } from './records';
 
 export interface NextExercise extends Title {
   exerciseId: string;
@@ -20,15 +20,6 @@ export interface NextExercise extends Title {
   muscles: string;
   /** Since this exercise was done, on any machine. Null if never. */
   daysAgo: number | null;
-}
-
-export interface DoneSet {
-  id: string;
-  weight: number;
-  unit: Unit;
-  reps: number | null;
-  seconds: number | null;
-  record: boolean;
 }
 
 export interface DoneExercise extends Title {
@@ -116,32 +107,15 @@ export async function readWorkout(
   };
 }
 
-/** Worked out again each time, so that it stays right after a set is changed or deleted. */
 async function markRecords(store: Store, workoutId: string, sets: LoggedSet[]): Promise<DoneSet[]> {
   const of = { exerciseId: sets[0].exercise_id, machineId: sets[0].machine_id, exceptWorkoutId: workoutId };
   const unit = sets[0].unit ?? 'lb';
   // Sets without a machine, on an exercise that has become a machine since, have no history to compare with.
   const isLost = of.machineId === null
     && usesMachines((await store.get<{ kind: Kind }>('exercises', of.exerciseId))?.kind);
-  const lifted = !isLost && sets.some((set) => set.reps !== null)
-    ? (await store.history(of, unit)).flatMap((session) => session.sets) : [];
-  const held = sets.some((set) => set.seconds !== null)
-    ? (await store.holds(of)).flatMap((session) => session.seconds) : [];
-  // The first day of an exercise has no records.
-  const [knowsLifts, knowsHolds] = [lifted.some((set) => set.reps > 0), held.some((seconds) => seconds > 0)];
-
-  return sets.map(({ id, weight: saved, unit: ownUnit, reps, seconds }) => {
-    const set = { id, weight: saved ?? 0, unit: ownUnit ?? unit, reps, seconds };
-    if (seconds !== null) {
-      const record = knowsHolds && isHoldRecord(held, seconds);
-      held.push(seconds);
-      return { ...set, record };
-    }
-    const lift = { weight: convert(set.weight, set.unit, unit), reps: reps ?? 0 };
-    const record = knowsLifts && isRecord(lifted, lift);
-    lifted.push({ ...lift, suggestedReps: null });
-    return { ...set, record };
-  });
+  const lifted = !isLost && sets.some((set) => set.reps !== null) ? await store.history(of, unit) : [];
+  const held = sets.some((set) => set.seconds !== null) ? await store.holds(of) : [];
+  return withRecords(sets, lifted, held, unit);
 }
 
 const DAYS: Record<Focus, string> = {

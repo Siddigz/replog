@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { fitSize, formatNumber, parseNumber, stepBy } from './numbers';
+import { fitSize, formatNumber, parseNumber, stepBy, titleSize } from './numbers';
 
 describe('parseNumber', () => {
+  it('82,5 is 82.5, and empty, letters and 100000 are refused', () => {
+    expect(['82,5', '', 'abc', '100000'].map((text) => parseNumber(text))).toEqual([82.5, null, null, null]);
+  });
+
   it('reads whole numbers and decimals', () => {
     expect(parseNumber('185')).toBe(185);
     expect(parseNumber(' 82.5 ')).toBe(82.5);
     expect(parseNumber('0')).toBe(0);
-  });
-
-  it('takes a comma for a decimal point', () => {
-    expect(parseNumber('82,5')).toBe(82.5);
   });
 
   it('accepts a number that is still being typed', () => {
@@ -17,7 +17,7 @@ describe('parseNumber', () => {
     expect(parseNumber(',5')).toBe(0.5);
   });
 
-  it.each(['', ' ', '.', '-5', 'abc', '1.2.3', '1e3', '8 5', '100000', '10000', 'Infinity'])('refuses "%s"', (text) => {
+  it.each([' ', '.', '-5', '1.2.3', '1e3', '8 5', '10000', 'Infinity'])('refuses "%s"', (text) => {
     expect(parseNumber(text)).toBeNull();
   });
 });
@@ -74,5 +74,13 @@ describe('fitSize', () => {
 
   it('keeps the wanted size when the room is not known yet', () => {
     expect(fitSize('1234.5', 68, 0)).toBe(68);
+  });
+});
+
+describe('titleSize', () => {
+  it('makes a longer name smaller, and puts a long one on two lines', () => {
+    expect(titleSize('Dip', 200)).toEqual({ size: 38, lines: 1 });
+    expect(titleSize('Barbell Curl More', 220)).toEqual({ size: 30, lines: 1 });
+    expect(titleSize('A machine with a very long name', 200)).toEqual({ size: 24, lines: 2 });
   });
 });

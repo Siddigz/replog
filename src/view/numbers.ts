@@ -1,6 +1,6 @@
 // The numbers typed and stepped on screen.
 
-const MAX = 9999;
+export const MAX = 9999;
 
 /** Null for anything that is not a number from 0 to 9999. A comma counts as a decimal point. */
 export function parseNumber(text: string, { min = 0 } = {}): number | null {
@@ -26,4 +26,10 @@ const CHARACTER = 0.42;
 /** The size at which a large number still fits the room it has. */
 export function fitSize(text: string, size: number, room: number): number {
   return room > 0 ? Math.min(size, room / (text.length * CHARACTER)) : size;
+}
+
+/** A title gets smaller to fit on one line, and a longer one goes on two. */
+export function titleSize(text: string, room: number): { size: number; lines: number } {
+  const size = Math.floor(fitSize(text, 38, room));
+  return size >= 28 ? { size, lines: 1 } : { size: 24, lines: 2 };
 }

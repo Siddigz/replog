@@ -35,6 +35,7 @@ export interface LoggedSet {
   unit: Unit | null;
   reps: number | null;
   seconds: number | null;
+  logged_at: number | null;
 }
 
 /** What a machine is called and where it is. Merged machines share one, with the id of the one they count as. */
@@ -91,6 +92,8 @@ export interface Store {
   machinesAt(exerciseId: string, gymId: string | null): Promise<MachineChoice[]>;
   /** The machine to offer for an exercise: the one used last of those at the gym, else the only one there. */
   usualMachine(exerciseId: string, gymId: string): Promise<MachineChoice | null>;
+  /** The machine that sets logged without one go to, or null when the next such set makes it. */
+  unnamedAt(exerciseId: string, gymId: string | null): Promise<string | null>;
   machineNames(): Promise<Map<string, MachineName>>;                                       // by id, also of deleted ones
   availableAt(gymId: string | null): Promise<Candidate[]>;                                 // without a gym, what is everywhere
   /**
@@ -252,15 +255,12 @@ function createSteps(db: Db, deps: Deps): Steps {
     });
   }
 
-  /**
-   * The machine for sets logged without one, made if needed. Its id comes from the exercise and gym, so
-   * that two phones make the same one. Once the owner has named or deleted it, another takes its place.
-   */
-  async function unnamedMachine(exerciseId: string, gymId: string | null): Promise<string> {
-    const groups = await machineGroups(db, exerciseId);
-    const usual = `um|${exerciseId}|${gymId ?? ''}`;
+  const usualUnnamed = (exerciseId: string, gymId: string | null): string => `um|${exerciseId}|${gymId ?? ''}`;
+
+  const unnamedAt: Store['unnamedAt'] = async (exerciseId, gymId) => {
+    const usual = usualUnnamed(exerciseId, gymId);
     // A merged one still takes sets, unless a deleted end machine would hide them.
-    const unnamed = [...new Set(groups.values())]
+    const unnamed = [...new Set((await machineGroups(db, exerciseId)).values())]
       .filter(({ end }) => !end.deleted)
       .flatMap(({ machines }) => machines.filter(({ name, deleted }) => name === null && !deleted))
       .map(({ id }) => id);
@@ -273,7 +273,18 @@ function createSteps(db: Db, deps: Deps): Steps {
       : links.some((link) => link.machine_id === id)));
     if (here.length > 0) return here.reduce((lowest, id) => (id < lowest ? id : lowest));
 
-    if (unnamed.includes(usual)) return usual;            // taken out of this gym earlier
+    return unnamed.includes(usual) ? usual : null;        // taken out of this gym earlier
+  };
+
+  /**
+   * The machine for sets logged without one, made if needed. Its id comes from the exercise and gym, so
+   * that two phones make the same one. Once the owner has named or deleted it, another takes its place.
+   */
+  async function unnamedMachine(exerciseId: string, gymId: string | null): Promise<string> {
+    const held = await unnamedAt(exerciseId, gymId);
+    if (held !== null) return held;
+    const usual = usualUnnamed(exerciseId, gymId);
+    const groups = await machineGroups(db, exerciseId);
     const id = groups.has(usual)
       ? await put('machines', { id: `${usual}|${deps.newId()}`, exercise_id: exerciseId })
       // Older than any edit, so that a phone that is out of date cannot blank a machine the owner has named or merged.
@@ -519,6 +530,7 @@ function createSteps(db: Db, deps: Deps): Steps {
 
     history,
     machinesAt,
+    unnamedAt,
 
     async usualMachine(exerciseId, gymId) {
       const here = await machinesAt(exerciseId, gymId);
@@ -647,7 +659,7 @@ function createSteps(db: Db, deps: Deps): Steps {
     },
 
     setsOf: (workoutId) => db.all<LoggedSet>(
-      `SELECT id, exercise_id, machine_id, weight, unit, reps, seconds FROM sets
+      `SELECT id, exercise_id, machine_id, weight, unit, reps, seconds, logged_at FROM sets
        WHERE workout_id = ? AND deleted = 0 ORDER BY position, logged_at`, [workoutId]),
 
     async setsWith(of, unit) {

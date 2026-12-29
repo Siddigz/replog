@@ -1,6 +1,7 @@
 // How exercises, machines, muscles and days read on screen.
-import type { Muscle } from '../core/types';
+import type { LocalDate, Muscle } from '../core/types';
 import type { MachineName } from '../data/store';
+import { MONTHS } from './charts';
 
 export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -21,6 +22,13 @@ export function agoText(days: number | null, never: string): string {
   if (days === null) return never;
   if (days < 2) return days === 1 ? 'Yesterday' : 'Today';
   return `${days} days ago`;
+}
+
+/** Such as "Nov 6", with the year when it is not this one. */
+export function dateText(date: LocalDate, today: LocalDate): string {
+  const [year, month, day] = date.split('-').map(Number);
+  const text = `${MONTHS[month - 1]} ${day}`;
+  return date.slice(0, 4) === today.slice(0, 4) ? text : `${text}, ${year}`;
 }
 
 /** The name on a machine as the title, and under it the exercise. Without a name, the exercise is the title. */

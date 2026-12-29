@@ -201,7 +201,9 @@ export function comebackTarget(
   let target: number | null = null;
   counted(past).forEach((session, i, sessions) => {
     const previous = sessions[i - 1];
-    if (previous && longest(gapsBetween(previous.date, session.date, muscleDates ?? exerciseDates)) > LONG_BREAK_DAYS) {
+    // Asked first, because looking for the gaps takes a while with years of training.
+    const mayBeBreak = previous && daysBetween(previous.date, session.date) > LONG_BREAK_DAYS;
+    if (mayBeBreak && longest(gapsBetween(previous.date, session.date, muscleDates ?? exerciseDates)) > LONG_BREAK_DAYS) {
       target = Math.max(target ?? 0, topWeight(previous));
     }
     if (target !== null && topWeight(session) >= target) target = null;

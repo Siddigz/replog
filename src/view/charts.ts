@@ -72,7 +72,7 @@ export function nearest(positions: number[], x: number): number | null {
   return away.indexOf(Math.min(...away));
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** The month under the first of its weeks, and nothing under the others. */
 export function monthLabels(weeks: LocalDate[]): string[] {

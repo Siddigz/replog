@@ -382,6 +382,16 @@ describe('logSet', () => {
     expect(await rows('machines')).toEqual([]);
   });
 
+  it('tells which unnamed machine the next set goes to, without making one', async () => {
+    expect(await store.unnamedAt('legPress', 'gymA')).toBeNull();
+    expect(await rows('machines')).toHaveLength(0);
+    await workout('w', 'gymA');
+    await log('w', 'legPress');
+    const [{ id }] = await rows('machines');
+    expect(await store.unnamedAt('legPress', 'gymA')).toBe(id);
+    expect(await store.unnamedAt('legPress', 'gymB')).toBeNull();
+  });
+
   it('picks the unnamed machine with the lowest id, whichever was saved first', async () => {
     for (const id of ['m-b', 'm-a']) {
       await store.put('machines', { id, exercise_id: 'legPress' });
@@ -1603,8 +1613,8 @@ describe('setsOf', () => {
     await store.remove('sets', await log('w1', 'bench'));
     const last = await hold('w1', 30);
     expect(await store.setsOf('w1')).toEqual([
-      { id: first, exercise_id: 'bench', machine_id: null, weight: 45, unit: 'kg', reps: 8, seconds: null },
-      { id: last, exercise_id: 'hang', machine_id: null, weight: 0, unit: 'lb', reps: null, seconds: 30 },
+      { id: first, exercise_id: 'bench', machine_id: null, weight: 45, unit: 'kg', reps: 8, seconds: null, logged_at: clock },
+      { id: last, exercise_id: 'hang', machine_id: null, weight: 0, unit: 'lb', reps: null, seconds: 30, logged_at: clock },
     ]);
   });
 });
