@@ -925,7 +925,7 @@ describe('sets on a deleted machine', () => {
     await store.put('machines', { id: 'm1', exercise_id: 'hang' });
     await log('w1', 'hang', { machineId: 'm1', weight: 0, reps: null, seconds: 30 });
     await store.remove('machines', 'm1');
-    expect(await store.done('2026-03-01')).toEqual([{ exerciseId: 'hang', date: '2026-03-01', sets: 1 }]);
+    expect(await store.done('2026-03-01')).toEqual([{ exerciseId: 'hang', date: '2026-03-01' }]);
     expect(await store.holds({ exerciseId: 'hang', machineId: null })).toEqual([{ date: '2026-03-01', seconds: [30] }]);
   });
 });
@@ -991,10 +991,10 @@ describe('listAt', () => {
     expect(await listed('gymA')).toEqual([[], []]);
   });
 
-  it('has the exercises they made, at every place', async () => {
+  it('has the exercises they made apart, at every place', async () => {
     await exercise('own', 'machine', 0, { custom: 1 });
-    expect(await listed('gymA')).toEqual([['own'], []]);
-    expect(await listed(null)).toEqual([['own'], []]);
+    expect(await listed('gymA')).toEqual([[], []]);
+    for (const gymId of ['gymA', null]) expect((await store.listAt(gymId)).made).toEqual(new Set(['own']));
   });
 
   it('has what was marked as not there, until that is undone', async () => {
@@ -1109,7 +1109,7 @@ describe('machinesAt', () => {
 });
 
 describe('done', () => {
-  it('counts sets per exercise and date from the given day on, oldest first', async () => {
+  it('lists each exercise once for a day, from the given one on, oldest first', async () => {
     await workout('old', 'gymA', '2026-02-28');
     await workout('later', 'gymA', '2026-03-02');
     await workout('first', 'gymA', '2026-03-01');
@@ -1120,16 +1120,16 @@ describe('done', () => {
     await log('again', 'bench');
     await hold('first', 30);
     expect(await store.done('2026-03-01')).toEqual([
-      { exerciseId: 'bench', date: '2026-03-01', sets: 2 },
-      { exerciseId: 'hang', date: '2026-03-01', sets: 1 },
-      { exerciseId: 'bench', date: '2026-03-02', sets: 1 },
+      { exerciseId: 'bench', date: '2026-03-01' },
+      { exerciseId: 'hang', date: '2026-03-01' },
+      { exerciseId: 'bench', date: '2026-03-02' },
     ]);
   });
 
   it('can leave out the workout in progress, but not another one that day', async () => {
     for (const id of ['w1', 'w2']) await log(await workout(id), 'bench');
     await hold('w2', 30);
-    expect(await store.done('2026-03-01', 'w2')).toEqual([{ exerciseId: 'bench', date: '2026-03-01', sets: 1 }]);
+    expect(await store.done('2026-03-01', 'w2')).toEqual([{ exerciseId: 'bench', date: '2026-03-01' }]);
   });
 
   it('leaves out deleted sets and workouts', async () => {
@@ -1139,6 +1139,21 @@ describe('done', () => {
     await log('w2', 'bench');
     await store.remove('workouts', 'w2');
     expect(await store.done('2026-03-01')).toEqual([]);
+  });
+});
+
+describe('placesOf', () => {
+  it('lists where each exercise was done, once for a place, null without one', async () => {
+    await workout('w1', 'gymA', '2026-03-01');
+    await workout('w2', 'gymA', '2026-03-02');
+    await workout('w3', null, '2026-03-03');
+    await workout('w4', 'gymB', '2026-03-04');
+    for (const id of ['w1', 'w2', 'w3']) await log(id, 'bench');
+    await store.remove('sets', await log('w4', 'bench'));
+    await log('w4', 'legPress');
+    expect(await store.placesOf()).toEqual(new Map([['bench', new Set([null, 'gymA'])], ['legPress', new Set(['gymB'])]]));
+    await store.remove('workouts', 'w4');
+    expect([...(await store.placesOf()).keys()]).toEqual(['bench']);
   });
 });
 

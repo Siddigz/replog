@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Focus } from '../core/groups';
 import { HOME } from '../core/home';
+import { openNodeDb } from '../data/nodeDb';
+import { importFitnotes } from '../data/fitnotes';
+import { migrate } from '../data/schema';
 import { createStore } from '../data/store';
 import type { LogSet } from '../data/store';
 import { saveExerciseSettings } from './exerciseSettings';
@@ -10,7 +13,7 @@ import { startWorkout } from './home';
 import { stillOpen } from './openWorkout';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
-import { dayText, endWorkout, readWorkout, setFocus } from './workout';
+import { dayText, endWorkout, nextHint, readWorkout, setFocus } from './workout';
 import type { Workout } from './workout';
 
 const NOW = at('2026-03-05 18:00');
@@ -19,6 +22,7 @@ const MINUTE = 60_000;
 let test: TestStore;
 let gymA: string;
 let id: string;
+let count = 0;
 
 const read = async (now = test.clock.now): Promise<Workout> => (await readWorkout(test.store, id, now, ZONE))!;
 const nextIds = async (): Promise<string[]> => (await read()).next.map(({ exerciseId }) => exerciseId);
@@ -170,16 +174,116 @@ describe('what to do next', () => {
     expect(workout.next.map(({ exerciseId }) => exerciseId).sort()).toEqual(['bench', 'dip', 'raise']);
   });
 
-  it('history without a gym counts, such as an imported one', async () => {
-    await test.store.put('workouts', { id: 'fn-w-2026-02-20', gym_id: null, date: '2026-02-20', started_at: 0, ended_at: 0 });
-    for (const [i, one] of ['squat', 'press'].entries()) {
-      await test.store.put('sets', { id: `fn-set-${i}`, workout_id: 'fn-w-2026-02-20', exercise_id: one, position: i, weight: 100, unit: 'lb', reps: 8 });
-    }
-    // The press is a machine that is at no gym yet.
-    const { next } = await read();
-    expect(next.filter((one) => !one.isNew)).toMatchObject([{ exerciseId: 'squat', reason: 'Legs, 13 days ago' }]);
-    expect(next.at(-1)).toMatchObject({ isNew: true });
+  describe('history without a gym, such as an imported one', () => {
+    /** Every exercise twice, at no gym, as FitNotes has it. The press is a machine that this gym is not known to have. */
+    const load = (ids: string[], dates = ['2026-02-13', '2026-02-20']) => importFitnotes(test.db, {
+      exercises: ids.map((name, i) => ({ id: i + 1, name, measure: 'reps' as const, sets: dates.length })),
+      sets: dates.flatMap((date, day) => ids.map((_, i) => ({ id: day * 100 + i, exerciseId: i + 1, date, weightLb: 100, reps: 8, seconds: null }))),
+      bodyWeights: [],
+    }, new Map(ids.map((id, i) => [i + 1, id])), ZONE);
+
+    it('gives ordinary picks at a gym, and says when it may not have one', async () => {
+      await load(['press', 'squat', 'pullUp']);
+      const { next } = await read();
+      expect(next.slice(0, 2)).toMatchObject([
+        { exerciseId: 'press', reason: 'Chest, 13 days ago', isNew: false, isHere: false, machineId: null },
+        { exerciseId: 'pullUp', reason: 'Back, 13 days ago', isNew: false, isHere: true },
+      ]);
+      expect(next.at(-1)).toMatchObject({ isNew: true });
+      // Logged here, it is here.
+      await earlier('2026-02-25', () => log('press'));
+      expect((await read()).next.find(({ exerciseId }) => exerciseId === 'press')).toMatchObject({ isHere: true, machineId: expect.any(String) });
+    });
+
+    it('not of what was marked as not here, nor at Home', async () => {
+      await load(['press']);
+      await test.store.hideAt('press', null, gymA);
+      expect(await nextIds()).not.toContain('press');
+      await chooseGym(test.store, HOME.id, NOW);
+      expect(await nextIds()).toEqual([]);
+    });
+
+    it('comes after what the gym has for the same muscle', async () => {
+      await load(['press', 'bench']);
+      expect((await nextIds()).slice(0, 2)).toEqual(['bench', 'press']);
+    });
+
+    it.each([null, 'push', 'pull', 'legs', 'upper', 'arms', 'core', 'full'] as const)('gives three at a new gym for %s, from the library', async (focus) => {
+      const db = openNodeDb();
+      await migrate(db);
+      test = { ...test, db, store: createStore(db, { now: () => test.clock.now, newId: () => `new-${++count}` }) };
+      await test.store.seedLibrary();
+      gymA = await addGym(test.store, 'New Gym', NOW);
+      id = await startWorkout(test.store, NOW, ZONE);
+      const usual = [
+        'Machine_Bench_Press', 'Leverage_Incline_Chest_Press', 'Wide-Grip_Lat_Pulldown', 'Seated_Cable_Rows', 'Leg_Press', 'Lying_Leg_Curls', 'Leg_Extensions',
+        'Machine_Shoulder_Military_Press', 'Machine_Lateral_Raise', 'Reverse_Machine_Flyes', 'Triceps_Pushdown', 'Machine_Bicep_Curl', 'Dumbbell_Bicep_Curl',
+        'Standing_Calf_Raises', 'Crunches', 'Hanging_Leg_Raise', 'Hyperextensions_Back_Extensions',
+      ];
+      await load(usual);
+      await setFocus(test.store, id, focus, NOW);
+      const { next } = await read();
+      expect(next).toHaveLength(3);
+      for (const one of next) expect(one).toMatchObject({ isNew: false, exerciseId: expect.toBeOneOf(usual) });
+      const kinds = new Map((await test.store.list<{ id: string; kind: string }>('exercises')).map((one) => [one.id, one.kind]));
+      for (const one of next) expect(one.isHere, one.exerciseId).toBe(!['machine', 'cable'].includes(kinds.get(one.exerciseId)!));
+    });
   });
+
+  it('says when it is new, and when the gym may not have it', () => {
+    const hint = (isNew: boolean, isHere: boolean) => nextHint({ isNew, isHere });
+    expect([hint(false, true), hint(true, true), hint(true, false), hint(false, false)])
+      .toEqual([undefined, 'New', 'New, if your gym has it', 'If your gym has it']);
+  });
+
+  describe('what is only done at Home', () => {
+    beforeEach(async () => {
+      await usual('2026-02-24', ['squat']);
+      await chooseGym(test.store, HOME.id, NOW);
+      await chooseGym(test.store, gymA, NOW);
+      await tick(test.store, { exerciseId: 'pullUp', machineId: null }, HOME.id);
+      await earlier('2026-02-20', () => log('pullUp'), HOME.id);
+    });
+
+    it('is not offered at a gym, but at Home', async () => {
+      expect(await nextIds()).not.toContain('pullUp');
+      await chooseGym(test.store, HOME.id, NOW);
+      expect(await nextIds()).toEqual(['pullUp']);
+    });
+
+    it('is, once it was done at a gym or put on its list', async () => {
+      await tick(test.store, { exerciseId: 'pullUp', machineId: null }, gymA);
+      expect(await nextIds()).toContain('pullUp');
+      await test.store.remove('exercise_gyms', `eg|pullUp|${gymA}`);
+      expect(await nextIds()).not.toContain('pullUp');
+      const gymB = await addGym(test.store, 'Gym B', NOW);
+      await chooseGym(test.store, gymA, NOW);
+      await earlier('2026-02-21', () => log('pullUp'), gymB);
+      expect(await nextIds()).toContain('pullUp');
+    });
+
+    it('is not when it was imported, made by them, or New', async () => {
+      await test.store.put('exercises', { id: 'hang', name: 'hang', kind: 'bodyweight', custom: 1, everywhere: 1, primary_muscles: '["forearms"]' });
+      await tick(test.store, { exerciseId: 'hang', machineId: null }, HOME.id);
+      await test.store.put('workouts', { id: 'fn-w', gym_id: null, date: '2026-02-20', started_at: 0, ended_at: 0 });
+      await test.store.put('sets', { id: 'fn-set', workout_id: 'fn-w', exercise_id: 'hang', position: 0, reps: 8, weight: 0, unit: 'lb' });
+      // On Home's list, and not done yet.
+      await tick(test.store, { exerciseId: 'plank', machineId: null }, HOME.id);
+      for (const focus of [null, 'pull', 'arms', 'core'] as const) {
+        await setFocus(test.store, id, focus, NOW);
+        const ids = await nextIds();
+        for (const one of ['hang', 'plank', 'pullUp']) expect(ids).not.toContain(one);
+      }
+    });
+  });
+
+  it('a free weight ticked in the list of the gym counts as added', async () => {
+    await usual('2026-02-24', ['squat']);
+    expect(await nextIds()).not.toContain('dip');
+    await tick(test.store, { exerciseId: 'dip', machineId: null }, gymA);
+    expect((await read()).next).toContainEqual(expect.objectContaining({ exerciseId: 'dip', isNew: false }));
+  });
+
 
   describe('New', () => {
     beforeEach(async () => {

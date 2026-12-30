@@ -158,7 +158,8 @@ export async function placeAt(store: Store, { exerciseId, machineId }: Of, gymId
     if (!isHere) for (const id of here) if (id !== machineId) await store.hideAt(exerciseId, id, gymId);
     if (!here.includes(machineId)) await store.put('machine_gyms', { machine_id: machineId, gym_id: gymId });
   }
-  if (!isHere) await store.put('exercise_gyms', { exercise_id: exerciseId, gym_id: gymId, available: 1 });
+  // A free weight is everywhere. Put on the list by hand, it is one they mean to do here.
+  if (!isHere || (machineId === null && !(await store.listAt(gymId)).added.has(exerciseId))) await store.put('exercise_gyms', { exercise_id: exerciseId, gym_id: gymId, available: 1 });
 }
 
 type MachineRow = Machine & { brand: string | null; model: string | null };

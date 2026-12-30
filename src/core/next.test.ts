@@ -6,7 +6,7 @@ import type { LocalDate, Muscle } from './types';
 
 const today = '2026-07-10';
 const ago = (days: number): LocalDate => addDays(today, -days);
-const did = (exerciseId: string, ...days: number[]): DoneExercise[] => days.map((n) => ({ exerciseId, date: ago(n), sets: 3 }));
+const did = (exerciseId: string, ...days: number[]): DoneExercise[] => days.map((n) => ({ exerciseId, date: ago(n) }));
 
 let common = 0;
 const exercise = (id: string, primary: Muscle[], secondary: Muscle[] = []): Candidate => ({ id, name: id, primary, secondary, common: ++common });
@@ -32,7 +32,7 @@ const list: Candidate[] = [
 const only = (...ids: string[]): Candidate[] => ids.map((id) => list.find((one) => one.id === id)!);
 
 const run = (input: Partial<NextInput> = {}): NextPick[] => suggestNext({
-  all: list, available: list, added: new Set(), fresh: [], done: [], current: [], workouts: 0, today, ...input,
+  all: list, available: list, unsure: [], added: new Set(), fresh: [], done: [], current: [], workouts: 0, started: today, today, ...input,
 });
 const ids = (picks: NextPick[]): string[] => picks.map((pick) => pick.exerciseId);
 const targets = (picks: NextPick[]): string[] => picks.map((pick) => pick.target);
@@ -93,7 +93,7 @@ describe('the area', () => {
   });
 
   it('comes later when it was trained a little today or yesterday', () => {
-    const done = (days: number) => [...did('curl', 6), ...did('pushdown', 5), ...did('squat', 5), ...did(FLAT, 4), ...did('row', days)];
+    const done = (days: number) => [...did('curl', 5), ...did('pushdown', 4), ...did('squat', 5), ...did(FLAT, 4), ...did('row', days)];
     const picked = (days: number) => targets(run({ done: done(days), available: only('curl', 'pushdown', 'squat', FLAT) }));
     expect(picked(2)).toEqual(['chest', 'legs', 'biceps']);
     expect(picked(1)).toEqual(['chest', 'legs', 'triceps']);
@@ -107,24 +107,23 @@ describe('the area', () => {
     expect(picked(did('squat', ...Array.from({ length: 20 }, (_, i) => i + 1)))).toEqual(['biceps', 'triceps']);
   });
 
-  it('comes first when it is due: a big one after a week, another after 12 days', () => {
-    // Lower back rests 10 days and is trained less often, so by its score alone it would never come.
-    const often = [...did('squat', 5, 8, 11, 15, 17), ...did(BENCH, 6, 9, 12, 16), ...did('row', 6, 9, 12, 16)];
-    const picked = (...days: number[]) => targets(run({ done: [...often, ...did('extension', ...days)] }));
-    expect(picked(12, 26)).toContain('lower back');
-    expect(picked(11, 26)).not.toContain('lower back');
-    // Something tried once does not keep coming back.
-    expect(picked(12)).not.toContain('lower back');
-
-    const press = (days: number) => targets(run({ done: [...often, ...did(PRESS, days, 20)] }));
-    expect(press(7)).toContain('shoulders');
-    expect(press(6)).not.toContain('shoulders');
+  it('past its usual gap comes before the others: an arm before a big one that was trained lately', () => {
+    const often = [...did('squat', 2, 4), ...did(BENCH, 2, 4), ...did('row', 2, 4), ...did(PRESS, 2, 4)];
+    const picked = (...days: number[]) => targets(run({ done: [...often, ...did('curl', ...days)] }));
+    expect(picked(6, 12)).toContain('biceps');
+    expect(picked(5, 12)).not.toContain('biceps');
+    // One that everybody should train also after a single time, so that a New one becomes an ordinary one.
+    expect(picked(6)).toContain('biceps');
+    const top = (...days: number[]) => run({ done: [...often, ...did('curl', 2), ...did('neckCurl', ...days)], current: [BENCH, 'squat', 'row', PRESS] })[0].exerciseId;
+    expect(top(10, 20)).toBe('neckCurl');
+    // Something else tried once does not keep coming back.
+    expect(top(10)).not.toBe('neckCurl');
   });
 
   it('is not one trained yesterday while another has something', () => {
-    const done = [...did(BENCH, 1, 3, 5), ...did(FLAT, 7), ...did('neckCurl', 2)];
-    expect(targets(run({ done }))).toEqual(['chest', 'chest', 'neck']);
-    expect(targets(run({ done: [...done, ...did('shrug', 2), ...did('wrist', 2)] }))).toEqual(['forearms', 'traps', 'neck']);
+    const done = [...did(BENCH, 1, 3, 5), ...did(FLAT, 7), ...did('squat', 2)];
+    expect(targets(run({ done }))).toEqual(['legs', 'chest', 'chest']);
+    expect(targets(run({ done: [...done, ...did('curl', 2), ...did('dip', 2)] }))).toEqual(['legs', 'biceps', 'triceps']);
   });
 
   it('settles a tie in a fixed order', () => {
@@ -134,7 +133,7 @@ describe('the area', () => {
 
   it('is not one trained today while another has something', () => {
     const done = [...did(BENCH, 3), ...did(FLAT, 4), ...did('curl', 1), ...did('hammer', 2)];
-    expect(ids(run({ done, current: [BENCH] }))).toEqual([FLAT, 'hammer', 'curl']);
+    expect(ids(run({ done, current: [BENCH] }))).toEqual(['hammer', 'curl', FLAT]);
     const many = [...done, ...did('squat', 1), ...did('row', 1)];
     expect(ids(run({ done: many, current: [BENCH] }))).not.toContain(FLAT);
   });
@@ -146,7 +145,7 @@ describe('the area', () => {
     const picks = run({ all, available: all, done });
     expect(ids(picks)).toEqual(['both', 'squat', 'curl']);
     // Once done, both count as trained today.
-    expect(ids(run({ all, available: all, done, current: ['both'] }))).toEqual(['squat', 'row', 'curl']);
+    expect(ids(run({ all, available: all, done, current: ['both'] }))).toEqual(['squat', 'curl', 'row']);
   });
 
   it('takes a workout dated after today as today', () => {
@@ -184,16 +183,16 @@ describe('the parts of the chest and the shoulders', () => {
     expect(run({ done })[0]).toEqual({ exerciseId: INCLINE, target: 'upper chest', daysAgo: 12, isNew: false });
   });
 
-  it('flat ones take turns, and are called chest', () => {
+  it('flat ones take turns', () => {
     const done = [...did(BENCH, 8), ...did(FLAT, 10), ...did(INCLINE, 4)];
-    expect(run({ done })[0]).toEqual({ exerciseId: FLAT, target: 'chest', daysAgo: 4, isNew: false });
+    expect(run({ done })[0]).toEqual({ exerciseId: FLAT, target: 'middle chest', daysAgo: 8, isNew: false });
   });
 
   it('shoulders work the same way', () => {
     const next = (done: DoneExercise[]) => run({ done })[0];
     expect(next([...did(PRESS, 5), ...did(RAISE, 6), ...did(REAR, 7)])).toMatchObject({ exerciseId: REAR, target: 'rear shoulders', daysAgo: 7 });
     expect(next([...did(PRESS, 5), ...did(RAISE, 9), ...did(REAR, 7)])).toMatchObject({ exerciseId: RAISE, target: 'side shoulders' });
-    expect(next([...did(PRESS, 9), ...did(RAISE, 5), ...did(REAR, 7)])).toMatchObject({ exerciseId: PRESS, target: 'shoulders', daysAgo: 5 });
+    expect(next([...did(PRESS, 9), ...did(RAISE, 5), ...did(REAR, 7)])).toMatchObject({ exerciseId: PRESS, target: 'front shoulders', daysAgo: 9 });
   });
 
   it('an own exercise counts as middle or front', () => {
@@ -208,7 +207,102 @@ describe('the parts of the chest and the shoulders', () => {
   });
 });
 
+describe('small muscles, for any day', () => {
+  const small = ['crunch', 'calfRaise', 'extension', 'shrug', 'wrist'];
+  const isSmall = (id: string) => small.includes(id);
+  const big = [BENCH, 'pulldown', 'squat', PRESS];
+  const history = [...big, 'curl', 'pushdown', ...small].flatMap((id) => did(id, 12, 24));
+
+  it('come only after two exercises, one at a time, below the others', () => {
+    for (const current of [[], [BENCH]]) expect(ids(run({ done: history, current })).some(isSmall)).toBe(false);
+    // Forearms rested far longer than the back for what is usual, but the back comes first.
+    expect(ids(run({ done: [...did('wrist', 67, 70), ...did('pulldown', 6, 9), ...did(BENCH, 3, 6), ...did('curl', 3, 6)] }))[0]).toBe('pulldown');
+    const lately = [...big, 'curl', 'pushdown'].flatMap((id) => did(id, 3, 8));
+    for (const current of [[BENCH, 'squat'], [BENCH, 'squat', 'pulldown']]) {
+      const picks = ids(run({ done: [...lately, ...small.flatMap((id) => did(id, 12, 24))], current }));
+      expect(picks.filter(isSmall)).toHaveLength(1);
+      expect(isSmall(picks[2])).toBe(true);
+    }
+  });
+
+  it('are one of the three, also with more exercises for the same muscle', () => {
+    const done = [...did('crunch', 12, 24), ...did('plank', 13, 25), ...did('curl', 3), ...did(FLAT, 5)];
+    expect(ids(run({ done, current: [BENCH, 'squat'] }))).toEqual(['curl', 'plank', FLAT]);
+  });
+
+  it('come on top after four exercises, when past their gap and no big one is', () => {
+    const [top, ...others] = ids(run({ done: history, current: big }));
+    expect(isSmall(top)).toBe(true);
+    expect(others).toEqual(['curl', 'pushdown']);
+    // Shoulders are still past their gap.
+    expect(ids(run({ done: history, current: [BENCH, 'pulldown', 'squat', 'curl'] }))[0]).toBe(PRESS);
+    expect(isSmall(ids(run({ done: history, current: [BENCH, 'pulldown', 'squat', 'curl'], available: list.filter(({ id }) => ![PRESS, RAISE, REAR].includes(id)) }))[0])).toBe(true);
+    const lately = [...big, 'curl', 'pushdown'].flatMap((id) => did(id, 12, 24));
+    expect(isSmall(ids(run({ done: [...lately, ...did('crunch', 7, 14)], current: big }))[0])).toBe(false);
+    expect(isSmall(ids(run({ done: [...lately, ...did('crunch', 8, 16)], current: big }))[0])).toBe(true);
+  });
+
+  it('fill what would stay empty, last', () => {
+    expect(ids(run({ done: [...did(BENCH, 1), ...did('crunch', 5)] }))).toEqual([BENCH, 'crunch']);
+  });
+
+  it('are not limited by a focus', () => {
+    expect(ids(run({ done: history, focus: 'core' }))).toEqual(['crunch', 'extension']);
+    expect(ids(run({ done: history, focus: 'arms' }))).toEqual(['curl', 'pushdown', 'wrist']);
+  });
+});
+
+describe('something tried once long ago', () => {
+  const legs = did('squat', 3, 6, 9);
+
+  it('does not lead, unless it was done on two days or in the last 60', () => {
+    const next = (...days: number[]) => run({ done: [...legs, ...did('deadlift', ...days)] })[0];
+    // The deadlift is the only one for the hamstrings.
+    expect(next(200).exerciseId).toBe('squat');
+    expect(next(60)).toEqual({ exerciseId: 'deadlift', target: 'hamstrings', daysAgo: 60, isNew: false });
+    expect(next(200, 203)).toEqual({ exerciseId: 'deadlift', target: 'hamstrings', daysAgo: 200, isNew: false });
+  });
+
+  it('also a part, except the upper chest and the side and rear shoulders', () => {
+    const chest = [...did(BENCH, 4, 7), ...did(INCLINE, 5, 8)];
+    expect(ids(run({ done: [...chest, ...did(DECLINE, 200)] }))[0]).toBe(INCLINE);
+    expect(ids(run({ done: [...chest, ...did(DECLINE, 200, 210)] }))[0]).toBe(DECLINE);
+    expect(ids(run({ done: [...did(BENCH, 4, 7), ...did(INCLINE, 200)] }))[0]).toBe(INCLINE);
+    for (const id of [RAISE, REAR]) expect(ids(run({ done: [...did(PRESS, 5, 8), ...did(id, 200)] }))[0]).toBe(id);
+  });
+
+  it('is still there when nothing else is', () => {
+    expect(ids(run({ done: did('deadlift', 200) }))).toEqual(['deadlift']);
+  });
+});
+
+describe('what was done without saying where', () => {
+  const machine = exercise('machinePress', ['chest']);
+  const all = [...list, machine];
+
+  it('is offered also when this place is not known to have it', () => {
+    const input = { all, unsure: [machine], done: did('machinePress', 5) };
+    expect(ids(run(input))).toEqual(['machinePress']);
+    expect(ids(run({ ...input, unsure: [] }))).toEqual([]);
+  });
+
+  it('comes after what is known to be here, for the same muscle and part', () => {
+    const done = [...did('machinePress', 9), ...did(FLAT, 4)];
+    expect(ids(run({ all, unsure: [machine], done }))).toEqual([FLAT, 'machinePress']);
+    // Unless that was not done for long, or is for another part.
+    expect(ids(run({ all, unsure: [machine], done: [...did('machinePress', 9), ...did(FLAT, 61)] }))[0]).toBe('machinePress');
+    expect(ids(run({ all, unsure: [machine], done: [...did('machinePress', 9), ...did(INCLINE, 4)] }))[0]).toBe('machinePress');
+  });
+});
+
 describe('the order shown', () => {
+  it('is what rested, then what was trained yesterday, then what was today', () => {
+    const done = [...did(BENCH, 1, 4, 7), ...did(FLAT, 9), ...did('squat', 3), ...did('curl', 2), ...did('row', 1)];
+    expect(targets(run({ done }))).toEqual(['legs', 'biceps', 'chest']);
+    expect(ids(run({ done, current: ['squat', 'curl', 'row'] }))).toEqual([FLAT, BENCH]);
+    expect(ids(run({ done: [...done, ...did('pulldown', 8)], current: ['squat', 'curl', BENCH] }))).toEqual(['pulldown', 'row', FLAT]);
+  });
+
   it('is chest, back, legs and shoulders, then arms, then the others, each by score', () => {
     const done = [...did('crunch', 14), ...did('curl', 12), ...did('squat', 5), ...did('row', 2)];
     expect(targets(run({ done, available: only('crunch', 'curl', 'squat') }))).toEqual(['legs', 'biceps', 'abdominals']);
@@ -286,8 +380,32 @@ describe('New', () => {
     expect(fresh({ ...input, current: ['calfRaise'] })).toBeUndefined();
   });
 
+  it('is for the upper chest first when the chest is past its gap', () => {
+    const done = lacking('calfRaise', RAISE, INCLINE);
+    const turns = (days: number) => [0, 1, 2].map((workouts) => fresh({ done: [...done.filter(({ exerciseId }) => exerciseId !== BENCH), ...did(BENCH, days, 9)], workouts })?.target);
+    expect(turns(4)).toEqual(['upper chest', 'upper chest', 'upper chest']);
+    expect(turns(3)).toEqual(['calves', 'upper chest', 'side shoulders']);
+  });
+
+  it('is not for an area trained yesterday or today while there is another gap', () => {
+    const turns = (left: string[], days: number, started = today) => [0, 1, 2].map((workouts) => fresh({
+      done: [...lacking(PRESS, ...left), ...did(PRESS, days)], workouts, started,
+    })?.target);
+    expect(turns(['calfRaise', RAISE], 2)).toEqual(['calves', 'side shoulders', 'calves']);
+    for (const days of [1, 0]) expect(turns(['calfRaise', RAISE, REAR], days)).toEqual(['calves', 'calves', 'calves']);
+    expect(turns([RAISE, REAR], 1)).toEqual(['side shoulders', 'rear shoulders', 'side shoulders']);
+    // Midnight does not change it.
+    expect(turns(['calfRaise', RAISE], 2, ago(1))).toEqual(['calves', 'calves', 'calves']);
+  });
+
+  it('stays when its area is trained in this workout', () => {
+    const input = { done: [...lacking('calfRaise', INCLINE), ...did(BENCH, 9)] };
+    expect(fresh(input)?.target).toBe('upper chest');
+    expect(fresh({ ...input, current: [BENCH] })?.target).toBe('upper chest');
+  });
+
   it('counts only the gaps of the focus', () => {
-    const done = lacking('calfRaise', 'crunch', RAISE, INCLINE);
+    const done = everything(3).filter(({ exerciseId }) => !['calfRaise', 'crunch', RAISE, INCLINE].includes(exerciseId));
     const gap = (focus: Focus) => [0, 1].map((workouts) => fresh({ done, focus, workouts })?.target);
     expect(gap('push')).toEqual(['upper chest', 'side shoulders']);
     expect(gap('legs')).toEqual(['calves', 'calves']);
@@ -311,7 +429,7 @@ describe('a first day', () => {
 
   it('goes on like that for the whole workout', () => {
     const picks = run({ fresh: list, current: [BENCH] });
-    expect(ids(picks)).toEqual(['pulldown', 'squat', 'curl']);
+    expect(ids(picks)).toEqual(['pulldown', 'squat', PRESS]);
     expect(picks.some((pick) => pick.isNew)).toBe(false);
   });
 
@@ -321,7 +439,7 @@ describe('a first day', () => {
 
   it.each([
     ['push', [BENCH, PRESS, 'pushdown']], ['pull', ['pulldown', 'row', 'curl']], ['legs', ['squat', 'deadlift', 'calfRaise']],
-    ['upper', [BENCH, 'pulldown', PRESS]], ['arms', ['curl', 'pushdown', 'hammer']], ['core', ['crunch', 'plank', 'extension']],
+    ['upper', [BENCH, 'pulldown', 'row']], ['arms', ['curl', 'pushdown', 'wrist']], ['core', ['crunch', 'plank', 'extension']],
     ['full', [BENCH, 'pulldown', 'squat']],
   ] as const)('has the usual ones for %s', (focus, expected) => {
     expect(ids(run({ focus })).sort()).toEqual([...expected].sort());
@@ -343,6 +461,28 @@ describe('a focus', () => {
       }
     }
     expect(run({ done: all, focus })).toHaveLength(3);
+  });
+
+  it('on Legs has several leg exercises before the small muscles', () => {
+    const more = [...list, exercise('hipThrust', ['glutes'], ['hamstrings', 'quadriceps']), exercise('adductor', ['adductors'])];
+    const done = ['squat', 'legCurl', 'hipThrust', 'calfRaise', 'abductor', 'adductor'].flatMap((id) => did(id, 12, 24));
+    const input = { all: more, available: more, done, focus: 'legs' as const };
+    expect(ids(run(input))).toEqual(['squat', 'legCurl', 'hipThrust']);
+    // The hip thrust trains the others a little, which does not count between the muscles of the legs.
+    expect(ids(run({ ...input, current: ['hipThrust'] }))).toEqual(['squat', 'legCurl', 'calfRaise']);
+    expect(targets(run(input))).toEqual(['quadriceps', 'hamstrings', 'glutes']);
+  });
+
+  it.each(['pull', 'upper'] as const)('on %s takes the lats and the middle back apart', (focus) => {
+    const done = ['pulldown', 'row', 'curl', 'shrug'].flatMap((id) => did(id, 7, 14));
+    expect(ids(run({ done, focus }))).toEqual(['pulldown', 'row', 'curl']);
+  });
+
+  it('on Legs has no New for one muscle of the legs, but one for the legs', () => {
+    const left = (id: string) => everything().filter(({ exerciseId }) => exerciseId !== id);
+    expect(fresh({ done: everything(), focus: 'legs' })).toBeUndefined();
+    expect(fresh({ done: left('squat'), focus: 'legs' })).toMatchObject({ exerciseId: 'squat', target: 'legs' });
+    expect(fresh({ done: left('pulldown'), focus: 'pull' })).toMatchObject({ exerciseId: 'pulldown', target: 'back' });
   });
 
   it('fills three from two areas, and gives fewer when nothing is left', () => {

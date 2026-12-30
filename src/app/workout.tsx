@@ -24,7 +24,7 @@ import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
 import { noGymText, wordsAt } from '../view/gyms';
-import { dayText, endWorkout, minutesSince, readWorkout, setFocus } from '../view/workout';
+import { dayText, endWorkout, minutesSince, nextHint, readWorkout, setFocus } from '../view/workout';
 import type { NextExercise, Workout } from '../view/workout';
 
 const DAYS: { key: Focus | 'any' | 'more'; text: string }[] = [
@@ -107,7 +107,7 @@ export default function WorkoutScreen() {
               <ExerciseRow
                 key={one.exerciseId} exerciseId={one.exerciseId} title={one.title} large
                 lines={one.type ? [one.type, one.reason] : [one.reason]}
-                hint={one.isNew ? (one.isHere ? 'New' : 'New, if your gym has it') : undefined}
+                hint={nextHint(one)}
                 onPress={() => open(one)}
                 onLongPress={gymId === null ? undefined : () => {
                   canHide.current = true;

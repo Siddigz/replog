@@ -1,6 +1,8 @@
 // Walks through whole weeks at the gym: the real store and the core rules, joined as the screens will join them.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addDays } from './core/dates';
+import { AREAS } from './core/next';
+import type { Area } from './core/next';
 import { platesPerSide, DEFAULT_PLATES } from './core/plates';
 import { isHoldRecord, isRecord } from './core/records';
 import { planReminders, usualTime } from './core/reminders';
@@ -118,77 +120,92 @@ describe('the first workout', () => {
   });
 });
 
-describe('eight weeks of taking the three suggestions, three times a week', () => {
+describe('eight weeks of taking the first suggestion, and then again', () => {
   const USUAL = [
     BENCH, 'Dumbbell_Bench_Press', 'Incline_Dumbbell_Press', 'Wide-Grip_Lat_Pulldown', 'Seated_Cable_Rows', 'One-Arm_Dumbbell_Row', PRESS, 'Barbell_Squat', 'Lying_Leg_Curls',
     'Dumbbell_Shoulder_Press', 'Side_Lateral_Raise', 'Face_Pull', 'Dumbbell_Bicep_Curl', 'Hammer_Curls', 'Triceps_Pushdown', 'EZ-Bar_Skullcrusher',
     'Crunches', 'Hanging_Leg_Raise', 'Standing_Calf_Raises', 'Hyperextensions_Back_Extensions',
   ];
-  const BIG = ['Chest', 'Back', 'Legs', 'Shoulders'];
-  const SMALL = ['Biceps', 'Triceps', 'Abdominals', 'Calves', 'Lower back'];
   const FIRST = '2026-03-02';
+  const MORE_SMALL = ['Dead_Hang', 'Dumbbell_Shrug', 'Thigh_Abductor', 'Thigh_Adductor'];
+  const BIG: Area[] = ['chest', 'back', 'legs', 'shoulders'];
+  const SMALL: Area[] = ['abdominals', 'calves', 'forearms', 'lower back', 'traps', 'abductors', 'adductors'];
+  const WHOLE: Area[] = [...BIG, 'biceps', 'triceps', ...SMALL];
 
-  interface Taken { day: number; area: string; exerciseId: string; isNew: boolean }
+  interface Taken { day: number; area: Area; exerciseId: string; isNew: boolean }
 
-  async function play(usual: string[], days: number[]): Promise<Taken[]> {
-    const muscles = new Map((await phone.store.candidates()).map(({ id, primary }) => [id, primary[0]]));
-    const AREA: Partial<Record<string, string>> = { lats: 'back', 'middle back': 'back', quadriceps: 'legs', hamstrings: 'legs', glutes: 'legs' };
+  /** Takes the first one, or the New one when `takesNew`, until the workout has enough. */
+  async function play(usual: string[], weekdays: readonly number[], perWorkout: number, takesNew = false): Promise<Taken[]> {
+    const areas = new Map((await phone.store.candidates()).map(({ id, primary }) => [id, WHOLE.find((area) => AREAS[area].muscles.includes(primary[0]))!]));
     // The four weeks before, everything twice.
+    const trained = new Map<Area, number>();
     for (const [i, exerciseId] of [...usual, ...usual].entries()) {
-      const id = await start(addDays(FIRST, -2 - 2 * (i % 6) - (i < usual.length ? 0 : 14)));
+      const day = -2 - 2 * (i % 6) - (i < usual.length ? 0 : 14);
+      const id = await start(addDays(FIRST, day));
       await log(id, [[50, 10]], { exerciseId });
       await phone.store.put('workouts', { id, ended_at: phone.clock });
+      const area = areas.get(exerciseId)!;
+      trained.set(area, Math.max(day, trained.get(area) ?? day));
     }
     const taken: Taken[] = [];
-    for (let week = 0; week < 8; week++) {
-      for (const weekday of days) {
-        const day = 7 * week + weekday;
-        const id = await start(addDays(FIRST, day));
+    for (const day of Array.from({ length: 8 }, (_, week) => weekdays.map((weekday) => 7 * week + weekday)).flat()) {
+      const id = await start(addDays(FIRST, day));
+      for (let i = 0; i < perWorkout; i++) {
         const picks = await next(id, addDays(FIRST, day));
         expect(picks).toHaveLength(3);
-        for (const { exerciseId, isNew } of picks) {
-          await log(id, [[50, 10]], { exerciseId });
-          const muscle = muscles.get(exerciseId)!;
-          const area = AREA[muscle] ?? muscle;
-          taken.push({ day, area: area[0].toUpperCase() + area.slice(1), exerciseId, isNew });
-        }
-        await phone.store.put('workouts', { id, ended_at: phone.clock });
+        const known = picks.filter((pick) => !pick.isNew).map((pick) => areas.get(pick.exerciseId)!);
+        expect(known.filter((area) => SMALL.includes(area)).length, `day ${day}, after ${i}`).toBeLessThanOrEqual(i < 2 ? 0 : 1);
+        const rested = (area: Area): number => day - trained.get(area)!;
+        if (rested(known[0]) < 2) expect(BIG.filter((area) => rested(area) >= 2), `rested on day ${day}, after ${i}`).toEqual([]);
+        const { exerciseId, isNew } = (takesNew && picks.find((pick) => pick.isNew)) || picks[0];
+        const area = areas.get(exerciseId)!;
+        await log(id, [[50, 10]], { exerciseId });
+        trained.set(area, day);
+        taken.push({ day, area, exerciseId, isNew });
       }
+      await phone.store.put('workouts', { id, ended_at: phone.clock });
     }
     return taken;
   }
 
-  it.each([[[0, 2, 4]], [[0, 1, 4]], [[1, 3, 6]]])('on days %j trains everything in time', async (days) => {
-    const taken = await play(USUAL, days);
+  /** The most days without an area, from the day before the first to the day after the last. */
+  function longestWithout(taken: Taken[], area: Area): number {
+    const days = [-1, ...new Set(taken.filter((one) => one.area === area).map(({ day }) => day)), 56];
+    return Math.max(...days.slice(1).map((day, i) => day - days[i]));
+  }
+
+  const DAILY = [0, 1, 2, 3, 4, 5, 6];
+  const FOUR = [0, 1, 3, 4];
+  const THREE = [0, 2, 4];
+  it.each([
+    ['daily with 4', DAILY, 4, 3], ['4 days a week with 5', FOUR, 5, 3], ['3 days a week with 5', THREE, 5, 3], ['3 days a week with 8', THREE, 8, 3],
+    ['daily with 4', DAILY, 4, 7], ['4 days a week with 5', FOUR, 5, 7], ['3 days a week with 5', THREE, 5, 7], ['3 days a week with 8', THREE, 8, 7],
+  ] as const)('%s trains everything in time: %j, %i each, %i small areas', async (_, days, perWorkout, small) => {
+    const usual = small === 3 ? USUAL : [...USUAL, ...MORE_SMALL];
+    const taken = await play(usual, days, perWorkout);
     expect(taken.some(({ isNew }) => isNew)).toBe(false);
-    const daysOf = (area: string) => [...new Set(taken.filter((one) => one.area === area).map(({ day }) => day))];
-    for (const [areas, most] of [[BIG, 1], [SMALL, 2]] as const) {
-      for (const area of areas) {
-        for (let week = 0; week + most <= 8; week++) {
-          expect(daysOf(area).some((day) => day >= 7 * week && day < 7 * (week + most)), `${area} from week ${week + 1}`).toBe(true);
-        }
-      }
-    }
-    // Something else is always left.
-    for (const area of [...BIG, ...SMALL]) for (const day of daysOf(area)) expect(daysOf(area), `${area} on day ${day}`).not.toContain(day + 1);
-    // They take turns: the same one never twice in a row, and all of them are used.
-    for (const area of [...BIG, 'Biceps', 'Triceps', 'Abdominals']) {
+    for (const area of BIG) expect(longestWithout(taken, area), area).toBeLessThanOrEqual(7);
+    const has = small === 3 ? (['abdominals', 'calves', 'lower back'] as const) : SMALL;
+    // With 3 days of 5 there is one place left a day beside the big ones, which is too few for 7 small areas and the arms.
+    if (small === 3 || days !== THREE || perWorkout !== 5) for (const area of has) expect(longestWithout(taken, area), area).toBeLessThanOrEqual(14);
+    // They take turns: all are used, and never the same one twice in a row.
+    if (small === 3) expect(new Set(taken.map(({ exerciseId }) => exerciseId))).toEqual(new Set(usual));
+    for (const area of [...BIG, 'biceps', 'triceps', 'abdominals'] as Area[]) {
       const order = taken.filter((one) => one.area === area).map(({ exerciseId }) => exerciseId);
       for (let i = 1; i < order.length; i++) expect(order[i], area).not.toBe(order[i - 1]);
     }
-    expect(new Set(taken.map(({ exerciseId }) => exerciseId))).toEqual(new Set(USUAL));
-  }, 30_000);
+  }, 60_000);
 
   it('fills what is missing with one new exercise each time', async () => {
     const missing = ['Incline_Dumbbell_Press', 'Face_Pull', 'Crunches', 'Hanging_Leg_Raise', 'Standing_Calf_Raises'];
-    const taken = await play(USUAL.filter((id) => !missing.includes(id)), [0, 2, 4]);
+    const taken = await play(USUAL.filter((id) => !missing.includes(id)), THREE, 5, true);
     // The most common one for each: a crunch, a calf raise on a machine, an incline press and a face pull.
     const fresh = taken.filter(({ isNew }) => isNew);
     expect(fresh.map(({ day }) => day)).toEqual([0, 2, 4, 7]);
     expect(fresh.map(({ exerciseId }) => exerciseId).sort()).toEqual(['Crunches', 'Face_Pull', 'Incline_Dumbbell_Press', 'Standing_Calf_Raises']);
     // They are ordinary ones from then on.
     for (const { exerciseId } of fresh) expect(taken.filter((one) => one.exerciseId === exerciseId).length, exerciseId).toBeGreaterThan(1);
-  }, 30_000);
+  }, 60_000);
 });
 
 describe('steady weeks', () => {

@@ -18,7 +18,7 @@ const all = [
 ];
 
 const today = '2026-07-10';
-const did = (exerciseId: string, date: string): DoneExercise => ({ exerciseId, date, sets: 3 });
+const did = (exerciseId: string, date: string): DoneExercise => ({ exerciseId, date });
 const daysOf = (done: DoneExercise[], group: Group): number | null =>
   groupRest(all, done, today).find((rest) => rest.group === group)!.days;
 

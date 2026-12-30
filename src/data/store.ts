@@ -107,10 +107,10 @@ export interface Store {
   machineNames(): Promise<Map<string, MachineName>>;                                       // by id, also of deleted ones
   availableAt(gymId: string | null): Promise<Candidate[]>;                                 // without a gym, what is everywhere; at Home, only what was added
   /**
-   * What the owner decided about a place, by the ids of the exercises: those they made, or put on its list by hand, and
-   * those they marked as not there. What logging a set put there is in neither.
+   * What the owner decided about a place, by the ids of the exercises: those they put on its list by hand, those they
+   * marked as not there, and those they made, which are the same everywhere. What logging a set put there is in none.
    */
-  listAt(gymId: string | null): Promise<{ added: Set<string>; hidden: Set<string> }>;
+  listAt(gymId: string | null): Promise<{ added: Set<string>; hidden: Set<string>; made: Set<string> }>;
   /**
    * "Not at this gym": takes a machine out of a gym, and hides the exercise there when none of its machines
    * is left, or when no machine is given. Logging a set undoes it, and so does `undoHide` with what this gives.
@@ -131,6 +131,8 @@ export interface Store {
   /** Workouts with a set, oldest first. An imported one has no real start time. */
   workoutStarts(): Promise<WorkoutStart[]>;
   done(since: LocalDate, exceptWorkoutId?: string): Promise<DoneExercise[]>;
+  /** The gyms each exercise was ever done at. One done in a workout without a gym, such as an imported one, has null too. */
+  placesOf(): Promise<Map<string, Set<string | null>>>;
   /** The last day each exercise was done on, one for each machine. */
   lastDone(): Promise<{ exerciseId: string; machineId: string | null; date: LocalDate }[]>;
   /** Makes two machines count as one, known by the second. */
@@ -676,7 +678,8 @@ function createSteps(db: Db, deps: Deps): Steps {
       // Home has nothing by itself, so all that is there was put there.
       const byHand = links.filter((link) => link.available === 1 && (isHome(gymId) || link.updated_at >= FIRST_BY_HAND));
       return {
-        added: new Set([...made.map(({ id }) => id), ...byHand.map((link) => link.exercise_id)]),
+        made: new Set(made.map(({ id }) => id)),
+        added: new Set(byHand.map((link) => link.exercise_id)),
         hidden: new Set(links.filter((link) => link.available === 0).map((link) => link.exercise_id)),
       };
     },
@@ -777,12 +780,21 @@ function createSteps(db: Db, deps: Deps): Steps {
 
     done(since, exceptWorkoutId) {
       return db.all<DoneExercise>(
-        `SELECT s.exercise_id AS exerciseId, w.date, COUNT(*) AS sets
+        `SELECT s.exercise_id AS exerciseId, w.date
          FROM sets s JOIN workouts w ON w.id = s.workout_id
          WHERE s.deleted = 0 AND w.deleted = 0 AND w.date >= ? AND w.id IS NOT ?
          GROUP BY s.exercise_id, w.date
          ORDER BY w.date, s.exercise_id`,
         [since, exceptWorkoutId ?? null]);
+    },
+
+    async placesOf() {
+      const rows = await db.all<{ exercise_id: string; gym_id: string | null }>(
+        `SELECT DISTINCT s.exercise_id, w.gym_id FROM sets s JOIN workouts w ON w.id = s.workout_id
+         WHERE s.deleted = 0 AND w.deleted = 0`);
+      const places = new Map<string, Set<string | null>>();
+      for (const { exercise_id: id, gym_id: gymId } of rows) places.set(id, (places.get(id) ?? new Set()).add(gymId));
+      return places;
     },
 
     lastDone: () => db.all<{ exerciseId: string; machineId: string | null; date: LocalDate }>(
