@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import type { Unit } from '../core/types';
 import { formatNumber } from '../view/numbers';
 import { eachSide, loadedPlates, weekPlates } from '../view/plates';
@@ -13,6 +13,7 @@ export const BAR_HEIGHT = 112;
 
 /** One end of a bar, from the left edge of the screen: with the plates to put on, or a plate for each workout this week. */
 export function Bar(props: BarProps) {
+  const isLargeText = useWindowDimensions().fontScale > 1.1;
   if ('week' in props) {
     const { done, goal } = props.week;
     return (
@@ -34,11 +35,19 @@ export function Bar(props: BarProps) {
   const { plates, unit, makes, height: tallest = BAR_HEIGHT } = props;
   const text = eachSide(plates);
   const size = tallest < BAR_HEIGHT * 0.75 ? 24 : 28;
+  // With large text, three short lines leave the plates more room than two, and are no higher than the smallest plates.
+  const isNarrow = isLargeText && plates.length > 0 && makes != null;
   return (
     <Sleeve height={tallest} label={`${plates.length ? `Each side: ${text}` : text}${makes == null ? '' : `, makes ${makes} ${unit}`}`} right={(
       <>
-        {plates.length > 0 ? <Text colour="quiet">Each side</Text> : <Text kind="title" size={24}>{text}</Text>}
-        {makes != null && <Text size={15} colour="quiet">makes {formatNumber(makes)} {unit}</Text>}
+        {plates.length > 0
+          ? <Text size={isNarrow ? 14 : 16} colour="quiet" style={isNarrow && styles.close}>Each side</Text>
+          : <Text kind="title" size={24}>{text}</Text>}
+        {makes != null && (
+          <Text size={isNarrow ? 14 : 15} colour="quiet" style={isNarrow && styles.close}>
+            makes{isNarrow ? '\n' : ' '}{formatNumber(makes)} {unit}
+          </Text>
+        )}
       </>
     )}>
       {loadedPlates(plates, unit).map(({ weight, times, colour, ink, height, width }, i) => (
@@ -78,6 +87,8 @@ const styles = StyleSheet.create({
   },
   collar: { position: 'absolute', left: 34, width: 10, height: 34, borderRadius: 3, backgroundColor: colours.steel },
   right: { paddingLeft: 12, alignItems: 'flex-end' },
+  // Android cuts the tail off a "g" when lines are this close, so it gets room below that is taken back again.
+  close: { textAlign: 'right', lineHeight: 15, paddingBottom: 4, marginBottom: -4 },
   weekRight: { width: 122 },
   plate: { flexShrink: 1, borderRadius: 8 },
   loaded: { borderRadius: 7 },
