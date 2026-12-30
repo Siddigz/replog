@@ -5,7 +5,7 @@ import { readExercise } from './exercise';
 import type { ExerciseView } from './exercise';
 import { readExerciseSettings, saveExerciseSettings } from './exerciseSettings';
 import { addGym } from './gyms';
-import { signed, suggestedOn } from './help';
+import { signed, suggestedOn, sideAfter } from './help';
 import type { Side } from './help';
 import { startWorkout } from './home';
 import { deleteSet, editSet, logNext, undoDelete } from './logging';
@@ -278,6 +278,17 @@ describe('a suggestion for each side', () => {
     expect((await both()).help).toEqual([-50, 11]);
     await press({ side: 'help' });
     expect((await both()).help).toEqual([-50, 9]);
+  });
+
+  it('stays on the side that was chosen after a set at body weight, such as a warm-up', async () => {
+    await earlier('2026-03-01', [[0, 8], [25, 6]]);
+    await earlier('2026-03-03', [[-50, 10]]);
+    await press({ side: 'added' });
+    const view = await read();
+    expect(view.today).toMatchObject([{ weight: 0, reps: 8 }]);
+    expect(suggestedOn(view, sideAfter('added', 0) ?? view.sides!.start)).toMatchObject({ weight: 25, reps: 7 });
+    // Any other set says which side it is.
+    expect([sideAfter('added', 25), sideAfter('help', -50), sideAfter(undefined, 0)]).toEqual([undefined, undefined, undefined]);
   });
 
   it('goes on with help after a break that was before added weight', async () => {

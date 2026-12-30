@@ -68,6 +68,9 @@ export const sidesIn = (exerciseId: string, history: PastSession[], own: DoneSet
     { ...set, weight: convert(set.weight, from, to), ...(from !== to && { converted: true as const }) }, { step: to === unit ? step : DEFAULT_STEP[to] },
   ))) : null);
 
+/** The side that was chosen, for the set after this one. Undefined when that set says which side it is. */
+export const sideAfter = (chosen: Side | undefined, weight: number): Side | undefined => (weight === 0 ? chosen : undefined);
+
 /** A number as it is typed, as the weight that is saved. */
 export const signed = (side: Side, value: number): number => (side === 'help' && value > 0 ? -value : value);
 

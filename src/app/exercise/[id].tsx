@@ -38,7 +38,7 @@ import { Toast } from '../../ui/Toast';
 import type { Message } from '../../ui/Toast';
 import { platesFor, readExercise } from '../../view/exercise';
 import type { ExerciseView, TodaySet } from '../../view/exercise';
-import { suggestedOn } from '../../view/help';
+import { sideAfter, suggestedOn } from '../../view/help';
 import type { Side } from '../../view/help';
 import { deleteSet, editSet, logNext, undoDelete } from '../../view/logging';
 import type { Changed } from '../../view/logging';
@@ -122,10 +122,13 @@ export default function ExerciseScreen() {
   const { value: view, error } = live;
   useEffect(() => {
     const set = view?.today.find((one) => one.id === logged.current);
-    if (!set) return;
+    if (!view || !set) return;
     logged.current = null;
     // Or it would come back for a set with the same number, after this one is deleted.
-    setTyped(null);
+    setTyped((was) => {
+      const side = sideAfter(was?.side, set.weight);
+      return side ? { key: keyOf(view), side } : null;
+    });
     if (set.record) setMessage({ text: `New record: ${set.text}`, icon: 'trophy' });
   }, [view]);
 
