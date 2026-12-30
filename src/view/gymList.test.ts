@@ -340,7 +340,9 @@ describe('adding a machine', () => {
 
   it('a second and a third one of that name at this gym are other machines', async () => {
     await machine('m', 'Red Press', gymA);
-    expect(await add()).toMatchObject({ ask: { machineId: 'm', gym: 'Gym A' } });
+    const asked = await add();
+    if (!('ask' in asked)) throw new Error('Not asked');
+    expect(sameTitle(asked.ask)).toBe('Is this the Red Press that is here already?');
     expect(await add({ different: ['m'] })).toHaveProperty('id');
     expect(await test.store.machinesAt('press', gymA)).toHaveLength(2);
     expect(await add({ different: (await machines()).map(({ id }) => id) })).toHaveProperty('id');

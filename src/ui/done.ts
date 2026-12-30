@@ -19,7 +19,7 @@ export function joinedWith(app: App, joined: Joined, onMachine: (id: string) => 
   const { name, undo } = joined;
   if (!undo) return null;
   return {
-    text: undo.added ? `Joined with ${name}. ${addedText(undo.added)}` : `Joined with ${name}`,
+    text: undo.added ? `Joined. ${addedText(undo.added)}` : `Joined with ${name}`,
     undo: async () => {
       await undoJoin(app.store, joined);
       onMachine(undo.from);

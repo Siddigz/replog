@@ -40,7 +40,7 @@ async function join(store: Store, { from, into, earlierIncluded, keepsNew }: Joi
   if (!first || !second) throw new Error('This machine was deleted');
   if (first.exercise_id !== second.exercise_id) throw new Error('These are different types of machine');
   const exerciseId = first.exercise_id;
-  const exercise = await store.get<{ kind: Kind; bar_weight: number | null }>('exercises', exerciseId);
+  const exercise = await store.get<{ name: string; kind: Kind; bar_weight: number | null }>('exercises', exerciseId);
   if (!exercise) throw new Error('This exercise was deleted');
 
   // The sets of one that has it entered include it. Those of the other one may not.
@@ -50,7 +50,7 @@ async function join(store: Store, { from, into, earlierIncluded, keepsNew }: Joi
     store, await store.everySetOf(exerciseId), { exerciseId, machineId: other.id, kind: exercise.kind }, true, await store.machineNames());
   const weight = entered.empty_weight ?? 0;
   const unit = entered.empty_unit ?? await settings(store).get('unit');
-  if (loaded.length > 0 && earlierIncluded === undefined) return { asks: { name: other.name ?? WITHOUT_NAME, weight, unit } };
+  if (loaded.length > 0 && earlierIncluded === undefined) return { asks: { name: other.name ?? exercise.name, weight, unit } };
 
   await store.mergeMachines(from, into);
   const columns = SETTINGS.filter(([column]) => has(first, column) && (keepsNew || !has(second, column))).flat();

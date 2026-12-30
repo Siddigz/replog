@@ -186,7 +186,7 @@ describe('joining when only one has a weight with no plates on', () => {
     await machine('fn-m-1', 'Old', null, { empty_weight: 20, empty_unit: 'lb' });
     await machine('um|press|x', null, gymA);
     const [setId] = await sets('um|press|x', [80]);
-    expect(await attachOld(test.store, { setId, oldId: 'fn-m-1' })).toEqual({ asks: { name: 'Without a name', weight: 20, unit: 'lb' } });
+    expect(await attachOld(test.store, { setId, oldId: 'fn-m-1' })).toEqual({ asks: { name: 'press', weight: 20, unit: 'lb' } });
     await attachOld(test.store, { setId, oldId: 'fn-m-1', earlierIncluded: false });
     expect(await history('fn-m-1')).toEqual([100]);
   });

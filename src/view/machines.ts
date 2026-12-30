@@ -17,7 +17,14 @@ interface OnMachine { exerciseId: string; machineId: string }
 export interface MachineOption { id: string; name: string; detail: string | null }
 
 /** `gym` lists where it is, and is empty for one that is in no gym. */
-export interface SameQuestion { machineId: string; name: string; gym: string; last: string[] }
+export interface SameQuestion {
+  machineId: string;
+  name: string;
+  gym: string;
+  last: string[];
+  /** Set for one that is at this gym already, when another with its name is added. */
+  isHere?: true;
+}
 
 /** A machine from FitNotes that is in no gym yet. */
 export interface OldMachine { id: string; name: string; last: string[] }
@@ -107,7 +114,8 @@ export async function askSame(
   return askAbout(store, { exerciseId, machineId }, names, unit);
 }
 
-export function sameTitle({ machineId, name, gym }: SameQuestion): string {
+export function sameTitle({ machineId, name, gym, isHere }: SameQuestion): string {
+  if (isHere) return `Is this the ${name} that is here already?`;
   if (gym) return `Same machine as at ${gym}?`;
   return isOld({ id: machineId }) ? `Is this your ${name} from FitNotes?` : `Is this the ${name} you had before?`;
 }

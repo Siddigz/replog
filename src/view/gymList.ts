@@ -183,7 +183,8 @@ export function addMachine(
     }).filter(({ id }) => !different.includes(id));
     if (alike.length > 0) {
       const { id } = alike.find((one) => here.includes(one.id)) ?? alike[0];
-      return { ask: await askAbout(inside, { exerciseId, machineId: id }, names, await settings(inside).get('unit')) };
+      const ask = await askAbout(inside, { exerciseId, machineId: id }, names, await settings(inside).get('unit'));
+      return { ask: here.includes(id) ? { ...ask, isHere: true } : ask };
     }
     const first = all.find(({ id }) => id === different[0]);
     const known = first && names.get(differentId(first.id, gymId));

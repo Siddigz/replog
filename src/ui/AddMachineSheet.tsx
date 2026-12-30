@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Keyboard, StyleSheet, View } from 'react-native';
 import { addMachine, closestTypes, machineTypes } from '../view/gymList';
 import type { MachineType } from '../view/gymList';
 import type { SameQuestion } from '../view/machines';
@@ -7,7 +7,6 @@ import { useApp } from './app';
 import { Button, Press } from './Button';
 import { Row } from './Card';
 import { Field } from './Field';
-import { Icon } from './Icon';
 import { NewExerciseSheet } from './NewExerciseSheet';
 import { useOnce } from './once';
 import { SameMachineSheet } from './SameMachineSheet';
@@ -81,36 +80,34 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
         isType start={{ name: text.trim() || wanted, muscle: null }} gymId={gymId} open={open} onClose={() => setNewType(false)}
         onAdded={(added) => {
           setType(added);
-          setText('');
           read();
         }}
         onFailedLate={onFailedLate}
       />
     );
   }
-  const found = closestTypes(types ?? [], wanted, text).filter(({ id }) => id !== type?.id).slice(0, SHOWN);
+  const found = closestTypes(types ?? [], wanted, text).slice(0, SHOWN);
   return (
     <Sheet title="Add a machine" open={open} onClose={close}>
-      <Field label="Name on the machine" value={name} onChange={setName} focus={open && !startName} />
+      <Field label="Name on the machine" value={name} onChange={setName} focus={open && !startName && !type} />
       <Text size={15} colour="quiet" style={styles.label}>Type of machine</Text>
-      <View style={styles.search}><Search value={text} onChange={setText} placeholder="Search types" /></View>
-      {type && (
-        <Press accessibilityState={{ selected: true }} onPress={() => setType(null)}>
-          <Row title={type.name} right={<Icon name="tick" />} />
-        </Press>
+      {type ? <Row title={type.name} right={<Button kind="outline" text="Change" onPress={() => setType(null)} />} /> : (
+        <>
+          <View style={styles.search}><Search value={text} onChange={setText} placeholder="Search types" /></View>
+          {found.map((one) => (
+            <Press
+              key={one.id}
+              onPress={() => {
+                Keyboard.dismiss();
+                setType(one);
+              }}
+            >
+              <Row title={one.name} />
+            </Press>
+          ))}
+          <Row title="It is another type" onPress={() => setNewType(true)} />
+        </>
       )}
-      {found.map((one) => (
-        <Press
-          key={one.id} accessibilityState={{ selected: false }}
-          onPress={() => {
-            setType(one);
-            setText('');
-          }}
-        >
-          <Row title={one.name} />
-        </Press>
-      ))}
-      <Row title="It is another type" onPress={() => setNewType(true)} />
       {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
       {(!wanted || !type) && <Text colour="quiet" style={styles.failed}>It needs a name and a type.</Text>}
       <Button kind="main" text="Add" disabled={!wanted || !type} style={styles.add} onPress={() => add({})} />

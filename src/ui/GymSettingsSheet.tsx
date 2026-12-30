@@ -67,7 +67,8 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
   }, [open]);
 
   const close = () => { if (!isBusy()) onClose(); };
-  const show = (next: typeof page) => {
+  const show = (next: 'all' | 'deleted' | 'delete') => {
+    if (page === 'all') keepName();
     clear();
     setPage(next);
   };
