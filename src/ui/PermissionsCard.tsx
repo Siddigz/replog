@@ -1,5 +1,6 @@
 import type { Page } from '../../modules/phone';
 import { openPage, readPermissions } from '../device/permissions';
+import { permissionText } from '../view/permissions';
 import { Row, RowCard } from './Card';
 import { useLive } from './live';
 
@@ -17,7 +18,7 @@ export function PermissionsCard() {
     <RowCard>
       {ROWS.map(({ page, title, detail }) => (
         <Row
-          key={page} title={title} detail={detail} value={value ? (value[page] ? 'Allowed' : 'Not allowed') : undefined}
+          key={page} title={title} detail={detail} value={permissionText(value?.[page])}
           onPress={() => openPage(page)}
         />
       ))}

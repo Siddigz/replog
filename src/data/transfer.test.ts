@@ -8,7 +8,7 @@ import { migrate, TABLES } from './schema';
 import { createStore } from './store';
 import type { Store } from './store';
 import { BadBackupError, exportCsv, exportJson, importJson, mergeRows, previewJson } from './transfer';
-import type { Row } from './transfer';
+import type { Preview, Row } from './transfer';
 import { watchDb } from './watchDb';
 import type { Statement } from './watchDb';
 
@@ -94,6 +94,8 @@ function watched(on: Db) {
   const seen: Statement[] = [];
   return { db: watchDb(on, (statement) => { seen.push(statement); }), seen };
 }
+
+const NO_CHANGE: Preview = { added: {}, deleted: {}, updated: {}, stayDeleted: {} };
 
 const gym = (id: string, more: Partial<Record<string, SqlValue>> = {}): Row =>
   ({ id, updated_at: 5000, deleted: 0, name: id, lat: null, lon: null, ...more }) as Row;
@@ -219,11 +221,68 @@ describe('importJson', () => {
     await newStore(other).seedLibrary();
     const before = await contents(other);
     const preview = await previewJson(other, text);
-    expect(preview).toMatchObject({ added: { workouts: 2, sets: 2, body_weights: 2, gyms: 2, machines: 3 }, isNews: true });
+    expect(preview).toMatchObject({ added: { workouts: 2, sets: 2, body_weights: 2, gyms: 2, machines: 3 }, deleted: {}, stayDeleted: {} });
     expect(await contents(other)).toEqual(before);
 
     await importJson(other, text);
-    expect(await previewJson(other, text)).toEqual({ added: {}, updated: 0, isNews: false });
+    expect(await previewJson(other, text)).toEqual(NO_CHANGE);
+  });
+
+  describe('a file and what was deleted', () => {
+    const others = async (): Promise<{ other: Db; there: Store }> => {
+      await fill(store);
+      await store.put('sets', { id: 's2', workout_id: 'w1', exercise_id: 'press', position: 1, weight: 90, unit: 'lb', reps: 8 });
+      const other = await emptyDb();
+      await importJson(other, await exportJson(db));
+      clock = 2000;
+      return { other, there: newStore(other) };
+    };
+
+    it('counts what was deleted here later, and leaves it deleted', async () => {
+      const { other } = await others();
+      const text = await exportJson(other);
+      await store.remove('sets', 's1');
+      await store.remove('sets', 's2');
+      expect(await previewJson(db, text)).toEqual({ ...NO_CHANGE, stayDeleted: { sets: 2 } });
+      await importJson(db, text);
+      expect(await one('sets', 's1')).toMatchObject({ deleted: 1 });
+    });
+
+    it('names what it would delete here, and nothing that is not here', async () => {
+      const { other, there } = await others();
+      await there.remove('sets', 's1');
+      await there.put('body_weights', { id: 'b9', date: '2026-03-01', value: 70, unit: 'kg' });
+      await there.remove('body_weights', 'b9');
+      expect(await previewJson(db, await exportJson(other))).toEqual({ ...NO_CHANGE, deleted: { sets: 1 } });
+    });
+
+    it('counts what it adds, and not what is left of it', async () => {
+      const { other, there } = await others();
+      await there.remove('sets', 's1');
+      await there.remove('sets', 's2');
+      await there.put('sets', { id: 's3', workout_id: 'w1', exercise_id: 'press', position: 2, weight: 80, unit: 'lb', reps: 8 });
+      await there.put('gyms', { id: 'gymA', name: 'Renamed' });
+      expect(await previewJson(db, await exportJson(other))).toEqual({ added: { sets: 1 }, deleted: { sets: 2 }, updated: { gyms: 1 }, stayDeleted: {} });
+    });
+
+    it('adds what was deleted here and brought back there', async () => {
+      const { other, there } = await others();
+      await store.remove('sets', 's1');
+      clock = 3000;
+      await there.put('sets', { id: 's1' });
+      expect(await previewJson(db, await exportJson(other))).toEqual({ ...NO_CHANGE, added: { sets: 1 } });
+    });
+
+    it('counts a change that has the same time', async () => {
+      const { other } = await others();
+      await db.run("UPDATE gyms SET name = 'Aaa'");
+      expect(await previewJson(db, await exportJson(other))).toEqual({ ...NO_CHANGE, updated: { gyms: 1 } });
+    });
+  });
+
+  it('says in plain words that a file is damaged', async () => {
+    const text = await spoiled((backup) => { backup.tables.gyms[0].name = 5 as never; });
+    await expect(importJson(db, text)).rejects.toThrow(/^This backup is damaged\.$/);
   });
 
   it('refuses a damaged file before showing anything', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { exportName, importedText, isDatabase, previewLines, removedText } from './files';
+import type { Preview } from '../data/transfer';
+import { exportName, isDatabase, isTooLarge, previewLines } from './files';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -14,24 +15,29 @@ it('names an export after its day', () => {
   expect(exportName('json', '2026-03-05')).toBe('replog-export-2026-03-05.json');
 });
 
-describe('texts', () => {
-  it('says what a file adds, and what it changes', () => {
-    expect(previewLines({ added: { workouts: 1, sets: 1200, body_weights: 2, settings: 3, exercise_gyms: 9 }, updated: 1, isNews: true }))
-      .toEqual(['1 workout', '1,200 sets', '2 body weights', 'Settings and lists', 'Changes to 1 thing already here']);
-    expect(previewLines({ added: { gyms: 1 }, updated: 0, isNews: true })).toEqual(['1 gym']);
-    // Only something that was deleted there.
-    expect(previewLines({ added: {}, updated: 0, isNews: true })).toEqual(['What was deleted there']);
-    expect(previewLines({ added: {}, updated: 0, isNews: false })).toEqual([]);
+describe('what a file would do', () => {
+  const NOTHING: Preview = { added: {}, deleted: {}, updated: {}, stayDeleted: {} };
+
+  it('says what it adds, changes and deletes', () => {
+    expect(previewLines({
+      added: { workouts: 1, sets: 1200, body_weights: 2, settings: 3, exercise_gyms: 9 }, updated: { sets: 1 }, deleted: { sets: 3, workouts: 1 }, stayDeleted: {},
+    })).toEqual({ adds: ['1 workout', '1,200 sets', '2 body weights', 'Settings and lists'], also: ['Changes 1 thing already here', 'Deletes 1 workout, 3 sets'], stay: null });
+    expect(previewLines({ ...NOTHING, deleted: { sets: 3 } })).toEqual({ adds: [], also: ['Deletes 3 sets'], stay: null });
+    expect(previewLines(NOTHING)).toEqual({ adds: [], also: [], stay: null });
   });
 
-  it('says what was imported', () => {
-    expect(importedText({ workouts: 1, sets: 6000, bodyWeights: 0 })).toBe('1 workout, 6,000 sets');
-    expect(importedText({ workouts: 0, sets: 0, bodyWeights: 2 })).toBe('2 body weights');
-    expect(importedText({ workouts: 0, sets: 0, bodyWeights: 0 })).toBe('Nothing new');
+  it('counts a machine taken out of a gym as a change', () => {
+    expect(previewLines({ ...NOTHING, deleted: { machine_gyms: 1 }, updated: { gyms: 1 } }).also).toEqual(['Changes 2 things already here']);
   });
 
-  it('says what a removal left', () => {
-    expect(removedText({ sets: 5, bodyWeights: 0, changed: 0 })).toBe('FitNotes import removed');
-    expect(removedText({ sets: 5, bodyWeights: 0, changed: 1 })).toBe('Removed, except 1 set you changed since');
+  it('says what stays deleted, of what the owner knows', () => {
+    expect(previewLines({ ...NOTHING, stayDeleted: { sets: 2, gyms: 1, exercise_gyms: 4 } }).stay).toBe('3 things in this file were deleted here later. They stay deleted.');
+    expect(previewLines({ ...NOTHING, stayDeleted: { sets: 1 } }).stay).toBe('1 thing in this file was deleted here later. It stays deleted.');
+    expect(previewLines({ ...NOTHING, stayDeleted: { settings: 1 } }).stay).toBeNull();
   });
+});
+
+it('knows a file that is too large to be a backup', () => {
+  expect(isTooLarge(20_000_000)).toBe(false);
+  expect(isTooLarge(200_000_000)).toBe(true);
 });

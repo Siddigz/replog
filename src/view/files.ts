@@ -1,5 +1,4 @@
-// What the owner reads about files: what they add, what was imported and what was taken back.
-import type { Imported } from '../data/fitnotes';
+// What the owner reads about files: what they add, change and delete.
 import type { Preview } from '../data/transfer';
 import type { LocalDate } from '../core/types';
 
@@ -9,25 +8,31 @@ const START = 'SQLite format 3\0';
 export const isDatabase = (start: Uint8Array): boolean =>
   start.length >= START.length && [...START].every((letter, i) => letter.charCodeAt(0) === start[i]);
 
+const LARGEST = 50 * 1024 * 1024;
+
+/** Many times what years of workouts take. A larger one could fill the memory of the phone. */
+export const isTooLarge = (bytes: number): boolean => bytes > LARGEST;
+
 export const exportName = (kind: 'json' | 'csv', today: LocalDate): string => `replog-export-${today}.${kind}`;
 
 const count = (number: number, one: string): string => `${number.toLocaleString('en-US')} ${one}${number === 1 ? '' : 's'}`;
 
 const NAMES = [['workouts', 'workout'], ['sets', 'set'], ['body_weights', 'body weight'], ['gyms', 'gym'], ['machines', 'machine'], ['exercises', 'exercise']];
 
-/** One line for each thing that a restore brings. Empty when it brings nothing. */
-export function previewLines({ added, updated, isNews }: Preview): string[] {
-  const lines = NAMES.flatMap(([table, name]) => (added[table] ? [count(added[table], name)] : []));
-  if (['settings', 'exercise_gyms', 'machine_gyms', 'visits'].some((table) => added[table])) lines.push('Settings and lists');
-  if (updated > 0) lines.push(`Changes to ${count(updated, 'thing')} already here`);
-  return lines.length === 0 && isNews ? ['What was deleted there'] : lines;
-}
+type Counts = Preview['added'];
+const named = (counts: Counts): string[] => NAMES.flatMap(([table, name]) => (counts[table] ? [count(counts[table], name)] : []));
+const sum = (counts: Counts, tables: string[]): number => tables.reduce((total, table) => total + (counts[table] ?? 0), 0);
+/** What the owner does not know as things of their own. */
+const LISTS = ['settings', 'exercise_gyms', 'machine_gyms', 'visits'];
 
-/** Such as "120 workouts, 6,000 sets, 30 body weights". */
-export function importedText({ workouts, sets, bodyWeights }: Imported): string {
-  const parts = [[workouts, 'workout'], [sets, 'set'], [bodyWeights, 'body weight']] as const;
-  return parts.filter(([number]) => number > 0).map(([number, one]) => count(number, one)).join(', ') || 'Nothing new';
+/** What a restore adds, one line for each kind of thing, what else it does, and what it leaves deleted. */
+export function previewLines({ added, updated, deleted, stayDeleted }: Preview): { adds: string[]; also: string[]; stay: string | null } {
+  const changes = sum(updated, Object.keys(updated)) + sum(deleted, LISTS);
+  const gone = named(deleted);
+  const kept = sum(stayDeleted, NAMES.map(([table]) => table));
+  return {
+    adds: [...named(added), ...(sum(added, LISTS) > 0 ? ['Settings and lists'] : [])],
+    also: [...(changes > 0 ? [`Changes ${count(changes, 'thing')} already here`] : []), ...(gone.length > 0 ? [`Deletes ${gone.join(', ')}`] : [])],
+    stay: kept === 0 ? null : `${count(kept, 'thing')} in this file ${kept === 1 ? 'was deleted here later. It stays' : 'were deleted here later. They stay'} deleted.`,
+  };
 }
-
-export const removedText = ({ changed }: { sets: number; bodyWeights: number; changed: number }): string =>
-  (changed === 0 ? 'FitNotes import removed' : `Removed, except ${count(changed, 'set')} you changed since`);
