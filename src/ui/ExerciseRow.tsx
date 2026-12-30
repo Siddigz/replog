@@ -11,14 +11,19 @@ interface ExerciseRowProps {
   /** Under the title, the last one quieter. With two or more, the row is larger. */
   lines: string[];
   right?: ReactNode;
+  /** Something else to press, such as a Tick. It is beside the row's own button, since TalkBack finds nothing inside one. */
+  control?: ReactNode;
   onPress(): void;
   onLongPress?(): void;
 }
 
-export function ExerciseRow({ exerciseId, title, lines, right, onPress, onLongPress }: ExerciseRowProps) {
+export function ExerciseRow({ exerciseId, title, lines, right, control, onPress, onLongPress }: ExerciseRowProps) {
   const large = lines.length > 1;
-  return (
-    <Press onPress={onPress} onLongPress={onLongPress} style={[styles.row, large ? styles.large : styles.small]}>
+  const row = (
+    <Press
+      onPress={onPress} onLongPress={onLongPress}
+      style={[styles.row, large ? styles.large : styles.small, control ? styles.beside : styles.card]}
+    >
       <Thumb exerciseId={exerciseId} width={large ? 86 : 72} height={large ? 74 : 62} />
       <View style={styles.names}>
         <Text kind="strong" size={large ? 19 : 18} lines={2}>{title}</Text>
@@ -27,10 +32,13 @@ export function ExerciseRow({ exerciseId, title, lines, right, onPress, onLongPr
       {right}
     </Press>
   );
+  return control ? <View style={[styles.row, styles.card]}>{row}{control}</View> : row;
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, backgroundColor: colours.card, paddingRight: 14 },
+  row: { flexDirection: 'row', alignItems: 'center' },
+  card: { borderRadius: 16, backgroundColor: colours.card, paddingRight: 14 },
+  beside: { flex: 1, paddingRight: 13 },
   large: { gap: 14, paddingLeft: 9, paddingVertical: 9 },
   small: { gap: 13, paddingLeft: 8, paddingVertical: 8 },
   names: { flex: 1 },

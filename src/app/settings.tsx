@@ -1,5 +1,56 @@
-import { Later } from '../ui/Later';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useApp } from '../ui/app';
+import { Row, RowCard } from '../ui/Card';
+import { useDone } from '../ui/done';
+import { useGo } from '../ui/go';
+import { Header } from '../ui/Header';
+import { useLive } from '../ui/live';
+import { NewGymSheet } from '../ui/NewGymSheet';
+import { readProblem } from '../ui/Problem';
+import { Screen } from '../ui/Screen';
+import { Failure, Start } from '../ui/Start';
+import { Heading, Text } from '../ui/Text';
+import { Toast } from '../ui/Toast';
+import type { Message } from '../ui/Toast';
+import { listGyms } from '../view/gyms';
 
+/** Only the gyms so far. */
 export default function Settings() {
-  return <Later title="Settings" />;
+  const app = useApp();
+  const go = useGo();
+  const router = useRouter();
+  const live = useLive(() => listGyms(app.store));
+  const [isAdding, setAdding] = useState(false);
+  const [message, setMessage] = useState<Message | null>(null);
+  useDone(setMessage);
+
+  const { value: gyms, error } = live;
+  if (!gyms) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
+  return (
+    <>
+      <Screen problem={readProblem(live)}>
+        <Header title="Settings" onBack={() => router.back()} />
+        <View style={styles.heading}><Heading>Gyms</Heading></View>
+        <RowCard>
+          {gyms.map(({ id, name }) => (
+            <Row key={id} title={name} onPress={() => { void go({ pathname: '/gym/[id]', params: { id } }); }} />
+          ))}
+          <Row title="Add a gym" onPress={() => setAdding(true)} />
+        </RowCard>
+        <Text colour="quiet" style={styles.later}>The other settings are not ready yet.</Text>
+      </Screen>
+      <NewGymSheet
+        open={isAdding} onClose={() => setAdding(false)}
+        onFailedLate={(name) => setMessage({ text: `${name} was not saved. Try again.` })}
+      />
+      <Toast message={isAdding ? null : message} onDone={() => setMessage(null)} />
+    </>
+  );
 }
+
+const styles = StyleSheet.create({
+  heading: { marginTop: 20, marginBottom: 10 },
+  later: { marginTop: 16 },
+});

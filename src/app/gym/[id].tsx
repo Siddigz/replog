@@ -1,0 +1,175 @@
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { AddMachineSheet } from '../../ui/AddMachineSheet';
+import { useApp } from '../../ui/app';
+import { Button, IconButton } from '../../ui/Button';
+import { Chips } from '../../ui/Chips';
+import { hiddenAt, useDone } from '../../ui/done';
+import { ExerciseRow } from '../../ui/ExerciseRow';
+import { ExerciseSettingsSheet } from '../../ui/ExerciseSettingsSheet';
+import { GymSettingsSheet } from '../../ui/GymSettingsSheet';
+import { Header } from '../../ui/Header';
+import { useLive } from '../../ui/live';
+import { useOnce } from '../../ui/once';
+import { readProblem } from '../../ui/Problem';
+import { SameMachineSheet } from '../../ui/SameMachineSheet';
+import { Screen } from '../../ui/Screen';
+import { Search } from '../../ui/Search';
+import { Failure, Start } from '../../ui/Start';
+import { Heading, Text } from '../../ui/Text';
+import { Tick } from '../../ui/Tick';
+import { Toast } from '../../ui/Toast';
+import type { Message } from '../../ui/Toast';
+import { searchKey } from '../../view/find';
+import { PARTS, readGym, rowText, tick, untick } from '../../view/gymList';
+import type { GymList, GymRow, Part } from '../../view/gymList';
+import { answerSame } from '../../view/machines';
+import type { SameQuestion } from '../../view/machines';
+
+type Item = { heading: string } | GymRow;
+const ALL = 'All';
+
+export default function GymScreen() {
+  const { id: gymId } = useLocalSearchParams<{ id: string }>();
+  const app = useApp();
+  const router = useRouter();
+  const [text, setText] = useState('');
+  const [group, setGroup] = useState<Part | null>(null);
+  // What was last on screen stays when the gym was deleted, until this screen is left.
+  const live: { value: { list: GymList; isSearch: boolean } | null; error: Error | null; reload(): void } = useLive(async () => {
+    const list = await readGym(app.store, gymId, { text, group });
+    if (!list && !live.value) throw new Error('This gym was deleted');
+    return list ? { list, isSearch: searchKey(text) !== '' } : live.value!;
+  }, JSON.stringify([text, group]));
+  const [sheet, setSheet] = useState<'add' | 'gym' | 'row' | 'same' | null>(null);
+  // These stay while their sheet closes.
+  const [row, setRow] = useState<GymRow | null>(null);
+  const [question, setQuestion] = useState<SameQuestion | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
+  const tell = useDone(setMessage);
+  const { failed, isBusy, clear, once } = useOnce();
+
+  const { value, error } = live;
+  if (!value) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
+  const { list: { name, yours, others }, isSearch } = value;
+
+  const say = (words: string) => setMessage({ text: words });
+  const close = () => { if (!isBusy()) setSheet(null); };
+  const change = async (of: GymRow) => {
+    try {
+      if (of.on) {
+        const rows = await untick(app.store, of, gymId);
+        // Nothing after a second tap.
+        if (rows.length > 0) tell(hiddenAt(app, of.title, name, rows));
+        return;
+      }
+      const result = await tick(app.store, of, gymId);
+      if (result === 'done') return;
+      clear();
+      setRow(of);
+      setQuestion(result.ask);
+      setSheet('same');
+    } catch {
+      say('That was not saved. Try again.');
+    }
+  };
+  const press = (of: GymRow) => {
+    // A type of machine has nothing to set before there is a machine.
+    if (of.machineId === null && !of.own) return void change(of);
+    setRow(of);
+    setSheet('row');
+  };
+  const items: Item[] = [
+    ...(yours.length > 0 ? [{ heading: 'Your machines' }, ...yours] : []),
+    ...(others.length > 0 ? [{ heading: isSearch ? 'Other exercises' : 'Other common machines' }, ...others] : []),
+  ];
+
+  return (
+    <>
+      <Screen
+        problem={readProblem(live)}
+        rows={{
+          data: items,
+          keyExtractor: (item) => ('heading' in item ? item.heading : `${item.exerciseId} ${item.machineId}`),
+          renderItem: ({ item }) => ('heading' in item ? <View style={styles.heading}><Heading>{item.heading}</Heading></View> : (
+            <View style={styles.row}>
+              <ExerciseRow
+                exerciseId={item.exerciseId} title={item.title} lines={[rowText(item)]} onPress={() => press(item)}
+                control={<Tick label={`${item.title} at ${name}`} on={item.on} onChange={() => { void change(item); }} />}
+              />
+            </View>
+          )),
+        }}
+      >
+        <Header title={name} onBack={() => router.back()}>
+          <IconButton icon="settings" label="Settings of this gym" onPress={() => setSheet('gym')} />
+        </Header>
+        <Text colour="quiet">Tick what’s here. Free weights are already on.</Text>
+        <View style={styles.tools}>
+          <View style={styles.search}><Search value={text} onChange={setText} placeholder="Search" /></View>
+          <Button kind="add" icon="plus" text="Add a machine" onPress={() => setSheet('add')} />
+        </View>
+        <Chips
+          options={[ALL, ...PARTS].map((part) => ({ key: part, text: part }))} chosen={group ?? ALL}
+          onChoose={(part) => setGroup(part === ALL ? null : part as Part)}
+        />
+        {items.length === 0 && (
+          <Text colour="quiet" style={styles.nothing}>
+            {!isSearch ? 'No machines for this part of the body.'
+              : group ? 'Nothing found for this part of the body.' : 'Nothing found. Add it as a machine if it’s here.'}
+          </Text>
+        )}
+      </Screen>
+
+      <AddMachineSheet
+        gymId={gymId} startName={text.trim()} open={sheet === 'add'} onClose={close}
+        onAdded={(added) => {
+          setSheet(null);
+          setText('');
+          say(`${added} added`);
+        }}
+        onFailedLate={(added) => say(`${added} was not saved. Try again.`)}
+      />
+      <GymSettingsSheet
+        gymId={gymId} name={name} open={sheet === 'gym'} onClose={close} onFailedLate={say}
+        onDeleted={(done) => {
+          setSheet(null);
+          // The screen under this one tells it.
+          app.justDone = done;
+          router.back();
+        }}
+      />
+      {row && (
+        <ExerciseSettingsSheet
+          exerciseId={row.exerciseId} machineId={row.machineId} gymId={row.on ? gymId : null} title={row.title}
+          open={sheet === 'row'} onlyOwn={row.machineId === null} onClose={close} onMachine={() => {}}
+          onDone={(done) => {
+            setSheet(null);
+            tell(done);
+          }}
+          onFailedLate={() => say('The settings were not saved. Try again.')}
+        />
+      )}
+      {row && question && (
+        <SameMachineSheet
+          exerciseId={row.exerciseId} question={question} open={sheet === 'same'} failed={failed} onClose={close}
+          onAnswer={(same) => once(async () => {
+            await answerSame(app.store, { machineId: question.machineId, gymId, same });
+            setSheet(null);
+          })}
+        />
+      )}
+      {/* It would not be seen under a sheet, so it waits. */}
+      <Toast message={sheet ? null : message} onDone={() => setMessage(null)} />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  tools: { flexDirection: 'row', gap: 8, marginTop: 12, marginBottom: 12 },
+  search: { flex: 1, flexDirection: 'row' },
+  heading: { marginTop: 20, marginBottom: 10 },
+  row: { marginBottom: 8 },
+  nothing: { marginTop: 20 },
+});
