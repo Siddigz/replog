@@ -62,16 +62,16 @@ class LabelsModule : Module() {
   private suspend fun photographLabel(): List<Map<String, Any>>? {
     // Opening it in vain leaves a "cancelled" behind, which the next photo would get for its own.
     checkNotNull(Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(context.packageManager)) { "There is no camera app" }
+    // Each has a name of its own, so that a late one of before is never taken for it.
+    val file = File(folder, "${UUID.randomUUID()}.jpg")
     val photo = try {
-      folder.deleteRecursively()
       folder.mkdirs()
-      // Each has a name of its own, so that a late one of before is never taken for it.
-      val file = File(folder, "${UUID.randomUUID()}.jpg")
       val address = FileProvider.getUriForFile(context, "${context.packageName}.labels", file)
       if (!takePhoto.launch(address.toString())) return null
       withContext(Dispatchers.IO) { open(file) }
     } finally {
-      folder.deleteRecursively()
+      // Not the folder, where another photo can be on its way.
+      file.delete()
     }
     return withContext(Dispatchers.Default) {
       try {
