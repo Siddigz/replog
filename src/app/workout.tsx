@@ -165,7 +165,7 @@ const styles = StyleSheet.create({
   // As close as in the design.
   day: { marginVertical: -1 },
   minutes: { marginVertical: -6 },
-  plates: { flexDirection: 'row', marginTop: 8, marginHorizontal: -4, marginBottom: 21 },
+  plates: { flexDirection: 'row', gap: 4, marginTop: 8, marginHorizontal: -4, marginBottom: 21 },
   next: { gap: 10, marginTop: 10, marginBottom: 26 },
   list: { gap: 8 },
   done: { marginTop: 10 },

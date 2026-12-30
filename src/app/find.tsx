@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useApp } from '../ui/app';
 import { Button } from '../ui/Button';
 import { useDone } from '../ui/done';
@@ -62,6 +62,9 @@ export default function FindScreen() {
   const [message, setMessage] = useState<Message | null>(null);
   useDone(setMessage);
   const isTyping = useKeyboardOpen();
+  const { width, fontScale } = useWindowDimensions();
+  // With large letters a name needs the whole row.
+  const isAgoBelow = width / fontScale < 320;
 
   const { value, error } = live;
   if (!value) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
@@ -108,7 +111,8 @@ export default function FindScreen() {
             <View style={styles.row}>
               <ExerciseRow
                 exerciseId={item.exerciseId} title={item.title} lines={[item.detail]} onPress={() => open(item)}
-                right={item.daysAgo !== null && <Text colour="quiet" lines={2} style={styles.ago}>{agoText(item.daysAgo, '')}</Text>}
+                hint={isAgoBelow && item.daysAgo !== null ? agoText(item.daysAgo, '') : undefined}
+                right={!isAgoBelow && item.daysAgo !== null && <Text colour="quiet" lines={2} style={styles.ago}>{agoText(item.daysAgo, '')}</Text>}
               />
             </View>
           )),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PLATES } from '../core/plates';
 import { colours } from '../ui/theme';
-import { discSize, eachSide, loadedPlates, weekPlates } from './plates';
+import { discRoom, discSize, eachSide, loadedPlates, weekPlates } from './plates';
 
 /** How far apart two colours are in brightness, from 1 to 21, as WCAG defines it. */
 function contrast(one: string, other: string): number {
@@ -27,6 +27,17 @@ describe('discSize', () => {
 
   it('is largest for a group that was never trained', () => {
     expect(discSize(null)).toBe(62);
+  });
+});
+
+describe('discRoom', () => {
+  it('makes the plates smaller only where five of them and their names would touch', () => {
+    expect([discRoom(384, 1), discRoom(412, 1.3)]).toEqual([1, 1]);
+    const small = discRoom(360, 1.3);
+    expect(small).toBeLessThan(1);
+    // The widest name, four plates and the space between them, in the screen without its edges.
+    expect(69 * 1.3 + 4 * 62 * small + 4 * 4).toBeLessThanOrEqual(360 - 32);
+    expect(discRoom(360, 2)).toBe(small);
   });
 });
 
