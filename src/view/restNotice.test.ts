@@ -4,6 +4,7 @@ import { deleteSet, undoDelete } from './logging';
 import { readRest } from './rest';
 import type { Rest } from './rest';
 import { nextText, restOrder } from './restNotice';
+import { settings } from './settings';
 import { ZONE, addSet, at, openTestStore } from './testStore';
 import type { TestStore } from './testStore';
 import { endWorkout } from './workout';
@@ -81,6 +82,21 @@ describe('the rest that is saved', () => {
     expect(await text()).toBe('Next: 10 reps');
     await set('plank', { seconds: 45 }, 1);
     expect(await text()).toBe('Next: 45 s');
+  });
+
+  it.each([
+    ['help', -50, 'Next: Help 50 lb × 8'], ['body weight', 0, 'Next: Body weight × 8'], ['added weight', 25, 'Next: +25 lb × 8'],
+  ])('names %s as the exercise does', async (_, weight, expected) => {
+    await test.store.put('exercises', { id: 'Pullups', name: 'Pull-up', kind: 'bodyweight', everywhere: 1, primary_muscles: '["lats"]' });
+    await set('Pullups', { weight, reps: 8 }, 0);
+    expect(await text()).toBe(expected);
+  });
+
+  it('names help in the unit that is used', async () => {
+    await test.store.put('exercises', { id: 'Pullups', name: 'Pull-up', kind: 'bodyweight', everywhere: 1, primary_muscles: '["lats"]' });
+    await settings(test.store).set('unit', 'kg');
+    await set('Pullups', { weight: -20, reps: 8, unit: 'kg' }, 0);
+    expect(await text()).toBe('Next: Help 20 kg × 8');
   });
 
   it('leaves the line out without a suggestion', async () => {
