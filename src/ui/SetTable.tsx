@@ -53,7 +53,7 @@ export function SetTable({ rows, onPress, onEarlier, onLayout, onLine }: SetTabl
 
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', minHeight: 27 },
-  earlier: { minHeight: 27, flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
+  earlier: { minHeight: 27, paddingBottom: 7, flexDirection: 'row', alignItems: 'center', gap: 4 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 31, borderTopWidth: 1.5, borderTopColor: colours.line },
   number: { width: 44 },
   cell: { flex: 1 },

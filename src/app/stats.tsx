@@ -59,14 +59,12 @@ export default function StatsScreen() {
 
         <View style={styles.cards}>
           <ChartCard
+            // Another one starts without a point chosen.
+            key={`${progress?.exerciseId} ${progress?.machineId}`}
             title={progress?.title ?? 'Progress'} side={exercises.length > 1 ? 'Change' : undefined} onSide={() => setIsChoosing(true)}
           >
             {orNeeds(progress !== null && progress.points.length > 1, progress ? 'Log this in 2 workouts to see your progress.' : 'Log 2 workouts to see this.', progress && (
-              // Another one starts without a point chosen.
-              <LineChart
-                key={`${progress.exerciseId} ${progress.machineId}`}
-                points={progress.points} unit={progress.unit} from={progress.from} to={progress.to}
-              />
+              <LineChart points={progress.points} unit={progress.unit} from={progress.from} to={progress.to} />
             ))}
           </ChartCard>
           <ChartCard title="Workouts each week" side={`Goal is ${goal}`}>

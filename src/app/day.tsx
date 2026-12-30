@@ -54,7 +54,7 @@ export default function DayScreen() {
     <>
       <Screen problem={readProblem(live)}>
         <Header title={day.title} onBack={() => router.back()} />
-        <Text colour="quiet">{day.workouts.length === 0 ? 'No workout on this day.' : 'Tap a set to correct it.'}</Text>
+        <Text colour="quiet">{day.workouts.length === 0 ? 'No sets here.' : 'Tap a set to correct it.'}</Text>
         {day.workouts.map(({ id, place, minutes, exercises }) => (
           <View key={id} style={styles.workout}>
             <View>

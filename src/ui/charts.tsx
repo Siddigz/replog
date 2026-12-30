@@ -207,7 +207,8 @@ const styles = StyleSheet.create({
   tile: { flex: 1, paddingHorizontal: 15 },
   card: { borderRadius: 18, paddingHorizontal: 15, paddingTop: 15, paddingBottom: 13 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 8 },
-  title: { flexShrink: 1 },
+  // A width of its own, or Android measures a title that just does not fit as one line and leaves out the second.
+  title: { flex: 1 },
   // Large enough to press, without making the card taller.
   side: { minHeight: 48, marginVertical: -12, flexDirection: 'row', alignItems: 'center', gap: 4 },
   label: { position: 'absolute' },
