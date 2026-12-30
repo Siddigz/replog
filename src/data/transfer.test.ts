@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { setupFor } from '../core/setup';
+import type { ExerciseSetup } from '../core/setup';
 import type { Db, SqlValue } from './db';
 import { importFitnotes } from './fitnotes';
 import { openNodeDb } from './nodeDb';
@@ -129,6 +131,17 @@ describe('exportJson', () => {
 });
 
 describe('importJson', () => {
+  it('takes a backup with another weight for a bar, which then counts as the usual one', async () => {
+    await store.seedLibrary();
+    const ids = ['Trap_Bar_Deadlift', 'EZ-Bar_Curl'];
+    for (const id of ids) await store.put('exercises', { id, bar_weight: 35, bar_unit: 'lb' });
+    const other = await emptyDb();
+    await importJson(other, await exportJson(db));
+    const rows = await Promise.all(ids.map((id) => newStore(other).get<ExerciseSetup>('exercises', id)));
+    expect(rows.map((row) => row!.bar_weight)).toEqual([35, 35]);
+    expect(rows.map((row) => setupFor(row!, null, 'lb').emptyWeight)).toEqual([45, 20]);
+  });
+
   it('gives an identical export after importing into an empty database', async () => {
     await fill(store);
     await store.remove('visits', 'v1');

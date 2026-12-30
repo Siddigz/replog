@@ -1,10 +1,12 @@
+import library from '../library/exercises.json';
 import type { Kind, Unit } from './types';
 import { convert, roundToStep } from './units';
 
 // Named as they are stored, so that a saved exercise or machine can be passed as it is.
-// `plates` is 0 or 1. The bar and the empty weight are both what is lifted with no plates on.
+// `plates` is 0 or 1. The bar and the empty weight are both what is lifted with no plates on. A barbell has the bar of the
+// library, whatever is stored: it could be changed once.
 export interface ExerciseSetup {
-  kind: Kind; step: number | null; step_unit: Unit | null;
+  id: string; kind: Kind; step: number | null; step_unit: Unit | null;
   plates: number; bar_weight: number | null; bar_unit: Unit | null;
 }
 export interface MachineSetup {
@@ -16,7 +18,8 @@ export interface Setup {
   unit: Unit;
   step: number;                                                          // in that unit, as is the next
   plates: boolean;                                                       // whether to show the plates to put on
-  emptyWeight: number | null;                                            // null when plates are off
+  // With no plates on. Null when plates are off, except for a barbell, which always has its bar.
+  emptyWeight: number | null;
 }
 
 export const DEFAULT_STEP: Record<Unit, number> = { lb: 5, kg: 2.5 };
@@ -44,10 +47,17 @@ function stepIn(step: number, from: Unit | null, to: Unit): number {
   return STEPS[to].reduce((closest, one) => (Math.abs(one - exact) < Math.abs(closest - exact) ? one : closest));
 }
 
+// Those that are not the usual one, such as an EZ bar.
+const BARS = new Map(library.flatMap(({ id, bar_weight: weight, bar_unit: unit }) => (weight === null ? [] : [[id, { weight, unit: unit as Unit }]])));
+
+function barWeight(exerciseId: string, unit: Unit): number {
+  const bar = BARS.get(exerciseId);
+  return bar ? inUnit(bar.weight, bar.unit, unit) : DEFAULT_BAR[unit];
+}
+
 function emptyWeight(exercise: ExerciseSetup, machine: MachineSetup | null, unit: Unit): number {
   if (machine !== null && machine.empty_weight !== null) return inUnit(machine.empty_weight, machine.empty_unit, unit);
-  if (exercise.bar_weight !== null) return inUnit(exercise.bar_weight, exercise.bar_unit, unit);
-  return exercise.kind === 'barbell' ? DEFAULT_BAR[unit] : 0;
+  return exercise.bar_weight === null ? 0 : inUnit(exercise.bar_weight, exercise.bar_unit, unit);
 }
 
 /** What an exercise is loaded with. What a machine sets itself comes before what its exercise does. */
@@ -59,6 +69,6 @@ export function setupFor(exercise: ExerciseSetup, machine: MachineSetup | null, 
     unit,
     step: stepped.step === null ? DEFAULT_STEP[unit] : stepIn(stepped.step, stepped.step_unit, unit),
     plates,
-    emptyWeight: plates ? emptyWeight(exercise, machine, unit) : null,
+    emptyWeight: exercise.kind === 'barbell' ? barWeight(exercise.id, unit) : plates ? emptyWeight(exercise, machine, unit) : null,
   };
 }

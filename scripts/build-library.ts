@@ -48,7 +48,7 @@ const KINDS: Record<string, Kind> = {
   'other': 'other',
 };
 
-const EZ_BAR = { bar_weight: 20, bar_unit: 'lb' } as const;          // they vary, so the owner can change it
+const EZ_BAR = { bar_weight: 20, bar_unit: 'lb' } as const;          // they vary, and this is a common one
 
 const ALL_KINDS: Record<Kind, true> = {
   barbell: true, dumbbell: true, bodyweight: true, machine: true, cable: true, other: true,

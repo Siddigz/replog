@@ -3,7 +3,7 @@ import { setupFor } from './setup';
 import type { ExerciseSetup, MachineSetup } from './setup';
 
 const barbell: ExerciseSetup = {
-  kind: 'barbell', step: null, step_unit: null, plates: 1, bar_weight: null, bar_unit: null,
+  id: 'bench', kind: 'barbell', step: null, step_unit: null, plates: 1, bar_weight: null, bar_unit: null,
 };
 const press: ExerciseSetup = { ...barbell, kind: 'machine', plates: 0 };
 const machine = (more: Partial<MachineSetup> = {}): MachineSetup => ({
@@ -44,14 +44,28 @@ describe('setupFor', () => {
     expect(setupFor(press, machine({ unit: 'kg', step: 4 }), 'lb').step).toBe(4);
   });
 
-  it('takes the bar of the exercise, converted when its unit differs', () => {
-    const ezBar = { ...barbell, bar_weight: 20, bar_unit: 'lb' as const };
+  it('takes the bar of a barbell from the library, converted when its unit differs', () => {
+    const ezBar = { ...barbell, id: 'EZ-Bar_Curl', bar_weight: 20, bar_unit: 'lb' as const };
     expect(setupFor(ezBar, null, 'lb').emptyWeight).toBe(20);
     expect(setupFor(ezBar, null, 'kg').emptyWeight).toBe(9);
   });
 
-  it('has no empty weight when plates are off, whatever is stored', () => {
-    const off = { ...barbell, plates: 0, bar_weight: 20, bar_unit: 'lb' as const };
+  it('ignores another weight that is stored for a bar', () => {
+    const stored = { bar_weight: 35, bar_unit: 'lb' as const };
+    expect(setupFor({ ...barbell, ...stored }, null, 'lb').emptyWeight).toBe(45);
+    expect(setupFor({ ...barbell, ...stored, id: 'EZ-Bar_Curl' }, null, 'lb').emptyWeight).toBe(20);
+    expect(setupFor({ ...barbell, id: 'EZ-Bar_Curl' }, null, 'lb').emptyWeight).toBe(20);
+  });
+
+  it('keeps the bar of a barbell when plates are off', () => {
+    const off = { ...barbell, plates: 0 };
+    expect(setupFor(off, null, 'lb')).toMatchObject({ plates: false, emptyWeight: 45 });
+    expect(setupFor(off, null, 'kg')).toMatchObject({ plates: false, emptyWeight: 20 });
+    expect(setupFor({ ...off, id: 'EZ-Bar_Curl' }, null, 'lb')).toMatchObject({ plates: false, emptyWeight: 20 });
+  });
+
+  it('has no empty weight when plates are off, for any other kind', () => {
+    const off = { ...press, bar_weight: 20, bar_unit: 'lb' as const };
     expect(setupFor(off, null, 'lb')).toMatchObject({ plates: false, emptyWeight: null });
     expect(setupFor(press, machine({ empty_weight: 30, empty_unit: 'lb' }), 'lb'))
       .toMatchObject({ plates: false, emptyWeight: null });
