@@ -205,7 +205,15 @@ export default function Pieces() {
           <Heading size={23}>Harder cases</Heading>
           <Bar plates={[45, 45, 45, 45, 35, 25, 10, 5, 2.5]} unit="lb" />
           <Bar plates={[25, 20, 15, 10, 5, 2.5, 1.25]} unit="kg" />
+          <Bar plates={[45, 45, 25, 5, 2.5]} unit="lb" />
           <Bar plates={[]} unit="lb" />
+          <Bar height={60} plates={[45, 25]} unit="lb" />
+          <Bar height={60} plates={[10, 10, 2.5]} unit="lb" />
+          <Bar height={60} plates={[45, 45, 45, 45, 45, 45, 25, 5, 2.5]} unit="lb" makes={650} />
+          <Bar height={60} plates={[25, 25, 5, 2.5, 1.25]} unit="kg" makes={87.5} />
+          <Bar height={60} plates={[45, 45, 45, 45, 35, 25, 10, 5, 2.5]} unit="lb" />
+          <Bar height={60} plates={[25, 20, 15, 10, 5, 2.5, 1.25]} unit="kg" makes={177.5} />
+          <Bar height={60} plates={[]} unit="lb" makes={45} />
           <Bar week={{ done: ['Mon', 'Tue', 'Wed', 'Fri'], goal: 3 }} />
           <Bar week={{ done: ['Mon', 'Tue'], goal: 7 }} />
           <View style={{ flexDirection: 'row' }}>
