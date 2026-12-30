@@ -34,7 +34,7 @@ export function ExerciseAbout({ exerciseId, view: { type, muscles: { primary, se
           </Press>
         )}
       </View>
-      <Thumb exerciseId={exerciseId} width={78 - larger * 90} height={92} colour="card" onPress={onPicture} />
+      <Thumb exerciseId={exerciseId} width={78 - larger * 25} height={92} colour="card" onPress={onPicture} />
     </View>
   );
 }
