@@ -119,11 +119,12 @@ export async function readPast(
   if (of) {
     const machine = of.machineId === null ? null : await store.get<Machine>('machines', of.machineId);
     const unit = exercise ? setupFor(exercise, machine, defaultUnit).unit : defaultUnit;
-    await Promise.all(workouts.map(async ({ id }) => {
-      const sets = setsOn(await store.setsOf(id), of, onMachine, machines);
-      whats.set(id, sets.map(({ weight, unit: from, reps, seconds }) =>
-        amountText({ weight: inUnit(weight ?? 0, from ?? unit, unit), reps, seconds })).join(', '));
-    }));
+    const sets = setsOn(await store.setsIn({ workoutIds: workouts.map(({ id }) => id), exerciseId: of.exerciseId }), of, onMachine, machines);
+    for (const { workout_id: id, weight, unit: from, reps, seconds } of sets) {
+      // The line breaks between two sets, never inside one.
+      const text = amountText({ weight: inUnit(weight ?? 0, from ?? unit, unit), reps, seconds }).replaceAll(' ', '\u00a0');
+      whats.set(id, whats.has(id) ? `${whats.get(id)}, ${text}` : text);
+    }
   } else {
     const titles = new Map<string, Set<string>>();
     for (const done of await store.doneIn({ workoutIds: workouts.map(({ id }) => id) })) {

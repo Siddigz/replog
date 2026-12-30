@@ -2,6 +2,7 @@
 import type { Focus } from '../core/groups';
 import type { LocalDate } from '../core/types';
 import type { Db, SqlValue } from './db';
+import type { LoggedSet } from './store';
 
 export interface PastWorkout {
   id: string;
@@ -23,6 +24,8 @@ export interface Past {
   pastWorkouts(which?: { ids?: string[]; from?: LocalDate; to?: LocalDate; limit?: number }): Promise<PastWorkout[]>;
   /** What was done, also in the workout in progress: the oldest workout first, and each in the order started. */
   doneIn(which?: { workoutIds?: string[]; exerciseId?: string }): Promise<DoneIn[]>;
+  /** The sets of an exercise in these workouts, each workout's in the order logged. */
+  setsIn(which: { workoutIds: string[]; exerciseId: string }): Promise<(LoggedSet & { workout_id: string })[]>;
 }
 
 export const isImported = (workoutId: string): boolean => workoutId.startsWith('fn-');
@@ -57,4 +60,9 @@ export const readsPast = (db: Db): Past => ({
        GROUP BY w.id, s.exercise_id, s.machine_id
        ORDER BY w.date, w.started_at, w.id, MIN(s.position)`, params);
   },
+
+  setsIn: ({ workoutIds, exerciseId }) => db.all(
+    `SELECT id, workout_id, exercise_id, machine_id, weight, unit, reps, seconds, logged_at FROM sets
+     WHERE workout_id IN (SELECT value FROM json_each(?)) AND exercise_id = ? AND deleted = 0 ORDER BY position, logged_at`,
+    [JSON.stringify(workoutIds), exerciseId]),
 });

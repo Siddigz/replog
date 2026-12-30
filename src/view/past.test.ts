@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOME } from '../core/home';
 import type { Kind } from '../core/types';
 import type { SqlValue } from '../data/db';
@@ -37,6 +37,8 @@ async function past(
 const exercise = (id: string, kind: Kind, more: Record<string, SqlValue> = {}) =>
   test.store.put('exercises', { id, name: id, kind, everywhere: 1, primary_muscles: '["chest"]', ...more });
 const day = (date: string, workoutId?: string, now = NOW): Promise<PastDay> => readDay(test.store, { date, workoutId }, now, ZONE);
+/** Each set stays on one line, and the line can break between them. */
+const solid = (sets: string) => sets.replaceAll(' ', '\u00a0').replaceAll(',\u00a0', ', ');
 const list = (limit = 30) => readPast(test.store, { limit }, NOW, ZONE);
 
 beforeEach(async () => {
@@ -193,9 +195,9 @@ describe('the list', () => {
     await past('b', '2026-02-08 18:00', [{ exercise: 'squat' }]);
     await past('c', '2026-02-15 18:00', [{ weight: 50, unit: 'kg' }]);
     const { title, rows, hasMore } = await readPast(test.store, { limit: 1, of: { exerciseId: 'bench', machineId: null } }, NOW, ZONE);
-    expect([title, hasMore, rows.map(({ workoutId, what }) => [workoutId, what])]).toEqual(['Bench', true, [['c', '110.2 × 8']]]);
+    expect([title, hasMore, rows.map(({ workoutId, what }) => [workoutId, what])]).toEqual(['Bench', true, [['c', solid('110.2 × 8')]]]);
     const all = await readPast(test.store, { limit: 9, of: { exerciseId: 'bench', machineId: null } }, NOW, ZONE);
-    expect(all.rows.map(({ workoutId, what }) => [workoutId, what])).toEqual([['c', '110.2 × 8'], ['a', '90 × 8, 100 × 6']]);
+    expect(all.rows.map(({ workoutId, what }) => [workoutId, what])).toEqual([['c', solid('110.2 × 8')], ['a', solid('90 × 8, 100 × 6')]]);
   });
 
   it('of a machine has only what was done on it, and on those joined with it', async () => {
@@ -205,7 +207,20 @@ describe('the list', () => {
     await past('b', '2026-02-08 18:00', [{ exercise: 'press', machine: 'n' }]);
     await past('c', '2026-02-15 18:00', [{ exercise: 'press', machine: 'joined', weight: 55 }]);
     const { title, rows } = await readPast(test.store, { limit: 9, of: { exerciseId: 'press', machineId: 'm' } }, NOW, ZONE);
-    expect([title, rows.map(({ workoutId, what }) => [workoutId, what])]).toEqual(['Press m', [['c', '55 × 8'], ['a', '50 × 8']]]);
+    expect([title, rows.map(({ workoutId, what }) => [workoutId, what])]).toEqual(['Press m', [['c', solid('55 × 8')], ['a', solid('50 × 8')]]]);
+  });
+
+  it('of one exercise reads the sets of all of them at once', async () => {
+    for (const date of ['2026-01-01', '2026-01-02', '2026-01-03', '2026-01-04']) await past(date, `${date} 18:00`, [{}]);
+    const all = vi.spyOn(test.db, 'all');
+    const reads = async (limit: number) => {
+      all.mockClear();
+      await readPast(test.store, { limit, of: { exerciseId: 'bench', machineId: null } }, NOW, ZONE);
+      return all.mock.calls.length;
+    };
+    const one = await reads(1);
+    expect(one).toBeGreaterThan(0);
+    expect(await reads(4)).toBe(one);
   });
 });
 
