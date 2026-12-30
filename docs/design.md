@@ -57,6 +57,9 @@ consistently and lifting heavier over time.
 | Exercise settings | Each change is saved at once | A Save button: one more tap, and changes lost when it is forgotten |
 | Kind of an exercise | Fixed after its first set | Always free: machines have their own history and barbells do not, so sets would be out of sight |
 | Rest timer | Only the seconds left, on the exercise screen; the buzz comes on any screen | Buttons to skip or add time: not needed, and one more thing on the screen |
+| Beep with the phone locked | A small service that runs only during a rest, with an alarm behind it | Alarms alone: they cannot lower the music or show the countdown. `expo-notifications`: the same |
+| Without permission for notifications | The buzz of the open app | Beeping anyway: something would run unseen |
+| Reminders while the app is closed | The app hands the phone half a year of ready texts, also for days without one | Working them out in the background: the rules would be written twice |
 | Best lifts | Best weight at each number of reps | Only the heaviest: hides progress at higher reps |
 | Body weight | One a day, and saving again corrects it | Several a day: a typing mistake would stay |
 | Unit of body weight | Its own, chosen where it is entered | The unit of the app: gyms have plates in lb, and a scale at home can be in kg |

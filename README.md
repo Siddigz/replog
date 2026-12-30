@@ -2,7 +2,7 @@
 
 A personal gym app for logging workouts. It is in development: workouts can be logged in the Android app,
 exercises can be found, added and set up, each gym has a list of its machines, and Home has what is done without a gym.
-Stats and the other settings come next.
+It beeps when a rest is over and can remind you to go. Stats and the other settings come next.
 
 ## Tests
 
@@ -34,6 +34,9 @@ installed over the old one.
 
 In a development build (`npx expo start`), the address `replog://pieces` shows every building block of the screens at
 once. A release build leaves that screen out.
+
+The rest timer and the reminders go on while the app is closed or the phone is locked. That part is written in Kotlin,
+in `modules/rest`. It shows and times what the app gives it; the rules and texts are in `src/view`.
 
 The fonts are [Barlow](https://github.com/jpt/barlow), under the [SIL Open Font License](assets/fonts/OFL.txt).
 
