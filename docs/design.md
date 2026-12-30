@@ -40,6 +40,7 @@ consistently and lifting heavier over time.
 | Muscle groups | Five on screen, tracked one by one underneath | Biceps and triceps apart: too much to read. Tracking only five: a triceps day would count for biceps |
 | Today's focus | Optional buttons such as Push, Pull and Legs | Saved routines: setup to keep up to date, and machines differ between gyms |
 | Name of an earlier workout | The type that was chosen, or else what was done when that is clear | Always "Workout" without a choice: says little in a list. A name for every one: wrong on mixed days |
+| Pull days | Rear shoulders, lower back and the deadlift also count as pull | Only by main muscle: a usual pull day with face pulls or deadlifts would be called upper or full body |
 | Days on a suggestion | Since the muscles it was picked for were trained, as the reason for it | Since that exercise was done: it did not say why it was offered |
 | What to suggest | What the owner does or added, for the muscles that rested longest for what is usual | Everything the gym has: it offered exercises never done. Only days of rest: small muscles came before chest and back |
 | Muscles that are due | Chosen first once past their usual days, though a card for chest, back, legs or shoulders stays above an arm | The score alone: the lower back never came up in eight weeks |
@@ -83,6 +84,7 @@ consistently and lifting heavier over time.
 | Looking back | The days of the 12 weeks can be tapped, and Stats has a list of every workout | A month calendar: one more screen for what the list already does |
 | Height of a line chart | At least 15 % of the highest value, 5 % for body weight | From the lowest to the highest value: 5 lb more would look like a leap |
 | Usual times | A chart like the one of the usual days, in blocks of 3 hours | "Mostly around 6 pm" beside the days: it hides a second usual time. Each hour: too many bars to read |
+| Workouts in another time zone | Left out of the usual times when their day differs from the day here. The rest count by the phone's clock now | Storing the zone of each workout: a new column, for something rare. It can come later, for new workouts only |
 | Tapping a small day | Opens the closest workout within a fingertip | Only an exact hit: the squares are smaller than a fingertip. Larger squares: another look |
 | Correcting an earlier workout | In the same way as today's, and it keeps its times | Opening it again: the timer and the length would be wrong |
 | Trophies on earlier workouts | What was a record at the time | What still is one: they would disappear as you get stronger |

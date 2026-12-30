@@ -33,14 +33,15 @@ export interface Past {
 
 /**
  * When the time at the gym began, for the workout `w`: the last arrival at that gym within 3 hours before Start, or else
- * Start. An arrival counts for one workout only, so not when another that started before was still going on at it. A gym
- * that was deleted still counts, or the length would change with it.
+ * Start. An arrival counts for one workout only, so not when another that started before was still going on at it. An
+ * imported one never takes it, since its times are made up. A gym that was deleted still counts, or the length would
+ * change with it.
  */
 export const SINCE = `COALESCE((
   SELECT MAX(v.arrived_at) FROM visits v
   WHERE v.deleted = 0 AND v.gym_id = w.gym_id AND v.arrived_at > w.started_at - ${BEFORE_START} AND v.arrived_at <= w.started_at
     AND NOT EXISTS (
-      SELECT 1 FROM workouts o WHERE o.deleted = 0 AND o.id <> w.id AND o.started_at <= w.started_at
+      SELECT 1 FROM workouts o WHERE o.deleted = 0 AND o.id <> w.id AND o.id NOT GLOB 'fn-*' AND o.started_at <= w.started_at
         AND (o.ended_at IS NULL OR o.ended_at >= v.arrived_at))
 ), w.started_at)`;
 

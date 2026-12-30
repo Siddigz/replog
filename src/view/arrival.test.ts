@@ -368,6 +368,16 @@ describe('the length of an earlier workout', () => {
     expect(await stats()).toMatchObject({ usualMinutes: null, gyms: [] });
   });
 
+  it('counts an arrival also beside an imported workout, whose noon is made up', async () => {
+    await comeTo(A, NOW);
+    await test.store.put('workouts', { id: 'fn-w-2026-03-05', gym_id: null, date: '2026-03-05', started_at: NOW - MINUTE, ended_at: NOW + 2 * MINUTE });
+    await addSet(test.store, 'fn-w-2026-03-05', NOW);
+    const id = await start(NOW + 10 * MINUTE);
+    expect((await readWorkout(test.store, id, NOW + 40 * MINUTE, ZONE))!.minutes).toBe(40);
+    await end(id, NOW + 40 * MINUTE);
+    expect(await lengths()).toEqual([null, 40]);
+  });
+
   it('comes with the workouts in one query, however many there are', async () => {
     await comeTo(A, NOW);
     for (let i = 0; i < 4; i++) await end(await start(NOW + (i * 20 + 5) * MINUTE), NOW + (i * 20 + 15) * MINUTE);
