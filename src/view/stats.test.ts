@@ -52,7 +52,7 @@ beforeEach(async () => {
 
 it('without any workout has nothing, and no made-up numbers', async () => {
   expect(await read()).toMatchObject({
-    workoutsThisYear: 0, usualMinutes: null, progress: null, exercises: [], hasWorkouts: false, usualTime: null, goal: 3,
+    workoutsThisYear: 0, usualMinutes: null, progress: null, exercises: [], hasWorkouts: false, times: [], goal: 3,
     bodyWeight: { points: [], dots: [], unit: 'lb' }, gyms: [],
   });
 });
@@ -219,19 +219,62 @@ describe('weeks and days', () => {
     expect(days.map(({ marked }) => marked)).toEqual([true, false, false, false, false, false, false]);
     expect([days[0].detail, days[1].detail, days[3].detail]).toEqual(['2 Mondays', '1 Tuesday', 'No Thursdays']);
   });
+});
 
-  it('says the usual time on the clock, also through a clock change, and not from imported workouts', async () => {
-    for (const date of ['2026-03-04', '2026-03-05', '2026-03-06']) await past(`${date} 18:10`);
-    for (const date of ['2026-03-10', '2026-03-11']) await imported(date);
-    await past('2026-03-12 18:10');
-    expect((await read()).usualTime).toBeNull();
-    await past('2026-03-13 18:10');
-    expect((await read()).usualTime).toBe('Mostly around 6 pm');
+describe('the usual times', () => {
+  const times = async (now = NOW) => (await read(null, now)).times;
+  const counts = async () => (await times()).map(({ name, value }) => `${name} ${value}`);
+
+  it('counts the workouts that began in each 3 hours, from 6 am, and marks the most', async () => {
+    for (const time of ['06:00', '08:59', '09:00', '12:00', '18:00', '18:30', '20:59', '23:59']) {
+      await past(`2026-03-0${1 + count % 9} ${time}`);
+    }
+    const bars = await times();
+    expect(bars.map(({ name, value }) => `${name} ${value}`)).toEqual(['6 am 2', '9 am 1', 'noon 1', '3 pm 0', '6 pm 3', '9 pm 1']);
+    expect(bars.map(({ marked }) => marked)).toEqual([false, false, false, false, true, false]);
+    expect(bars.map(({ detail }) => detail)).toEqual([
+      '2 workouts, 6 to 9 am', '1 workout, 9 am to noon', '1 workout, noon to 3 pm', 'No workouts, 3 to 6 pm', '3 workouts, 6 to 9 pm',
+      '1 workout, 9 pm to midnight',
+    ]);
   });
 
-  it.each([['11:40', '12 pm'], ['09:20', '9 am'], ['23:45', '12 am'], ['00:10', '12 am']])('%s is around %s', async (time, text) => {
-    for (let day = 1; day <= 5; day++) await past(`2026-03-0${day} ${time}`);
-    expect((await read()).usualTime).toBe(`Mostly around ${text}`);
+  it('starts earlier when there is a workout in the night', async () => {
+    for (const time of ['03:10', '18:00', '18:00', '18:00', '18:00']) await past(`2026-03-0${1 + count % 9} ${time}`);
+    expect((await times())[0]).toMatchObject({ name: '3 am', value: 1, detail: '1 workout, 3 to 6 am' });
+    await past('2026-03-11 00:20');
+    expect((await counts()).slice(0, 3)).toEqual(['12 am 1', '3 am 1', '6 am 0']);
+    expect((await times())[0].detail).toBe('1 workout, midnight to 3 am');
+  });
+
+  it('goes by the clock on the wall before and after a clock change', async () => {
+    for (const date of ['2026-03-05', '2026-03-06', '2026-03-07', '2026-03-09', '2026-03-10']) await past(`${date} 18:10`);
+    expect((await counts())[4]).toBe('6 pm 5');
+  });
+
+  it('goes by the arrival at the gym when there is one', async () => {
+    for (const date of ['2026-03-05', '2026-03-06', '2026-03-09', '2026-03-10']) await past(`${date} 18:10`);
+    await past('2026-03-11 18:10');
+    await test.store.put('visits', { gym_id: 'gymA', arrived_at: local('2026-03-11 17:50') });
+    expect((await counts()).slice(3, 5)).toEqual(['3 pm 1', '6 pm 4']);
+    // Before midnight, of a workout started after it.
+    await past('2026-03-13 00:05');
+    await test.store.put('visits', { gym_id: 'gymA', arrived_at: local('2026-03-12 23:50') });
+    expect(await counts()).toEqual(['6 am 0', '9 am 0', 'noon 0', '3 pm 1', '6 pm 4', '9 pm 1']);
+  });
+
+  it('never counts an imported workout, and waits for 5 real times', async () => {
+    for (let day = 1; day <= 9; day++) await imported(`2026-02-0${day}`);
+    for (const date of ['2026-03-05', '2026-03-06', '2026-03-09', '2026-03-10']) await past(`${date} 18:10`);
+    expect(await times()).toEqual([]);
+    await past('2026-03-11 18:10');
+    expect(await counts()).toEqual(['6 am 0', '9 am 0', 'noon 0', '3 pm 0', '6 pm 5', '9 pm 0']);
+  });
+
+  it('leaves out a workout whose day shows that it was in another time zone, and what is over a year old', async () => {
+    for (const date of ['2025-03-01', '2026-03-05', '2026-03-06', '2026-03-09', '2026-03-10', '2026-03-11']) await past(`${date} 18:10`);
+    // In Tokyo it was already the 13th.
+    await past('2026-03-12 19:00', [{}], { date: '2026-03-13' });
+    expect((await counts())[4]).toBe('6 pm 5');
   });
 });
 

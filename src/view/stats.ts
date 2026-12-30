@@ -1,12 +1,12 @@
 // All stats: what the charts show.
 import { addDays, daysBetween, mondayOf, toLocal } from '../core/dates';
-import { usualTime } from '../core/reminders';
 import { setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
 import type { LocalDate, Measure, Unit } from '../core/types';
 import { convert } from '../core/units';
 import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
+import type { PastWorkout } from '../data/past';
 import type { MachineName, Store } from '../data/store';
 import { round, shown } from './amounts';
 import { bodyWeights } from './bodyWeight';
@@ -51,7 +51,8 @@ export interface Stats {
   goal: number;
   /** From Monday. */
   days: StatBar[];
-  usualTime: string | null;
+  /** When workouts began, in blocks of 3 hours. Empty until enough times are known. */
+  times: StatBar[];
   bodyWeight: Line & { dots: Measured[]; unit: Unit };
   /** The average visit, the longest first. */
   gyms: { name: string; value: number; text: string }[];
@@ -97,8 +98,7 @@ export async function readStats(
     exercises: exercises.map(({ exerciseId, machineId, title, detail }) => ({ exerciseId, machineId, title, detail })),
     weeks: weekBars(trained, today), goal,
     days: dayBars([...trained].filter((date) => date > yearAgo)),
-    usualTime: timeText(usualTime(starts.filter(({ imported }) => !imported).slice(-15)
-      .map(({ started_at: at }) => toLocal(at, timeZone).minute))?.minute),
+    times: timeBars(over.filter(({ date }) => date > yearAgo), timeZone),
     bodyWeight: weightLine(upToToday(weights), bodyUnit ?? unit, today),
     gyms: gyms.flatMap(({ id, name }) => {
       const visits = timed.filter(({ gymId }) => gymId === id).map(({ minutes }) => minutes);
@@ -230,12 +230,31 @@ function dayBars(dates: LocalDate[]): StatBar[] {
   }));
 }
 
-/** Such as "Mostly around 6 pm". */
-function timeText(minute: number | undefined): string | null {
-  if (minute === undefined) return null;
-  const hour = Math.round(minute / 60) % 24;
-  return `Mostly around ${hour % 12 || 12} ${hour < 12 ? 'am' : 'pm'}`;
+const BLOCK = 3;
+/** The first block that always shows. The night only does when there was a workout in it. */
+const MORNING = 6 / BLOCK;
+/** With fewer, a chart would call one workout usual. */
+const TIMES_NEEDED = 5;
+const HOURS = ['midnight', '3 am', '6 am', '9 am', 'noon', '3 pm', '6 pm', '9 pm', 'midnight'];
+
+/** From the arrival at the gym, or else from Start. Only of workouts whose time is known. */
+function timeBars(workouts: PastWorkout[], timeZone: string): StatBar[] {
+  const known = workouts.filter(({ imported, date, started_at: start }) =>
+    // On another day than here, it was in another time zone, and nothing says what the time was there.
+    !imported && toLocal(start, timeZone).date === date);
+  if (known.length < TIMES_NEEDED) return [];
+  const values = Array<number>(24 / BLOCK).fill(0);
+  for (const { since } of known) values[Math.floor(toLocal(since, timeZone).minute / (BLOCK * 60))]++;
+  const highest = values.indexOf(Math.max(...values));
+  return values.map((value, i) => ({
+    value, name: i === 0 ? '12 am' : HOURS[i], marked: i === highest,
+    detail: `${value === 0 ? 'No' : value} ${value === 1 ? 'workout' : 'workouts'}, ${blockText(HOURS[i], HOURS[i + 1])}`,
+  })).slice(Math.min(MORNING, values.findIndex((value) => value > 0)));
 }
+
+/** Such as "6 to 9 pm" or "9 am to noon". */
+const blockText = (from: string, to: string): string =>
+  `${from.slice(-3) === to.slice(-3) ? from.slice(0, -3) : from} to ${to}`;
 
 /** An exponential average in which what was weighed 7 days ago counts half as much. Given and returned oldest first. */
 export function smoothed(measured: Measured[]): Measured[] {

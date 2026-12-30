@@ -39,7 +39,7 @@ export default function StatsScreen() {
   const { value: stats, error } = live;
   if (!stats) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
-  const { progress, exercises, weeks, goal, days, bodyWeight, gyms, usualMinutes, hasWorkouts } = stats;
+  const { progress, exercises, weeks, goal, days, times, bodyWeight, gyms, usualMinutes, hasWorkouts } = stats;
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
   const close = () => setIsChoosing(false);
 
@@ -79,8 +79,11 @@ export default function StatsScreen() {
           <ChartCard title="Workouts each week" side={`Goal is ${goal}`}>
             {orNeeds(hasWorkouts, 'Log a workout to see this.', <BarChart goal={goal} label="Days with a workout in each of the last 12 weeks" bars={weeks} />)}
           </ChartCard>
-          <ChartCard title="Your usual days" side={stats.usualTime ?? undefined}>
+          <ChartCard title="Your usual days">
             {orNeeds(days.some(({ value }) => value > 0), 'Log a workout to see this.', <BarChart label="Workouts on each day of the week" bars={days} />)}
+          </ChartCard>
+          <ChartCard title="Your usual times">
+            {orNeeds(times.length > 0, 'Log 5 workouts in RepLog to see this.', <BarChart label="Workouts at each time of the day" bars={times} />)}
           </ChartCard>
           <ChartCard title="My body weight">
             {orNeeds(bodyWeight.points.length > 1, 'Save your body weight on 2 days to see this.', <LineChart {...bodyWeight} least={0.05} />)}
