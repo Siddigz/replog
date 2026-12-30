@@ -3,13 +3,14 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useApp } from '../ui/app';
-import { Button } from '../ui/Button';
+import { Button, Press } from '../ui/Button';
 import { BarChart, ChartCard, Lengths, LineChart, Tile } from '../ui/charts';
 import { useOpenDay } from '../ui/day';
 import { ExerciseChoiceSheet } from '../ui/ExerciseChoiceSheet';
 import { useGo } from '../ui/go';
 import { Header } from '../ui/Header';
 import { HeatMap } from '../ui/HeatMap';
+import { Icon } from '../ui/Icon';
 import { useLive } from '../ui/live';
 import { readProblem } from '../ui/Problem';
 import { Screen } from '../ui/Screen';
@@ -22,6 +23,8 @@ import { readStats } from '../view/stats';
 
 /** The chart, or what it needs before it says anything. */
 const orNeeds = (isReady: boolean, needs: string, chart: ReactNode): ReactNode => (isReady ? chart : <Text colour="quiet">{needs}</Text>);
+
+const earlierOf = ({ exerciseId, machineId }: Of) => ({ exerciseId, ...(machineId !== null && { machineId }) });
 
 export default function StatsScreen() {
   const app = useApp();
@@ -64,8 +67,14 @@ export default function StatsScreen() {
             title={progress?.title ?? 'Progress'} side={exercises.length > 1 ? 'Change' : undefined} onSide={() => setIsChoosing(true)}
           >
             {orNeeds(progress !== null && progress.points.length > 1, progress ? 'Log this in 2 workouts to see your progress.' : 'Log 2 workouts to see this.', progress && (
-              <LineChart points={progress.points} unit={progress.unit} from={progress.from} to={progress.to} />
+              <LineChart {...progress} least={0.15} />
             ))}
+            {progress && (
+              <Press onPress={() => { void go({ pathname: '/workouts', params: earlierOf(progress) }); }} style={styles.sessions}>
+                <Text colour="quiet">Earlier workouts</Text>
+                <Icon name="forward" size={16} colour="quiet" />
+              </Press>
+            )}
           </ChartCard>
           <ChartCard title="Workouts each week" side={`Goal is ${goal}`}>
             {orNeeds(hasWorkouts, 'Log a workout to see this.', <BarChart goal={goal} label="Days with a workout in each of the last 12 weeks" bars={weeks} />)}
@@ -74,7 +83,7 @@ export default function StatsScreen() {
             {orNeeds(days.some(({ value }) => value > 0), 'Log a workout to see this.', <BarChart label="Workouts on each day of the week" bars={days} />)}
           </ChartCard>
           <ChartCard title="My body weight">
-            {orNeeds(bodyWeight.points.length > 1, 'Save your body weight on 2 days to see this.', <LineChart {...bodyWeight} />)}
+            {orNeeds(bodyWeight.points.length > 1, 'Save your body weight on 2 days to see this.', <LineChart {...bodyWeight} least={0.05} />)}
           </ChartCard>
           <ChartCard title="Time at each gym" side="Average visit">
             {orNeeds(gyms.length > 0, 'End a workout at a gym to see this.', <Lengths rows={gyms} />)}
@@ -100,4 +109,6 @@ const styles = StyleSheet.create({
   earlier: { marginTop: 22, marginBottom: 24 },
   title: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 10 },
   cards: { gap: 10 },
+  // Large enough to press, without making the card much taller.
+  sessions: { minHeight: 48, marginBottom: -13, flexDirection: 'row', alignItems: 'center', gap: 4 },
 });

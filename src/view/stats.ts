@@ -23,7 +23,15 @@ import { settings } from './settings';
 
 /** `detail` shows when the point or the bar is tapped. */
 export type Detailed = Measured & { detail: string };
-export interface Line { points: Detailed[]; unit: string; from: string; to: string }
+export interface Line {
+  points: Detailed[];
+  unit: string;
+  /** The first and the last value as they are written, and their days. */
+  first: string;
+  now: string;
+  from: string;
+  to: string;
+}
 export interface StatBar { value: number; name: string; marked: boolean; detail: string }
 
 /** An exercise, or one of its machines, that was done. */
@@ -144,43 +152,61 @@ async function readExercises(store: Store, today: LocalDate): Promise<ExerciseDo
 const mostDone = (exercises: ExerciseDone[]): ExerciseDone | null =>
   exercises.reduce<ExerciseDone | null>((most, one) => (most && most.recent >= one.recent ? most : one), null);
 
-/** The heaviest set of each session, or the most reps or seconds where the last one had no weight. */
-async function bestOfSessions(store: Store, { exerciseId, machineId }: Of, defaultUnit: Unit): Promise<{ values: Measured[]; unit: string }> {
+interface Best extends Measured { reps: number }
+
+/** The heaviest set of each session with its reps, or the most reps or seconds where the last one had no weight. */
+async function bestOfSessions(store: Store, { exerciseId, machineId }: Of, defaultUnit: Unit): Promise<{ values: Best[]; unit: string; none: string }> {
   const exercise = (await store.get<ExerciseSetup & { measure: Measure }>('exercises', exerciseId))!;
+  const none = exercise.kind === 'bodyweight' ? 'no added weight' : 'no weight';
   if (exercise.measure === 'time') {
-    const held = (await store.holds({ exerciseId, machineId })).map(({ date, seconds }) => ({ date, value: Math.max(...seconds) }));
-    return { values: held.filter(({ value }) => value > 0), unit: 's' };
+    const held = (await store.holds({ exerciseId, machineId })).map(({ date, seconds }) => ({ date, value: Math.max(...seconds), reps: 0 }));
+    return { values: held.filter(({ value }) => value > 0), unit: 's', none };
   }
   const { unit } = setupFor(exercise, machineId === null ? null : await store.get<Machine>('machines', machineId), defaultUnit);
   const sessions = (await store.history({ exerciseId, machineId }, unit))
     .map(({ date, sets }) => ({ date, sets: sets.filter(({ reps }) => reps > 0) })).filter(({ sets }) => sets.length > 0);
   const hasWeight = sessions.at(-1)?.sets.some(({ weight }) => weight > 0);
   return {
-    values: sessions.map(({ date, sets }) => ({ date, value: Math.max(...sets.map((set) => (hasWeight ? round(shown(set), 2) : set.reps))) })),
-    unit: hasWeight ? unit : 'reps',
+    values: sessions.map(({ date, sets }) => sets
+      .map((set) => ({ date, value: hasWeight ? round(shown(set), 2) : set.reps, reps: set.reps })).reduce(better)),
+    unit: hasWeight ? unit : 'reps', none,
   };
 }
 
+const better = (a: Best, b: Best): Best => (b.value > a.value || (b.value === a.value && b.reps > a.reps) ? b : a);
+
 async function readProgress(store: Store, of: ExerciseChoice, defaultUnit: Unit, today: LocalDate): Promise<Stats['progress']> {
   const { exerciseId, machineId, title } = of;
-  const { values, unit } = await bestOfSessions(store, of, defaultUnit);
+  const { values, unit, none } = await bestOfSessions(store, of, defaultUnit);
   // Two workouts in a day are one point, or a tap could not tell them apart.
-  const byDay = new Map<LocalDate, number>();
-  for (const { date, value } of values) {
-    const day = date > today ? today : date;
-    byDay.set(day, Math.max(value, byDay.get(day) ?? 0));
+  const byDay = new Map<LocalDate, Best>();
+  for (const one of values) {
+    const date = one.date > today ? today : one.date;
+    const other = byDay.get(date);
+    byDay.set(date, { ...(other ? better(other, one) : one), date });
   }
-  const points = [...byDay].slice(-SESSIONS).map(([date, value]) => ({
-    date, value, detail: `${dayName(date, today)}, ${formatNumber(value)} ${unit === 'reps' && value === 1 ? 'rep' : unit}`,
+  const best = [...byDay.values()].slice(-SESSIONS);
+  const points = best.map(({ date, value, reps }) => ({
+    date, value, detail: `${value > 0 ? withUnit(value, unit) : `${withUnit(reps, 'reps')}, ${none}`}, ${inText(date, today)}`,
   }));
-  return { exerciseId, machineId, title, unit, points, ...ends(points, today) };
+  return { exerciseId, machineId, title, unit, points, ...ends(points, unit, today) };
 }
+
+const withUnit = (value: number, unit: string): string => `${formatNumber(value)} ${unit === 'reps' && value === 1 ? 'rep' : unit}`;
 
 const dayName = (date: LocalDate, today: LocalDate): string => (date === today ? 'Today' : dateText(date, today));
 
-const ends = (points: Measured[], today: LocalDate): { from: string; to: string } => ({
-  from: points.length > 0 ? dayName(points[0].date, today) : '', to: points.length > 0 ? dayName(points.at(-1)!.date, today) : '',
-});
+/** The same after a comma. */
+const inText = (date: LocalDate, today: LocalDate): string => (date === today ? 'today' : dateText(date, today));
+
+function ends(measured: Measured[], unit: string, today: LocalDate): Omit<Line, 'points' | 'unit'> {
+  if (measured.length === 0) return { first: '', now: '', from: '', to: '' };
+  const [first, last] = [measured[0], measured.at(-1)!];
+  return {
+    first: first.value > 0 ? formatNumber(first.value) : 'no weight', now: withUnit(last.value, unit),
+    from: dayName(first.date, today), to: dayName(last.date, today),
+  };
+}
 
 function weekBars(trained: Set<LocalDate>, today: LocalDate): StatBar[] {
   const thisWeek = mondayOf(today);
@@ -190,7 +216,8 @@ function weekBars(trained: Set<LocalDate>, today: LocalDate): StatBar[] {
   const highest = values.lastIndexOf(Math.max(...values));
   return mondays.map((monday, i) => ({
     value: values[i], name: names[i], marked: values[i] > 0 && (i === highest || i === WEEKS - 1),
-    detail: `${monday === thisWeek ? 'This week' : `Week of ${dateText(monday, today)}`}: ${values[i]} ${values[i] === 1 ? 'day' : 'days'}`,
+    // Within 12 weeks the year is known.
+    detail: `${values[i]} ${values[i] === 1 ? 'day' : 'days'}, ${monday === thisWeek ? 'this week' : `week of ${dateText(monday, monday)}`}`,
   }));
 }
 
@@ -221,15 +248,16 @@ export function smoothed(measured: Measured[]): Measured[] {
   return line;
 }
 
-/** The 12 weeks up to the last time, smoothed from all of what was weighed. */
+/** The 12 weeks up to the last time, or the last two times when they are further apart, smoothed from all of what was weighed. */
 function weightLine(weights: { date: LocalDate; value: number; unit: Unit }[], unit: Unit, today: LocalDate): Stats['bodyWeight'] {
   // The last one of each day counts.
   const byDay = new Map(weights.map(({ date, value, unit: own }) => [date, convert(value, own, unit)]));
   const all = [...byDay].map(([date, value]) => ({ date, value }));
   const since = all.length > 0 ? addDays(all.at(-1)!.date, -WEEKS * 7) : today;
-  const recent = <T extends Measured>(list: T[]) => list.filter(({ date }) => date >= since).map((one) => ({ ...one, value: round(one.value, 1) }));
+  const count = Math.max(2, all.filter(({ date }) => date >= since).length);
+  const recent = <T extends Measured>(list: T[]) => list.slice(-count).map((one) => ({ ...one, value: round(one.value, 1) }));
   const dots = recent(all);
   const points = recent(smoothed(all))
-    .map((point, i) => ({ ...point, detail: `${dayName(point.date, today)}, ${formatNumber(dots[i].value)} ${unit}` }));
-  return { points, dots, unit, ...ends(points, today) };
+    .map((point, i) => ({ ...point, detail: `${withUnit(dots[i].value, unit)}, ${inText(point.date, today)}` }));
+  return { points, dots, unit, ...ends(dots, unit, today) };
 }

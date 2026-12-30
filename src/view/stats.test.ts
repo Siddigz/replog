@@ -108,7 +108,7 @@ describe('progress', () => {
     }
     const { points, unit, from, to } = await progress();
     expect(points.map(({ value }) => value)).toEqual([103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114]);
-    expect(points[0]).toEqual({ date: '2026-02-03', value: 103, detail: 'Feb 3, 103 lb' });
+    expect(points[0]).toEqual({ date: '2026-02-03', value: 103, detail: '103 lb, Feb 3' });
     expect([unit, from, to]).toEqual(['lb', 'Feb 3', 'Feb 14']);
   });
 
@@ -117,7 +117,7 @@ describe('progress', () => {
     await past('2026-03-19 08:00', [{ weight: 90 }]);
     await past('2026-03-19 18:00', [{ weight: 85 }]);
     const { points, from, to } = await progress();
-    expect(points.map(({ value, detail }) => [value, detail])).toEqual([[80, 'Nov 6, 2025, 80 lb'], [90, 'Today, 90 lb']]);
+    expect(points.map(({ value, detail }) => [value, detail])).toEqual([[80, '80 lb, Nov 6, 2025'], [90, '90 lb, today']]);
     expect([from, to]).toEqual(['Nov 6, 2025', 'Today']);
   });
 
@@ -146,9 +146,9 @@ describe('progress', () => {
     await past('2026-03-01 18:00', [{ exercise: 'dip', weight: 0, reps: 9 }, { exercise: 'dip', weight: 0, reps: 12 }, { exercise: 'hang', weight: 0, seconds: 40 }]);
     await past('2026-03-02 18:00', [{ exercise: 'dip', weight: 0, reps: 1 }, { exercise: 'hang', weight: 0, seconds: 35 }]);
     expect(await progress({ exerciseId: 'dip', machineId: null })).toMatchObject({
-      unit: 'reps', points: [{ value: 12, detail: 'Mar 1, 12 reps' }, { value: 1, detail: 'Mar 2, 1 rep' }],
+      unit: 'reps', points: [{ value: 12, detail: '12 reps, Mar 1' }, { value: 1, detail: '1 rep, Mar 2' }],
     });
-    expect(await progress({ exerciseId: 'hang', machineId: null })).toMatchObject({ unit: 's', points: [{ value: 40 }, { value: 35, detail: 'Mar 2, 35 s' }] });
+    expect(await progress({ exerciseId: 'hang', machineId: null })).toMatchObject({ unit: 's', points: [{ value: 40 }, { value: 35, detail: '35 s, Mar 2' }] });
   });
 
   it('follows the last session when weight was added to some', async () => {
@@ -158,6 +158,19 @@ describe('progress', () => {
     expect(await progress(dip)).toMatchObject({ unit: 'lb', points: [{ value: 0 }, { value: 10 }] });
     await past('2026-03-03 18:00', [{ exercise: 'dip', weight: 0, reps: 13 }]);
     expect(await progress(dip)).toMatchObject({ unit: 'reps', points: [{ value: 12 }, { value: 8 }, { value: 13 }] });
+  });
+
+  it('says no added weight, with the most reps, and never 0 lb', async () => {
+    const dip = { exerciseId: 'dip', machineId: null };
+    await past('2026-03-01 09:00', [{ exercise: 'dip', weight: 0, reps: 9 }]);
+    await past('2026-03-01 18:00', [{ exercise: 'dip', weight: 0, reps: 12 }, { exercise: 'dip', weight: 0, reps: 10 }]);
+    await past('2026-03-02 18:00', [{ exercise: 'dip', weight: 0, reps: 1 }]);
+    await past('2026-03-03 18:00', [{ exercise: 'dip', weight: 0, reps: 12 }, { exercise: 'dip', weight: 10, reps: 5 }]);
+    const { points, first } = await progress(dip);
+    expect(points.map(({ value, detail }) => [value, detail])).toEqual([
+      [0, '12 reps, no added weight, Mar 1'], [0, '1 rep, no added weight, Mar 2'], [10, '10 lb, Mar 3'],
+    ]);
+    expect(first).toBe('no weight');
   });
 
   it('leaves out what was deleted, and goes on with another when the chosen one is', async () => {
@@ -182,8 +195,8 @@ describe('weeks and days', () => {
     const { weeks, goal } = await read();
     expect(goal).toBe(4);
     expect(weeks.map(({ value }) => value)).toEqual([3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1]);
-    expect(weeks[0]).toMatchObject({ detail: 'Week of Dec 29, 2025: 3 days', marked: true });
-    expect(weeks[11]).toMatchObject({ detail: 'This week: 1 day', marked: true });
+    expect(weeks[0]).toMatchObject({ detail: '3 days, week of Dec 29', marked: true });
+    expect(weeks[11]).toMatchObject({ detail: '1 day, this week', marked: true });
     expect(weeks[10]).toMatchObject({ marked: false });
     expect(weeks.map(({ name }) => name).filter(Boolean)).toEqual(['Jan', 'Feb', 'Mar']);
   });
@@ -242,9 +255,25 @@ describe('body weight', () => {
     expect(unit).toBe('kg');
     expect(dots).toEqual([{ date: '2026-03-12', value: 100 }, { date: '2026-03-19', value: 110 }]);
     expect(points).toEqual([
-      { date: '2026-03-12', value: 100, detail: 'Mar 12, 100 kg' }, { date: '2026-03-19', value: 105, detail: 'Today, 110 kg' },
+      { date: '2026-03-12', value: 100, detail: '100 kg, Mar 12' }, { date: '2026-03-19', value: 105, detail: '110 kg, today' },
     ]);
     expect([from, to]).toEqual(['Mar 12', 'Today']);
+  });
+
+  it('ends with what was last weighed, and starts with what was weighed first', async () => {
+    await weigh('2026-03-12', 170);
+    await weigh('2026-03-19', 174);
+    expect((await read()).bodyWeight).toMatchObject({ first: '170', now: '174 lb' });
+  });
+
+  it('takes the one before along when only one is in the 12 weeks', async () => {
+    await weigh('2025-03-01', 190);
+    await weigh('2025-06-01', 180);
+    expect((await read()).bodyWeight.points).toHaveLength(2);
+    await weigh('2026-03-18', 170);
+    const { points, dots } = (await read()).bodyWeight;
+    expect(dots.map(({ value }) => value)).toEqual([180, 170]);
+    expect(points.map(({ detail }) => detail)).toEqual(['180 lb, Jun 1, 2025', '170 lb, Mar 18']);
   });
 
   it('shows the 12 weeks up to the last one, smoothed from what came before', async () => {

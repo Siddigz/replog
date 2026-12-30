@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { barChart, firstLabel, lineChart, nearest } from '../view/charts';
+import { barChart, bubbleAt, firstLabel, lastDateAt, lineChart, nearest } from '../view/charts';
 import type { Measured, Point } from '../view/charts';
 import { formatNumber } from '../view/numbers';
 import { Press } from './Button';
@@ -44,6 +44,8 @@ export function ChartCard({ title, side, onSide, children }: ChartCardProps) {
   );
 }
 
+interface Size { width: number; height: number }
+
 /** Text centred on a place, or starting or ending there. */
 function Label({ x, y, at = 'middle', children }: Point & { at?: 'start' | 'middle'; children: ReactNode }) {
   return <View style={[styles.label, { left: at === 'start' ? x : x - 50, top: y }, at === 'middle' && styles.middle]}>{children}</View>;
@@ -51,11 +53,17 @@ function Label({ x, y, at = 'middle', children }: Point & { at?: 'start' | 'midd
 
 /** What was tapped, above its place and inside the chart. */
 function Detail({ x, y, width, children }: Point & { width: number; children: string }) {
-  const left = Math.max(0, Math.min(x - 90, width - 180));
-  const place = x < 90 ? 'flex-start' : x > width - 90 ? 'flex-end' : 'center';
+  const [size, setSize] = useState<Size | null>(null);
+  const place = bubbleAt({ x, y }, size ?? { width: 0, height: 0 }, width);
   return (
-    <View style={[styles.detail, { left, top: Math.max(-10, y - 42), alignItems: place }]}>
-      <View style={styles.bubble}><Text size={14} kind="strong" lines={1}>{children}</Text></View>
+    // As wide as the chart, so that the text only goes on a second line when it is wider than that.
+    <View style={[styles.detail, { width }]}>
+      <View
+        onLayout={(event) => setSize(event.nativeEvent.layout)}
+        style={[styles.bubble, { opacity: size ? 1 : 0, transform: [{ translateX: place.x }, { translateY: place.y }] }]}
+      >
+        <Text size={14} kind="strong">{children}</Text>
+      </View>
     </View>
   );
 }
@@ -81,24 +89,37 @@ function Plot({ height, label, places, children }: {
 
 const useScale = () => Math.min(useWindowDimensions().fontScale, MAX_SCALE);
 
+/** A date under the axis, on one line that starts at `x`. */
+function AxisDate({ x, y, width, onWidth, children }: Point & { width: number; onWidth(width: number): void; children: ReactNode }) {
+  return (
+    <View style={[styles.date, { top: y, width, transform: [{ translateX: x }] }]}>
+      <View onLayout={(event) => onWidth(event.nativeEvent.layout.width)}><Text size={13} colour="quiet" lines={1}>{children}</Text></View>
+    </View>
+  );
+}
+
 interface LineChartProps {
   /** `detail` shows when the point is tapped, such as "Oct 5, 165 lb". */
   points: (Measured & { detail: string })[];
   /** Measured values behind a smoothed line, which then has no dots of its own. There can be more or fewer than points. */
   dots?: Measured[];
-  unit: string;
+  /** The first and the last value as they are written. */
+  first: string;
+  now: string;
   /** Under the first and the last point. */
   from: string;
   to: string;
+  /** The part of the highest value that the height stands for at least, so that a small change looks small. */
+  least?: number;
 }
 
-export function LineChart({ points, dots = [], unit, from, to }: LineChartProps) {
+export function LineChart({ points, dots = [], first, now, from, to, least }: LineChartProps) {
   const scale = useScale();
+  const [widths, setWidths] = useState({ from: 0, to: 0 });
   if (points.length === 0) return null;
   const axis = 99;
-  const place = (width: number) => lineChart(points, dots, { width, height: axis, right: 8 + 58 * scale });
+  const place = (width: number) => lineChart(points, dots, { width, height: axis, right: 8 + 58 * scale, least });
   const last = points.length - 1;
-  const now = `${formatNumber(points[last].value)} ${unit}`;
   return (
     <Plot
       height={axis + 4 + 18 * scale} label={`${from} to ${to}, now ${now}`}
@@ -106,7 +127,6 @@ export function LineChart({ points, dots = [], unit, from, to }: LineChartProps)
     >
       {(width, chosen) => {
         const { line, dots: loose } = place(width);
-        const first = formatNumber(points[0].value);
         const beside = dots.length === 0 && last > 0 ? firstLabel(line, { width: first.length * 8.5 * scale, height: 18 * scale }, axis) : null;
         return (
           <>
@@ -125,8 +145,18 @@ export function LineChart({ points, dots = [], unit, from, to }: LineChartProps)
             <Label x={line[last].x + 9} y={line[last].y - 10 * scale} at="start">
               <Text size={15} kind="strong">{now}</Text>
             </Label>
-            <Label x={0} y={axis + 4} at="start"><Text size={13} colour="quiet">{from}</Text></Label>
-            {last > 0 && <Label x={line[last].x} y={axis + 4}><Text size={13} colour="quiet">{to}</Text></Label>}
+            <AxisDate x={0} y={axis + 4} width={width} onWidth={(from) => setWidths((old) => ({ ...old, from }))}>
+              {/* With no room at its point, the first value is beside its date. */}
+              {from}{!beside && last > 0 && <Text size={13} kind="strong">{`  ${first}`}</Text>}
+            </AxisDate>
+            {last > 0 && (
+              <AxisDate
+                x={lastDateAt(line[last].x, widths.from, widths.to, width) - widths.to / 2} y={axis + 4} width={width}
+                onWidth={(to) => setWidths((old) => ({ ...old, to }))}
+              >
+                {to}
+              </AxisDate>
+            )}
             {chosen !== null && line[chosen] && <Detail {...line[chosen]} width={width}>{points[chosen].detail}</Detail>}
           </>
         );
@@ -213,7 +243,8 @@ const styles = StyleSheet.create({
   side: { minHeight: 48, marginVertical: -12, flexDirection: 'row', alignItems: 'center', gap: 4 },
   label: { position: 'absolute' },
   middle: { width: 100, alignItems: 'center' },
-  detail: { position: 'absolute', width: 180 },
+  detail: { position: 'absolute', left: 0, top: 0, alignItems: 'flex-start' },
+  date: { position: 'absolute', left: 0, flexDirection: 'row' },
   bubble: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9, backgroundColor: colours.button },
   bar: { position: 'absolute', borderTopLeftRadius: 4, borderTopRightRadius: 4, backgroundColor: colours.gold },
   length: { minHeight: 31, flexDirection: 'row', alignItems: 'center', gap: 8 },

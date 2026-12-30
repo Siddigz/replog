@@ -161,7 +161,7 @@ export default function Pieces() {
           <View style={{ gap: 10 }}>
             <View style={{ flexDirection: 'row', gap: 8 }}><Tile value="112" label="workouts this year" /><Tile value="58 min" label="usual workout" /></View>
             <ChartCard title={called('Bench press')} side="Change" onSide={() => setMessage({ text: 'Change' })}>
-              <LineChart points={line([165, 165, 170, 170, 175, 180, 180, 185])} unit="lb" from="Oct 5" to="Today" />
+              <LineChart points={line([165, 165, 170, 170, 175, 180, 180, 185])} least={0.15} first="165" now="185 lb" from="Oct 5" to="Today" />
             </ChartCard>
             <ChartCard title="Workouts each week" side="Goal is 3">
               <BarChart
@@ -180,7 +180,7 @@ export default function Pieces() {
             </ChartCard>
             <ChartCard title="My body weight">
               <LineChart
-                points={line([171.6, 171.4, 171.5, 172, 172.3, 172.5, 172.9, 173.1, 173.4, 173.4871])} unit="lb" from="Oct" to="Dec"
+                points={line([171.6, 171.4, 171.5, 172, 172.3, 172.5, 172.9, 173.1, 173.4, 173.4871])} least={0.05} first="171.2" now="173.9 lb" from="Oct" to="Dec"
                 dots={line([171.2, 172, 171, 172.6, 171.9, 172.9, 172.4, 173.8, 173, 173.9, 172.8, 173.3, 173.9], 5)}
               />
             </ChartCard>
@@ -211,9 +211,9 @@ export default function Pieces() {
               <Plate key={group} group={group} days={[null, 120, 12, 1, 0][i]} onPress={none} />
             ))}
           </View>
-          <LineChart points={line([185, 150, 140])} unit="lb" from="Oct 5" to="Today" />
-          <LineChart points={BREAK} unit="lb" from="Oct 5" to="Today" />
-          <LineChart points={line([185])} unit="lb" from="Today" to="Today" />
+          <LineChart points={line([185, 150, 140])} first="185" now="140 lb" from="Oct 5" to="Today" />
+          <LineChart points={BREAK} first="165" now="170 lb" from="Oct 5" to="Today" />
+          <LineChart points={line([185])} first="185" now="185 lb" from="Today" to="Today" />
           <Button kind="main" text="Not now" disabled onPress={none} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Stepper label="Weight" unit="kg" value={empty} step={2.5} min={0} onChange={setEmpty} />
