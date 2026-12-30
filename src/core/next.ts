@@ -1,4 +1,5 @@
 import { daysBetween } from './dates';
+import { byName } from './names';
 import type { LocalDate, Muscle } from './types';
 
 export interface Candidate { id: string; name: string; primary: Muscle[]; secondary: Muscle[]; common: number } // lower = more common
@@ -109,7 +110,7 @@ export function suggestNext({ available, all, done: history, today, focus }: Nex
   const preferred = [...available].sort((a, b) =>
     (days.get(b.id) ?? 0) - (days.get(a.id) ?? 0)
     || a.common - b.common
-    || a.name.localeCompare(b.name, 'en'));
+    || byName(a.name, b.name));
 
   // Exercises done today or already picked.
   const used = new Set(done.filter((entry) => entry.date === today).map((entry) => entry.exerciseId));
