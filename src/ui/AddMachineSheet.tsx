@@ -7,6 +7,7 @@ import { useApp } from './app';
 import { Button, Press } from './Button';
 import { Row } from './Card';
 import { Field } from './Field';
+import { LabelButton } from './LabelButton';
 import { NewExerciseSheet } from './NewExerciseSheet';
 import { useOnce } from './once';
 import { SameMachineSheet } from './SameMachineSheet';
@@ -34,6 +35,8 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
   const [text, setText] = useState('');
   const [types, setTypes] = useState<MachineType[] | null>(null);
   const [type, setType] = useState<MachineType | null>(null);
+  // Those that a photo of the label gave.
+  const [likely, setLikely] = useState<MachineType[]>([]);
   const [isNewType, setNewType] = useState(false);
   const [question, setQuestion] = useState<SameQuestion | null>(null);
   const [different, setDifferent] = useState<string[]>([]);
@@ -49,6 +52,7 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
     setName(startName);
     setText('');
     setType(null);
+    setLikely([]);
     setNewType(false);
     setQuestion(null);
     setDifferent([]);
@@ -101,10 +105,26 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
       />
     );
   }
-  const found = closestTypes(types ?? [], wanted, text).slice(0, SHOWN);
+  const closest = closestTypes(types ?? [], wanted, text);
+  const found = (text ? closest : [...new Set([...likely, ...closest])]).slice(0, SHOWN);
   return (
     <Sheet title="Add a machine" open={open} onClose={close}>
-      <Field label="Name on the machine" value={name} onChange={setName} focus={open && !startName && !type} />
+      <Field
+        label="Name on the machine" value={name} focus={open && !startName && !type}
+        onChange={(typed) => {
+          setName(typed);
+          setLikely([]);
+        }}
+      />
+      <LabelButton
+        types={types} open={open}
+        onRead={(label) => {
+          setName(label.name);
+          setLikely(label.types);
+          setText('');
+          setType(null);
+        }}
+      />
       <Text size={15} colour="quiet" style={styles.label}>Type of machine</Text>
       {type ? <Row title={type.name} right={<Button kind="outline" text="Change" onPress={() => setType(null)} />} /> : (
         <>

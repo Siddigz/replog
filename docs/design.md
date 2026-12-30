@@ -38,6 +38,7 @@ consistently and lifting heavier over time.
 | Taking a machine out of a gym | Its history is kept, and ticking it again brings it back | Deleting it: a slip would cost the history |
 | Adding a machine with a name that is taken | Asks whether it is the same one | Refusing it: two gyms, or one, can have two of a kind |
 | Two machines with one name at one gym | A new one gets a name of its own, with a free one filled in. Where names are still equal, the lists add what was done last | Leaving them equal: sets would go to the wrong one |
+| Reading a label | An open-source reader inside the app, as a trial | Google's ML Kit: reports usage to Google, and part of that cannot be switched off. Tesseract: more mistakes on photos |
 | Order of a gym's machines | Ticked ones first, set when the list opens | Sorting after each tick: rows would move under the finger |
 | Joining machines | Can be undone right after, as a whole | Undoing it at any time: sets logged since could not be told apart |
 | Deleting a machine | Offers joining it first, and it can come back later | Deleting for good: its history would be lost |

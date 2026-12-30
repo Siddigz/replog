@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- Lets the camera app write its photo in a folder of this app. -->
+    <provider
+      android:name=".LabelPhotoProvider"
+      android:authorities="${applicationId}.labels"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/label_photos" />
+    </provider>
+  </application>
+</manifest>
