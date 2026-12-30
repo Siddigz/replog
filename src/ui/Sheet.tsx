@@ -4,7 +4,7 @@ import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, S
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconButton } from './Button';
 import { useNavigationBar } from './navigationBar';
-import { useStill } from './still';
+import { screens, useStill } from './still';
 import { Text } from './Text';
 import { EDGE, SHADE, colours } from './theme';
 
@@ -23,6 +23,7 @@ export function Sheet({ title, subtitle, open, onClose, children }: SheetProps) 
     still.hold();
     below.setValue(80);
     Animated.timing(below, { toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    return screens.hold;
   }, [open, below, still]);
 
   return (
