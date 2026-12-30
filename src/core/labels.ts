@@ -50,7 +50,7 @@ const FRENCH = new Set(`a abdominale abdominaux abducteur adducteur allonge allo
 /** What is done. These say little without the part of the body, which stands before them in English. */
 const NEEDS_MUSCLE = new Set(['press', 'extension', 'curl', 'raise', 'fly', 'flye', 'abduction', 'adduction', 'abductor', 'adductor', 'crunch']);
 const EXERCISES = new Set([...NEEDS_MUSCLE, ...`bridge chin chinup climber crossover deck dip drive hyperextension kickback lunge pulldown pullover pullup pushdown
-  row rower rowing shrug squat thrust twist developpe ecarte elevation flexion papillon poussee presse rame rameur repulsion souleve tirage`.split(/\s+/)]);
+  row rower rowing shrug squat thrust traction twist developpe ecarte elevation flexion papillon poussee presse rame rameur repulsion souleve tirage`.split(/\s+/)]);
 /** Parts of the body, which labels also list under the name. */
 const MUSCLES = new Set(`ab abdominal abdominaux arm back bicep bras calf calve chest core cuisse delt deltoid deltoide dorsaux dos epaule fessier forearm glute hamstring
   hip jambe lat leg mollet oblique pec pectoral pectoraux poitrine quad quadricep shoulder thigh trap tricep`.split(/\s+/));
@@ -75,6 +75,10 @@ const CALLED: [RegExp, string][] = [
   [/\bhamstring curl\b/g, 'leg curl'],
   [/\barm curl\b/g, 'bicep curl'],
   [/\bcalf (extension|press)\b/g, 'calf raise'],
+  [/\barm extension\b/g, 'tricep extension'],
+  [/\bglute extension\b/g, 'glute kickback'],
+  [/\b(assisted )?(chin|pullup) dip( assist(ed)?)?\b|\b(assisted )?dip (chin|pullup)( assist(ed)?)?\b/g, 'dip'],
+  [/\bvertical traction\b/g, 'lat pulldown'],
   [/\b(low|mid) row\b|\browing\b/g, 'seated row'],
 ];
 
@@ -188,7 +192,7 @@ function joined(lines: LabelLine[]): LabelLine[] {
     for (const line of row.sort((a, b) => a.left - b.left)) {
       const last = whole.at(-1);
       // What stands further apart is another column.
-      if (!last || line.left - last.right > Math.min(line.height, last.height) * 1.2) whole.push({ ...line });
+      if (!last || line.left - last.right > Math.min(line.height, last.height) * 0.7) whole.push({ ...line });
       else Object.assign(last, { text: `${last.text} ${line.text}`, right: Math.max(last.right, line.right), height: Math.max(last.height, line.height) });
     }
     return whole;
@@ -210,7 +214,7 @@ function languages(row: LabelLine, known: Set<string>): Row[] {
   const cut = (words: string[]): { words: string[]; language: Row['language'] }[] => {
     if (words.length === 0) return [];
     // "Hip abduction abduction des hanches".
-    const twice = words.findIndex((word, at) => at > 0 && isIn(BOTH, parts(word)[0] ?? '') && parts(word)[0] === parts(words[at - 1])[0]);
+    const twice = words.findIndex((word, at) => at > 0 && parts(word).length > 0 && parts(word).join() === parts(words[at - 1]).join());
     if (twice > 0) return [...cut(words.slice(0, twice)), ...cut(words.slice(twice))];
     const french = words.map(isFrench);
     const english = words.map(isEnglish);
@@ -222,7 +226,7 @@ function languages(row: LabelLine, known: Set<string>): Row[] {
     if (english.lastIndexOf(true) < french.indexOf(true)) {
       at = french.indexOf(true);
       // "Calf raise extension des mollets", but "leg extension des jambes".
-      if (JOINS.has(parts(words[at])[0]) && endsWell(words[english.lastIndexOf(true)])) at = english.lastIndexOf(true) + 1;
+      if (endsWell(words[english.lastIndexOf(true)])) at = english.lastIndexOf(true) + 1;
     } else if (french.lastIndexOf(true) < english.indexOf(true)) {
       at = english.indexOf(true);
       // "Tirage vertical lat pulldown", but "presse inclinée incline press".
@@ -298,6 +302,7 @@ function likelyTypes<T extends { name: string }>(name: string, isEnglish: boolea
   const called = (text: string) => terms(replaced(isEnglish ? plainWords(text) : inEnglish(text), CALLED));
   // One machine can be for two exercises.
   const wanted = [name, ...name.split(/[/&+]|\b(?:and|or)\b/i)].map(called);
+  for (const some of wanted) some.delete('machine');
   return types.map((type) => {
     const own = terms(type.name);
     own.delete('machine');

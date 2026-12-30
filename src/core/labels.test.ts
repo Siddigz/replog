@@ -112,6 +112,8 @@ describe('the likely types', () => {
       ['SEATED ROW', 'Seated Row Machine'], ['STANDING CALF', 'Standing Calf Raise Machine'], ['SEATED CALF', 'Seated Calf Raise'],
       ['LATERAL RAISE', 'Machine Lateral Raise'], ['HACK SQUAT', 'Hack Squat Machine'], ['SEATED DIP', 'Dip Machine'],
       ['INCLINE PRESS', 'Plate-Loaded Incline Press'], ['HIGH ROW', 'Plate-Loaded High Row'], ['PREACHER CURL', 'Machine Preacher Curl'],
+      ['ASSISTED CHIN DIP', 'Dip Machine'], ['DIP / CHIN ASSIST', 'Dip Machine'], ['GLUTE EXTENSION', 'Cable Glute Kickback'],
+      ['ARM EXTENSION', 'Machine Triceps Extension'], ['SMITH MACHINE', 'Smith Machine Squat'], ['VERTICAL TRACTION', 'Lat Pulldown'],
     ]) expect([name, typesOf(name)[0]]).toEqual([name, type]);
   });
 
@@ -150,6 +152,14 @@ describe('a label in English and French', () => {
       for (const [english, french] of pairs) expect(readLabel(lines(english, french), types)).toEqual(alone(english));
     });
   }
+
+  it('knows where the French starts on one line', () => {
+    expect(readLabel([at('HACK SQUAT SQUAT HACK', 100, 100)], types)).toEqual(alone('HACK SQUAT'));
+    expect(readLabel([at('ASSISTED CHIN DIP TRACTION RÉPULSION', 100, 100), at('ASSISTÉE', 1300, 180)], types)).toEqual(alone('ASSISTED CHIN DIP'));
+    expect(readLabel([at('VERTICAL TRACTION', 100, 100), at('TRACTION VERTICALE', 100, 210)], types)).toEqual(alone('VERTICAL TRACTION'));
+    // Two columns that stand less than a letter's height apart.
+    expect(readLabel([at('BACK', 100, 100), at('EXTENSION DU', 566, 100), at('EXTENSION', 100, 210), at('DOS', 566, 210)], types)).toEqual(alone('BACK EXTENSION'));
+  });
 
   it('reads French without its accents too', () => {
     expect(readLabel([at('LEG PRESS', 100, 100), at('PRESSE A JAMBES', 100, 210)], types)).toEqual(alone('LEG PRESS'));
