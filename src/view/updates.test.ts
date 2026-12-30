@@ -1,12 +1,13 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addSet, at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
-import { createUpdater, hasOpenWorkout, readAnswer, showRow, showUpdate, UpdateProblem } from './updates';
+import { createUpdater, downloadProblem, hasOpenWorkout, readAnswer, RELEASES, showRow, showUpdate, UpdateProblem } from './updates';
 import type { Answer, ApkFile, Phone, Release, Update } from './updates';
 
 const HASH = 'a'.repeat(64);
 const APP = 'com.siddigz.replog';
 const MB = 1024 * 1024;
+const HOUR = 3_600_000;
 
 const asset = (version: number, change: object = {}) => ({
   name: 'RepLog.apk', state: 'uploaded', size: 30 * MB, digest: `sha256:${HASH}`,
@@ -126,8 +127,10 @@ describe('checking, downloading and installing', () => {
       hasApk: () => apk !== null,
       readApk: async () => apk,
       removeApk() { apk = null; },
-      async install(onAsking) { did.push('install'); onAsking(); },
+      async prepare() { did.push('prepare'); },
+      async commit(onAsking) { did.push('install'); onAsking(); },
       askAgain() { did.push('ask again'); },
+      discard() { did.push('discard'); },
     };
   });
 
@@ -157,12 +160,57 @@ describe('checking, downloading and installing', () => {
     const updater = open();
     reply = async () => { throw new Error('no network'); };
     await updater.wake();
+    now += HOUR;
     await updater.wake();
     expect(did).toEqual(['ask', 'ask']);
     reply = async () => answer({}, 404);
+    now += HOUR;
     await updater.wake();
+    now += HOUR;
     await updater.wake();
     expect(did).toEqual(['ask', 'ask', 'ask']);
+  });
+
+  it('waits an hour after a failure of its own, also when the app was closed, but not when asked', async () => {
+    reply = async () => { throw new Error('no network'); };
+    await open().wake();
+    now += HOUR - 1;
+    const updater = open();
+    await updater.wake();
+    expect(did).toEqual(['ask']);
+    await updater.check();
+    expect(did).toEqual(['ask', 'ask']);
+    now += 1;
+    await updater.wake();
+    expect(did).toEqual(['ask', 'ask', 'ask']);
+    // The clock was put back.
+    now -= 2 * HOUR;
+    await updater.wake();
+    expect(did).toHaveLength(4);
+  });
+
+  it('starts a download by itself twice a day at most, but always when asked', async () => {
+    phone.download = async () => { did.push('download'); throw new Error('cut'); };
+    for (let i = 0; i < 4; i++) {
+      await open().wake();
+      now += HOUR;
+    }
+    expect(did).toEqual(['ask', 'download', 'download']);
+    const updater = open();
+    await updater.check();
+    await updater.download();
+    expect(did).toEqual(['ask', 'download', 'download', 'ask', 'download', 'download']);
+    now = at('2026-03-03 18:00');
+    await updater.wake();
+    expect(did.slice(6)).toEqual(['ask', 'download']);
+  });
+
+  it('does not download by itself when the Wi-Fi is gone after the check', async () => {
+    reply = async () => { onWifi = false; return answer(release(2)); };
+    const updater = open();
+    await updater.wake();
+    expect(did).toEqual(['ask']);
+    expect(updater.current()).toEqual({ step: 'found', release: known(2) });
   });
 
   it('does nothing by itself on mobile data or during a workout', async () => {
@@ -230,8 +278,9 @@ describe('checking, downloading and installing', () => {
     expect(did).toEqual(['ask', 'cut', 'download']);
     apk = null;
     const updater = open();
+    now = at('2026-03-03 18:00');
     await updater.wake();
-    expect(did).toEqual(['ask', 'cut', 'download', 'download']);
+    expect(did).toEqual(['ask', 'cut', 'download', 'ask', 'download']);
     expect(updater.current().step).toBe('ready');
   });
 
@@ -314,7 +363,7 @@ describe('checking, downloading and installing', () => {
   it('keeps the answer to the last tap when the app comes to the front', async () => {
     const updater = open();
     await updater.wake();
-    phone.install = async () => { throw Object.assign(new Error('no'), { code: 'DECLINED' }); };
+    phone.commit = async () => { throw Object.assign(new Error('no'), { code: 'DECLINED' }); };
     await updater.install();
     // As it does after a question of Android.
     await updater.wake();
@@ -353,9 +402,9 @@ describe('checking, downloading and installing', () => {
     expect(did).toEqual(['ask', 'download']);
     phone.download = async () => { apk = served; };
     await updater.download();
-    phone.install = async () => { did.push('install'); throw Object.assign(new Error('no'), { code: 'DECLINED' }); };
+    phone.commit = async () => { did.push('install'); throw Object.assign(new Error('no'), { code: 'DECLINED' }); };
     await Promise.all([updater.install(), updater.install()]);
-    expect(did).toEqual(['ask', 'download', 'install']);
+    expect(did).toEqual(['ask', 'download', 'prepare', 'install']);
   });
 
   it('says that something went wrong when it is not about GitHub or Android', async () => {
@@ -371,7 +420,7 @@ describe('checking, downloading and installing', () => {
     await updater.wake();
     const seen = watch(updater);
     await updater.install();
-    expect(did).toEqual(['ask', 'download', 'install']);
+    expect(did).toEqual(['ask', 'download', 'prepare', 'install']);
     expect(seen.slice(0, 2)).toEqual([
       { step: 'installing', release: known(2), isAsking: false }, { step: 'installing', release: known(2), isAsking: true },
     ]);
@@ -382,7 +431,16 @@ describe('checking, downloading and installing', () => {
     await updater.wake();
     isWorkoutOpen = true;
     await updater.install();
-    expect(did).not.toContain('install');
+    expect(did).not.toContain('prepare');
+    expect(updater.current()).toEqual({ step: 'ready', release: known(2) });
+  });
+
+  it('stops when a workout starts while the file is handed to Android', async () => {
+    const updater = open();
+    await updater.wake();
+    phone.prepare = async () => { isWorkoutOpen = true; };
+    await updater.install();
+    expect(did).toEqual(['ask', 'download', 'discard']);
     expect(updater.current()).toEqual({ step: 'ready', release: known(2) });
   });
 
@@ -395,19 +453,102 @@ describe('checking, downloading and installing', () => {
     expect(updater.current()).toEqual({ step: 'idle', problem: 'wrong' });
   });
 
+  describe('when Android says nothing', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const MINUTE = 60_000;
+
+    it('gives up after a minute, and a late answer changes nothing', async () => {
+      const updater = open();
+      await updater.wake();
+      let ask = () => {};
+      let refuse = (_: Error) => {};
+      phone.commit = (onAsking) => { ask = onAsking; return new Promise((_, reject) => { refuse = reject; }); };
+      const done = updater.install();
+      await vi.advanceTimersByTimeAsync(MINUTE - 1);
+      expect(updater.current().step).toBe('installing');
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+      expect(did.at(-1)).toBe('discard');
+      expect(updater.current()).toEqual({ step: 'ready', release: known(2), problem: 'silent' });
+      ask();
+      refuse(new Error('late'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(updater.current()).toEqual({ step: 'ready', release: known(2), problem: 'silent' });
+      await updater.check();
+      expect(did.at(-1)).toBe('ask');
+    });
+
+    it('does not go on when handing over the file took longer', async () => {
+      const updater = open();
+      await updater.wake();
+      let finish = () => {};
+      phone.prepare = () => new Promise((resolve) => { finish = resolve; });
+      const done = updater.install();
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      await done;
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(did).not.toContain('install');
+    });
+
+    it('waits for the owner as long as they like once Android asks, until they say not now', async () => {
+      const updater = open();
+      await updater.wake();
+      let decline = () => {};
+      phone.commit = (onAsking) => {
+        onAsking();
+        return new Promise((_, reject) => { decline = () => reject(Object.assign(new Error('no'), { code: 'DECLINED' })); });
+      };
+      phone.discard = () => { did.push('discard'); decline(); };
+      const done = updater.install();
+      await vi.advanceTimersByTimeAsync(10 * MINUTE);
+      expect(updater.current()).toMatchObject({ step: 'installing', isAsking: true });
+      updater.cancel();
+      await done;
+      expect(updater.current()).toEqual({ step: 'ready', release: known(2), problem: 'declined' });
+    });
+  });
+
+  it('keeps the reason of Android for a refusal, short and without what wraps it', async () => {
+    const updater = open();
+    await updater.wake();
+    const refuse = (message: string) => { phone.commit = async () => { throw Object.assign(new Error(message), { code: 'REFUSED' }); }; };
+    refuse("Call to function 'Updater.commit' has been rejected.\n\u2192 Caused by: INSTALL_FAILED_X: signatures do not match");
+    await updater.install();
+    expect(updater.current()).toEqual({
+      step: 'ready', release: known(2), problem: 'refused', reason: 'INSTALL_FAILED_X: signatures do not match',
+    });
+    refuse('');
+    await updater.install();
+    expect(updater.current()).toEqual({ step: 'ready', release: known(2), problem: 'refused' });
+  });
+
+  it.each([
+    ['HTTP 404', 'gone'], ['HTTP 503', 'unusable'], ['write failed: ENOSPC (No space left on device)', 'space'],
+    ['unexpected end of stream', 'cut'],
+  ])(
+    'says what stopped a download: %s', async (message, problem) => {
+      expect(downloadProblem(new Error(`Unable to download a file: ${message}`))).toBe(problem);
+      phone.download = async () => { throw new Error(message); };
+      const updater = open();
+      await updater.check();
+      expect(updater.current()).toEqual({ step: 'found', release: known(2), problem });
+    });
+
   it.each([['DECLINED', 'declined'], ['STORAGE', 'space'], ['REFUSED', 'refused'], ['ERR_OTHER', 'refused']])(
     'can try again after %s', async (code, problem) => {
       const updater = open();
       await updater.wake();
-      phone.install = async () => { throw Object.assign(new Error('no'), { code }); };
+      phone.commit = async () => { throw Object.assign(new Error('no'), { code }); };
       await updater.install();
-      expect(updater.current()).toEqual({ step: 'ready', release: known(2), problem });
+      expect(updater.current()).toMatchObject({ step: 'ready', release: known(2), problem });
     });
 
   it('shows the question of Android again while a check waits', async () => {
     const updater = open();
     await updater.wake();
-    phone.install = (onAsking) => { onAsking(); return new Promise(() => {}); };
+    phone.commit = (onAsking) => { onAsking(); return new Promise(() => {}); };
     void updater.install();
     await expect.poll(() => updater.current()).toMatchObject({ isAsking: true });
     updater.askAgain();
@@ -495,16 +636,27 @@ describe('what the sheet shows', () => {
   });
 
   it('says what to do when Android asks', () => {
-    expect(show({ step: 'installing', release: known(2), isAsking: false })).toEqual({ text: 'Updating. RepLog closes by itself.', buttons: [] });
+    expect(show({ step: 'installing', release: known(2), isAsking: false })).toEqual({
+      text: 'Updating. RepLog closes by itself.', staysOpen: true, buttons: [],
+    });
     expect(show({ step: 'installing', release: known(2), isAsking: true })).toEqual({
-      text: 'Android asks if RepLog may be updated. Confirm it there.', buttons: [{ text: 'Show the question', does: 'ask' }],
+      text: 'Android asks if RepLog may be updated. Confirm it there.',
+      buttons: [{ text: 'Show the question', does: 'ask' }, { text: 'Not now', does: 'cancel' }],
     });
     expect(show({ step: 'installing', release: known(2), isAsking: true }, true)).toMatchObject({
-      note: 'You can update when your workout is over.', buttons: [{ does: 'ask', off: true }],
+      note: 'You can update when your workout is over.', buttons: [{ does: 'ask', off: true }, { does: 'cancel' }],
     });
   });
 
-  it.each(['offline', 'limit', 'none', 'unusable', 'space', 'cut', 'wrong', 'declined', 'refused', 'failed'] as const)(
+  it('gives the reason of Android and the way out for a refusal', () => {
+    expect(show({ step: 'ready', release: known(2), problem: 'refused', reason: 'INSTALL_FAILED_X' })).toMatchObject({
+      reason: 'INSTALL_FAILED_X', hasWayOut: true,
+    });
+    expect(show({ step: 'ready', release: known(2), problem: 'declined' })).not.toHaveProperty('hasWayOut');
+    expect(RELEASES).toBe('https://github.com/Siddigz/replog/releases');
+  });
+
+  it.each(['offline', 'limit', 'none', 'unusable', 'space', 'cut', 'wrong', 'declined', 'refused', 'failed', 'gone', 'silent'] as const)(
     'has a plain sentence and a way on for %s', (problem) => {
       for (const update of [{ step: 'idle', problem }, { step: 'ready', release: known(2), problem }] satisfies Update[]) {
         const { problem: text, buttons } = show(update);

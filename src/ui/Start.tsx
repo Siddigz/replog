@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text as NativeText, View } from 'react-native';
 import { Button } from './Button';
 import { Text } from './Text';
 import { MAX_SCALE, colours, fonts } from './theme';
+import { WayOut } from './WayOut';
 
 export function Start() {
   return (
@@ -20,6 +21,7 @@ export function Failure({ error, onRetry }: { error: unknown; onRetry(): void })
         {error instanceof Error ? error.message : String(error)}
       </NativeText>
       <Button kind="main" text="Try again" onPress={onRetry} />
+      <WayOut />
     </ScrollView>
   );
 }

@@ -49,13 +49,15 @@ export const phone: Phone = {
   removeApk() {
     if (apk().exists) apk().delete();
   },
-  async install(onAsking) {
-    const listener = updater.addListener('progress', ({ isAsking }) => { if (isAsking) onAsking(); });
+  prepare: () => updater.prepare(path()),
+  async commit(onAsking) {
+    const listener = updater.addListener('asking', onAsking);
     try {
-      await updater.install(path());
+      await updater.commit();
     } finally {
       listener.remove();
     }
   },
   askAgain: () => updater.askAgain(),
+  discard: () => updater.discard(),
 };

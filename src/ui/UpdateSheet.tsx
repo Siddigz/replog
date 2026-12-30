@@ -11,6 +11,7 @@ import { Text } from './Text';
 import { colours } from './theme';
 import { useApp } from './app';
 import { installed, useDailyCheck, useUpdates } from './updates';
+import { WayOut } from './WayOut';
 
 /** The line for Settings, in a card of its own. It checks at once, and the sheet has the answer. */
 export function UpdateCard() {
@@ -53,10 +54,11 @@ function UpdateSheet({ open, onClose }: { open: boolean; onClose(): void }) {
   const { update, updater } = useUpdates();
   const isWorkoutOpen = useWorkoutOpen();
   // Unknown counts as open, so that the button is never on too early.
-  const { text, problem, changes, note, share, buttons } = showUpdate(update, {
+  const { text, problem, reason, hasWayOut, staysOpen, changes, note, share, buttons } = showUpdate(update, {
     isWorkoutOpen: isWorkoutOpen !== false, isAllowed: isAllowed(),
   });
   const close = () => {
+    if (staysOpen) return;
     updater.clear();
     onClose();
   };
@@ -65,6 +67,7 @@ function UpdateSheet({ open, onClose }: { open: boolean; onClose(): void }) {
     download: () => { void updater.download(); },
     install: () => { void updater.install(); },
     ask: updater.askAgain,
+    cancel: updater.cancel,
   };
   return (
     <Sheet title="Updates" subtitle={`Version ${installed} is installed`} open={open} onClose={close}>
@@ -73,8 +76,10 @@ function UpdateSheet({ open, onClose }: { open: boolean; onClose(): void }) {
           <View accessibilityLiveRegion="polite" style={styles.texts}>
             {text && <Text size={19}>{text}</Text>}
             {problem && <Text>{problem}</Text>}
+            {reason && <Text size={13} colour="quiet">{reason}</Text>}
           </View>
         )}
+        {hasWayOut && <WayOut />}
         {share !== undefined && <View style={styles.track}><View style={[styles.done, { width: `${share * 100}%` }]} /></View>}
         {changes && (
           <View style={styles.texts}>

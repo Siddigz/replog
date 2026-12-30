@@ -7,7 +7,9 @@ import { currentWorkout } from './openWorkout';
 const REPO = 'Siddigz/replog';
 /** Leaves out drafts and pre-releases. */
 export const LATEST = `https://api.github.com/repos/${REPO}/releases/latest`;
-const FILES = `https://github.com/${REPO}/releases/download`;
+/** Where the owner can get any version by hand. */
+export const RELEASES = `https://github.com/${REPO}/releases`;
+const FILES = `${RELEASES}/download`;
 const APK = 'RepLog.apk';
 
 const MB = 1024 * 1024;
@@ -20,7 +22,8 @@ export interface Release { version: number; size: number; sha256: string; url: s
 /** `requestsLeft` is how many more GitHub allows this hour, as it says itself. */
 export interface Answer { status: number; requestsLeft: string | null; body: string }
 
-export type Why = 'offline' | 'limit' | 'none' | 'unusable' | 'space' | 'cut' | 'wrong' | 'declined' | 'refused' | 'failed';
+export type Why = 'offline' | 'limit' | 'none' | 'unusable' | 'space' | 'cut' | 'gone' | 'wrong'
+  | 'declined' | 'refused' | 'silent' | 'failed';
 
 const SENTENCES: Record<Why, string> = {
   offline: 'GitHub could not be reached. Check your connection and try again.',
@@ -29,18 +32,23 @@ const SENTENCES: Record<Why, string> = {
   unusable: 'GitHub gave an answer that RepLog cannot use. Try again later.',
   space: 'Your phone does not have enough free space for the update. Free some and try again.',
   cut: 'The download stopped before the end. Try again.',
+  gone: 'The file of this version is not on GitHub. Try again later.',
   wrong: 'The download was not the right file, so it was deleted. Try again later.',
   declined: 'The update was not confirmed, so nothing has changed.',
   refused: 'Android refused the update. Nothing has changed.',
+  silent: 'Android did not answer. Try again.',
   failed: 'That did not work. Try again.',
 };
 
 export class UpdateProblem extends Error {
   readonly why: Why;
+  /** In the words of Android. */
+  readonly reason: string;
 
-  constructor(why: Why) {
+  constructor(why: Why, reason = '') {
     super(why);
     this.why = why;
+    this.reason = reason;
   }
 }
 
@@ -82,6 +90,22 @@ function plainText(value: unknown): string {
   return text.length > LONGEST_TEXT ? `${text.slice(0, LONGEST_TEXT)}...` : text;
 }
 
+/** What stopped a download, from the words of the phone's network and file code. */
+export function downloadProblem(error: unknown): Why {
+  const text = String(asObject(error).message);
+  if (/ENOSPC|No space left/.test(text)) return 'space';
+  if (/HTTP (404|410)\b/.test(text)) return 'gone';
+  return /HTTP \d/.test(text) ? 'unusable' : 'cut';
+}
+
+function installProblem(error: unknown): never {
+  const { code, message } = asObject(error);
+  if (code === 'DECLINED') throw new UpdateProblem('declined');
+  if (code === 'STORAGE') throw new UpdateProblem('space');
+  // The module's own words come before those of Android.
+  throw new UpdateProblem('refused', plainText(String(message ?? '').split('Caused by: ').at(-1)));
+}
+
 /** What the downloaded file is. Without a name and a version it is no whole app. */
 export interface ApkFile { size: number; sha256: string; app: string | null; version: number | null }
 
@@ -96,9 +120,13 @@ export interface Phone {
   hasApk(): boolean;
   readApk(): Promise<ApkFile | null>;
   removeApk(): void;
+  /** Hands the file to Android, which does nothing with it yet. */
+  prepare(): Promise<void>;
   /** Android closes the app when it works. A failure has a `code`: DECLINED, STORAGE or REFUSED. */
-  install(onAsking: () => void): Promise<void>;
+  commit(onAsking: () => void): Promise<void>;
   askAgain(): void;
+  /** Takes the file back from Android. A `commit` that is waiting ends with DECLINED. */
+  discard(): void;
 }
 
 export type Update =
@@ -106,19 +134,24 @@ export type Update =
   | { step: 'checking' }
   | { step: 'found'; release: Release; problem?: Why }
   | { step: 'downloading'; release: Release; share: number }
-  | { step: 'ready'; release: Release; problem?: Why }
+  | { step: 'ready'; release: Release; problem?: Why; reason?: string }
   | { step: 'installing'; release: Release; isAsking: boolean };
 
 export interface Updater {
   current(): Update;
   /** Gives back what ends it. */
   subscribe(listener: () => void): () => void;
-  /** For whenever the app comes to the front: checks once a day and downloads, on Wi-Fi and without a word. */
+  /**
+   * For whenever the app comes to the front: checks once a day and downloads, on Wi-Fi and without a word. After a failure it
+   * waits an hour, and it starts two downloads a day at most.
+   */
   wake(): Promise<void>;
   check(): Promise<void>;
   download(): Promise<void>;
   install(): Promise<void>;
   askAgain(): void;
+  /** Ends an update while Android asks. */
+  cancel(): void;
   /** Forgets the answer to the last tap. */
   clear(): void;
 }
@@ -132,10 +165,22 @@ interface UpdaterDeps {
   timeZone(): string;
 }
 
-interface Saved { checkedAt: number | null; release: Release | null; isDownloaded: boolean }
+interface Saved {
+  checkedAt: number | null;
+  release: Release | null;
+  isDownloaded: boolean;
+  /** When something the app did by itself last failed. */
+  failedAt: number | null;
+  /** The downloads it started by itself on one day. */
+  started: { day: string; count: number } | null;
+}
 
 /** The file, its copy in Android's hands, and the installed app. */
 const COPIES = 3;
+
+const HOUR = 3_600_000;
+const DOWNLOADS_A_DAY = 2;
+const ANSWER_MS = 60_000;
 
 export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: UpdaterDeps): Updater {
   const listeners = new Set<() => void>();
@@ -151,9 +196,12 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
   async function load(): Promise<Saved> {
     if (known) return known;
     const text = await saved.read().catch(() => null);
-    const { checkedAt = null, release = null, isDownloaded = false } = asObject(parse(text ?? '')) as Partial<Saved>;
+    const { checkedAt = null, release = null, isDownloaded = false, failedAt = null, started = null } = (
+      asObject(parse(text ?? '')) as Partial<Saved>);
     const isNews = release !== null && release.version > phone.version;
-    known = { checkedAt, release: isNews ? release : null, isDownloaded: isNews && isDownloaded && phone.hasApk() };
+    known = {
+      checkedAt, failedAt, started, release: isNews ? release : null, isDownloaded: isNews && isDownloaded && phone.hasApk(),
+    };
     if (!known.isDownloaded) phone.removeApk();
     rest();
     return known;
@@ -167,10 +215,12 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
   }
 
   /** Shows what there is when nothing is going on. */
-  function rest(extra: { problem?: Why; isNewest?: true } = {}): void {
+  function rest({ isNewest, problem, reason }: { isNewest?: true; problem?: Why; reason?: string } = {}): void {
     const { release = null, isDownloaded = false } = known ?? {};
-    if (release) show({ step: isDownloaded ? 'ready' : 'found', release, ...extra.problem && { problem: extra.problem } });
-    else show({ step: 'idle', ...extra });
+    const failure = problem && { problem };
+    if (!release) show({ step: 'idle', ...isNewest && { isNewest }, ...failure });
+    else if (isDownloaded) show({ step: 'ready', release, ...failure, ...reason && { reason } });
+    else show({ step: 'found', release, ...failure });
   }
 
   const isResting = () => update.step === 'idle' || update.step === 'found' || update.step === 'ready';
@@ -182,8 +232,12 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
         await load();
         await work();
       } catch (error) {
-        if (isAsked) rest({ problem: error instanceof UpdateProblem ? error.why : 'failed' });
-        else if (update.step === 'downloading') rest();
+        if (isAsked) {
+          rest(error instanceof UpdateProblem ? { problem: error.why, reason: error.reason } : { problem: 'failed' });
+          return;
+        }
+        if (known) await save({ failedAt: now() });
+        if (update.step === 'downloading') rest();
       }
     });
     last = turn;
@@ -209,7 +263,7 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
     if (phone.freeSpace() < release.size * COPIES) throw new UpdateProblem('space');
     show({ step: 'downloading', release, share: 0 });
     await phone.download(release.url, (share) => show({ step: 'downloading', release, share }))
-      .catch(() => { throw new UpdateProblem('cut'); });
+      .catch((error: unknown) => { throw new UpdateProblem(downloadProblem(error)); });
     await verify(release);
     await save({ isDownloaded: true });
     return true;
@@ -224,6 +278,51 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
     throw new UpdateProblem('wrong');
   }
 
+  /** By itself, on Wi-Fi only, which can be gone since the check. */
+  async function downloadQuietly(): Promise<boolean> {
+    const { release, isDownloaded, started } = await load();
+    const day = dayOf(now());
+    const count = started?.day === day ? started.count : 0;
+    if (!release || isDownloaded || count >= DOWNLOADS_A_DAY || !phone.isOnWifi()) return false;
+    await save({ started: { day, count: count + 1 } });
+    return download();
+  }
+
+  /** Gives up when Android neither asks nor answers. What it says after that is not listened to. */
+  async function handOver(release: Release): Promise<void> {
+    let isOver = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const silence = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        isOver = true;
+        phone.discard();
+        reject(new UpdateProblem('silent'));
+      }, ANSWER_MS);
+    });
+    const work = async () => {
+      await phone.prepare().catch(installProblem);
+      if (isOver) return;
+      if (await isWorkoutOpen()) {
+        phone.discard();
+        return;
+      }
+      if (isOver) return;
+      await phone.commit(() => {
+        if (isOver) return;
+        clearTimeout(timer);
+        show({ step: 'installing', release, isAsking: true });
+      }).catch(installProblem);
+    };
+    try {
+      await Promise.race([silence, work()]);
+    } finally {
+      isOver = true;
+      clearTimeout(timer);
+    }
+  }
+
+  const dayOf = (time: number) => toLocal(time, timeZone()).date;
+
   return {
     current: () => update,
     subscribe(listener) {
@@ -231,12 +330,14 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
       return () => { listeners.delete(listener); };
     },
     wake: () => next(async () => {
+      const { checkedAt, failedAt } = await load();
+      const sinceFailure = failedAt === null ? HOUR : now() - failedAt;
+      // Less than nothing when the clock was put back.
+      if (sinceFailure >= 0 && sinceFailure < HOUR) return;
       if (!phone.isOnWifi() || await isWorkoutOpen()) return;
-      const day = (time: number) => toLocal(time, timeZone()).date;
-      const { checkedAt } = await load();
-      const isNews = (checkedAt === null || day(checkedAt) !== day(now())) && await ask();
+      const isNews = (checkedAt === null || dayOf(checkedAt) !== dayOf(now())) && await ask();
       // What the last tap gave stays until there is something else to show.
-      if (await download() || isNews) rest();
+      if (await downloadQuietly() || isNews) rest();
     }, false),
     async check() {
       if (!isResting()) return;
@@ -264,16 +365,14 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
         const { release, isDownloaded } = await load();
         if (!release || !isDownloaded) return rest();
         await verify(release);
-        if (!await isWorkoutOpen()) {
-          await phone.install(() => show({ step: 'installing', release, isAsking: true })).catch((error: unknown) => {
-            const { code } = asObject(error);
-            throw new UpdateProblem(code === 'DECLINED' ? 'declined' : code === 'STORAGE' ? 'space' : 'refused');
-          });
-        }
+        if (!await isWorkoutOpen()) await handOver(release);
         rest();
       }, true);
     },
     askAgain: () => phone.askAgain(),
+    cancel() {
+      if (update.step === 'installing' && update.isAsking) phone.discard();
+    },
     clear() {
       if (isResting()) rest();
     },
@@ -285,12 +384,18 @@ export async function hasOpenWorkout(store: Store, now: number): Promise<boolean
   return await currentWorkout(store, now) !== null;
 }
 
-export interface UpdateButton { text: string; does: 'check' | 'download' | 'install' | 'ask'; off?: true }
+export interface UpdateButton { text: string; does: 'check' | 'download' | 'install' | 'ask' | 'cancel'; off?: true }
 
 export interface UpdateView {
   text?: string;
   /** Why the last tap did not work. */
   problem?: string;
+  /** What Android says about that. */
+  reason?: string;
+  /** Tells how to get the version by hand. */
+  hasWayOut?: true;
+  /** Closing the sheet would let a workout start that Android then ends. */
+  staysOpen?: true;
   changes?: string;
   note?: string;
   /** How far a download is, from 0 to 1. */
@@ -329,6 +434,7 @@ export function showUpdate(
     case 'ready':
       return {
         text: `Version ${update.release.version} is ready.`, ...problem, ...changes,
+        ...update.reason && { reason: update.reason }, ...update.problem === 'refused' && { hasWayOut: true },
         note: isWorkoutOpen ? LATER : isAllowed ? CLOSES : `${CLOSES} ${ALLOW}`,
         buttons: [{ text: 'Close and update', does: 'install', ...off }, CHECK],
       };
@@ -336,9 +442,9 @@ export function showUpdate(
       return update.isAsking
         ? {
           text: 'Android asks if RepLog may be updated. Confirm it there.', ...isWorkoutOpen && { note: LATER },
-          buttons: [{ text: 'Show the question', does: 'ask', ...off }],
+          buttons: [{ text: 'Show the question', does: 'ask', ...off }, { text: 'Not now', does: 'cancel' }],
         }
-        : { text: 'Updating. RepLog closes by itself.', buttons: [] };
+        : { text: 'Updating. RepLog closes by itself.', staysOpen: true, buttons: [] };
   }
 }
 

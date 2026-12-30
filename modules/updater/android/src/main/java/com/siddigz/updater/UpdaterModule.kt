@@ -15,6 +15,7 @@ import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -30,12 +31,22 @@ class UpdaterModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
+  private val installer: PackageInstaller
+    get() = context.packageManager.packageInstaller
+
+  /** What Android holds of the APK. */
+  @Volatile private var session: Int? = null
+
+  /** The `commit` that waits for Android, and what hears the answer. */
+  private var waiting: CancellableContinuation<Unit>? = null
+  private var receiver: BroadcastReceiver? = null
+
   /** The screen where Android asks the owner, while it waits for an answer. */
   @Volatile private var question: Intent? = null
 
   override fun definition() = ModuleDefinition {
     Name("Updater")
-    Events("progress")
+    Events("asking")
 
     Constant("app") { context.packageName }
 
@@ -57,15 +68,19 @@ class UpdaterModule : Module() {
       }
     }
 
-    AsyncFunction("install") Coroutine { path: String -> install(File(path)) }
+    AsyncFunction("prepare") Coroutine { path: String -> prepare(File(path)) }
+
+    AsyncFunction("commit") Coroutine { -> commit() }
 
     Function("askAgain") { ask() }
+
+    Function("discard") { discard() }
   }
 
-  private suspend fun install(apk: File) {
-    val installer = context.packageManager.packageInstaller
+  private suspend fun prepare(apk: File) = withContext(Dispatchers.IO) {
+    discard()
     // Left behind if the app was closed half-way.
-    installer.mySessions.forEach { abandon(installer, it.sessionId) }
+    installer.mySessions.forEach { abandon(it.sessionId) }
     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
       setAppPackageName(context.packageName)
       setSize(apk.length())
@@ -73,70 +88,77 @@ class UpdaterModule : Module() {
       // Android can still ask, which is handled below.
       setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
     }
-    var id: Int? = null
     try {
-      withContext(Dispatchers.IO) {
-        id = installer.createSession(params)
-        installer.openSession(id!!).use { copy(apk, it) }
+      val id = installer.createSession(params)
+      session = id
+      installer.openSession(id).use { open ->
+        open.openWrite("app", 0, apk.length()).use { output ->
+          apk.inputStream().use { it.copyTo(output, 1024 * 1024) }
+          open.fsync(output)
+        }
       }
-      commit(installer, id!!)
     } catch (e: IOException) {
+      discard()
       throw InstallException("STORAGE", e.message)
+    }
+  }
+
+  /** Ends when Android says how it went, or with `discard`. */
+  private suspend fun commit() {
+    val id = session ?: throw InstallException("DECLINED", "There is nothing to install")
+    try {
+      suspendCancellableCoroutine { result ->
+        val action = "${context.packageName}.INSTALL_$id"
+        val answers = object : BroadcastReceiver() {
+          override fun onReceive(receiving: Context, intent: Intent) = hear(intent)
+        }
+        waiting = result
+        receiver = answers
+        val application = context.applicationContext
+        ContextCompat.registerReceiver(application, answers, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Android fills in the answer, so it has to be able to change this intent. Only this app can receive it.
+        val answer = PendingIntent.getBroadcast(
+          application, id, Intent(action).setPackage(application.packageName),
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        installer.openSession(id).use { it.commit(answer.intentSender) }
+      }
     } finally {
-      question = null
-      id?.let { abandon(installer, it) }
+      discard()
     }
   }
 
-  private fun copy(apk: File, session: PackageInstaller.Session) {
-    val size = apk.length()
-    session.openWrite("app", 0, size).use { output ->
-      apk.inputStream().use { input ->
-        val buffer = ByteArray(1024 * 1024)
-        var done = 0L
-        while (true) {
-          val count = input.read(buffer)
-          if (count < 0) break
-          output.write(buffer, 0, count)
-          done += count
-          tell(done.toDouble() / size, false)
-        }
+  private fun hear(intent: Intent) {
+    val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+    val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+    when (status) {
+      PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+        question = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+        sendEvent("asking")
+        ask()
       }
-      session.fsync(output)
+      PackageInstaller.STATUS_SUCCESS -> finish(null)
+      PackageInstaller.STATUS_FAILURE_ABORTED -> finish(InstallException("DECLINED", message))
+      PackageInstaller.STATUS_FAILURE_STORAGE -> finish(InstallException("STORAGE", message))
+      else -> finish(InstallException("REFUSED", message))
     }
   }
 
-  /** Ends when Android says how it went. */
-  private suspend fun commit(installer: PackageInstaller, id: Int) = suspendCancellableCoroutine { result ->
-    val action = "${context.packageName}.INSTALL_$id"
-    val receiver = object : BroadcastReceiver() {
-      override fun onReceive(receiving: Context, intent: Intent) {
-        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-          question = intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-          tell(1.0, true)
-          ask()
-          return
-        }
-        receiving.unregisterReceiver(this)
-        if (!result.isActive) return
-        val code = when (status) {
-          PackageInstaller.STATUS_SUCCESS -> return result.resume(Unit)
-          PackageInstaller.STATUS_FAILURE_ABORTED -> "DECLINED"
-          PackageInstaller.STATUS_FAILURE_STORAGE -> "STORAGE"
-          else -> "REFUSED"
-        }
-        result.resumeWithException(InstallException(code, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)))
-      }
-    }
-    val application = context.applicationContext
-    ContextCompat.registerReceiver(application, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
-    // Android fills in the answer, so it has to be able to change this intent. Only this app can receive it.
-    val answer = PendingIntent.getBroadcast(
-      application, id, Intent(action).setPackage(application.packageName),
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-    )
-    installer.openSession(id).use { it.commit(answer.intentSender) }
+  @Synchronized
+  private fun finish(failure: InstallException?) {
+    val result = waiting ?: return
+    waiting = null
+    if (failure == null) result.resume(Unit) else result.resumeWithException(failure)
+  }
+
+  @Synchronized
+  private fun discard() {
+    receiver?.let { context.applicationContext.unregisterReceiver(it) }
+    receiver = null
+    question = null
+    session?.let { abandon(it) }
+    session = null
+    finish(InstallException("DECLINED", "It was taken back"))
   }
 
   private fun ask() {
@@ -144,15 +166,11 @@ class UpdaterModule : Module() {
     appContext.currentActivity?.startActivity(screen)
   }
 
-  private fun abandon(installer: PackageInstaller, id: Int) {
+  private fun abandon(id: Int) {
     try {
       installer.abandonSession(id)
     } catch (_: SecurityException) {
       // It is over already.
     }
-  }
-
-  private fun tell(share: Double, isAsking: Boolean) {
-    sendEvent("progress", mapOf("share" to share, "isAsking" to isAsking))
   }
 }
