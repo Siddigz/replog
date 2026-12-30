@@ -30,6 +30,7 @@ export function ReviewSheet({ row, library, open, onClose, onAnswer }: ReviewShe
   const [text, setText] = useState('');
   useEffect(() => {
     if (!open) return;
+    still.hold();
     setStep('main');
     setText('');
   }, [open, row?.key]);
