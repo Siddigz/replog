@@ -1,13 +1,13 @@
 export interface Place { lat: number; lon: number }
 
-const DEFAULT_RADIUS_M = 200;
+export const GYM_RADIUS_M = 200;
 const EARTH_RADIUS_M = 6_371_000;
 const HOUR = 3_600_000;
 const SAME_VISIT = 3 * HOUR;
 const STALE_AFTER = 2 * HOUR;
 
 /** Great-circle distance in metres, by the haversine formula. */
-function distanceM(a: Place, b: Place): number {
+export function distanceM(a: Place, b: Place): number {
   const radians = (degrees: number) => (degrees * Math.PI) / 180;
   const h = Math.sin(radians(b.lat - a.lat) / 2) ** 2
     + Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(radians(b.lon - a.lon) / 2) ** 2;
@@ -16,7 +16,7 @@ function distanceM(a: Place, b: Place): number {
 
 /** The closest gym within the radius, or null. A tie goes to the one listed first. */
 export function nearestGym(
-  at: Place, gyms: { id: string; place: Place | null }[], radiusM = DEFAULT_RADIUS_M,
+  at: Place, gyms: { id: string; place: Place | null }[], radiusM = GYM_RADIUS_M,
 ): string | null {
   let nearest: { id: string; metres: number } | null = null;
   for (const { id, place } of gyms) {

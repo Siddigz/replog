@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOME } from '../core/home';
-import { arrive, createLookout, forgetPlace, hasPlace, hasPlaces, isNewPlace, noteUnknown, savePlace } from './arrival';
-import type { Reading } from './arrival';
+import { exportJson } from '../data/transfer';
+import { arrive, createLookout, forgetPlace, hasPlace, hasPlaces, isNewPlace, noteUnknown, saveNoGym, savePlace } from './arrival';
+import type { Reading, Unknown } from './arrival';
 import { addGym, chooseGym, deleteGym } from './gyms';
 import { readHome, startWorkout } from './home';
 import { addSet, at, openTestStore, ZONE } from './testStore';
@@ -55,7 +56,8 @@ describe('a place that no gym is at', () => {
 
   it('is not when that was long before Start, or only seen after it', async () => {
     const id = await start();
-    expect(await isNewPlace(test.store, id, NOW - 31 * MINUTE)).toBe(false);
+    expect(await isNewPlace(test.store, id, NOW - 5 * MINUTE)).toBe(true);
+    expect(await isNewPlace(test.store, id, NOW - 5 * MINUTE - 1)).toBe(false);
     expect(await isNewPlace(test.store, id, NOW + 1)).toBe(false);
   });
 
@@ -76,12 +78,51 @@ describe('a place that no gym is at', () => {
     expect(await isNewPlace(test.store, id, NOW)).toBe(false);
   });
 
-  it('stays the one from before Start while a workout goes on', async () => {
-    expect(await noteUnknown(test.store, null, NOW - MINUTE)).toBe(NOW - MINUTE);
+  // About 1.1 km from B, and further from A.
+  const C = { lat: 10.02, lon: 20 };
+  const C_AT = (time: number) => ({ at: time, place: C });
+  const check = (last: Unknown | null, from: Reading | null, time: number) => noteUnknown(test, last, from, time, goTo(time));
+
+  it('is one that is further from every gym than the reading can be wrong', async () => {
+    goTo(NOW);
+    expect(await check(null, reading(C), NOW)).toEqual(C_AT(NOW));
+    // About 278 m from B.
+    const near = { lat: 10.0125, lon: 20 };
+    expect(await check(null, { ...near, accuracy: 60, at: NOW }, NOW)).toEqual({ at: NOW, place: near });
+    expect(await check(C_AT(NOW), { ...near, accuracy: 90, at: NOW }, NOW)).toBeNull();
+    expect(await check(C_AT(NOW), { ...B, accuracy: 20, at: NOW }, NOW)).toBeNull();
+  });
+
+  it('is forgotten at a later check without a good reading', async () => {
+    expect(await check(C_AT(NOW), null, NOW + MINUTE)).toBeNull();
+    expect(await check(C_AT(NOW), { ...C, accuracy: 300, at: NOW + MINUTE }, NOW + MINUTE)).toBeNull();
+    expect(await check(C_AT(NOW), { ...C, accuracy: 20, at: NOW - 10 * MINUTE }, NOW + MINUTE)).toBeNull();
+  });
+
+  it('stays the one from before Start while a workout goes on, unless that is at a gym', async () => {
+    const before = C_AT(NOW - MINUTE);
     await start();
     // Asked for before Start, and only known now.
-    expect(await noteUnknown(test.store, null, NOW - 1)).toBe(NOW - 1);
-    expect(await noteUnknown(test.store, NOW - MINUTE, NOW + MINUTE)).toBe(NOW - MINUTE);
+    expect(await noteUnknown(test, null, { ...C, accuracy: 20, at: NOW }, NOW - 1, NOW)).toEqual(C_AT(NOW - 1));
+    for (const later of [{ ...C, accuracy: 20, at: NOW }, null]) expect(await check(before, later, NOW + MINUTE)).toEqual(before);
+    expect(await check(before, { ...B, accuracy: 20, at: NOW + MINUTE }, NOW + MINUTE)).toBeNull();
+  });
+
+  it('is not asked about again after a no, nor what is within 200 m of it', async () => {
+    goTo(NOW);
+    await saveNoGym(test.db, C);
+    await saveNoGym(test.db, { lat: 50, lon: 20 });
+    expect(await check(null, reading(C), NOW)).toBeNull();
+    expect(await check(null, reading({ lat: 10.0215, lon: 20 }), NOW)).toBeNull();
+    expect(await check(null, reading({ lat: 10.0225, lon: 20 }), NOW)).not.toBeNull();
+  });
+
+  it('is kept on this phone only after a no, and can still be saved as a gym', async () => {
+    await saveNoGym(test.db, C);
+    expect(await exportJson(test.db)).not.toContain('10.02');
+    const gymC = await addGym(test.store, 'Gym C', goTo(NOW));
+    expect(await savePlace(test.store, gymC, reading(C), NOW, NOW)).toBe(true);
+    expect(await comeTo(C, NOW + MINUTE)).toMatchObject({ gymId: gymC });
   });
 });
 

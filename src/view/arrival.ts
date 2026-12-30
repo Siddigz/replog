@@ -1,8 +1,9 @@
 // Which gym the owner is at, from the location of the phone. The coordinates stay in the database, and never go into a
 // message or an error.
 import { isHome } from '../core/home';
-import { isNewArrival, nearestGym } from '../core/visits';
+import { GYM_RADIUS_M, distanceM, isNewArrival, nearestGym } from '../core/visits';
 import type { Place } from '../core/visits';
+import type { Db } from '../data/db';
 import type { Store } from '../data/store';
 import { closeStaleWorkouts } from './openWorkout';
 import { settings } from './settings';
@@ -89,18 +90,43 @@ export function forgetPlace(store: Store, gymId: string): Promise<void> {
 }
 
 /** How long before Start the owner can have come to a gym that is not saved. */
-const NEW_PLACE_MS = 30 * MINUTE;
+const NEW_PLACE_MS = 5 * MINUTE;
+
+/** A place that is none of the gyms, and when the location was asked for that was there. */
+export interface Unknown { at: number; place: Place }
 
 /**
- * Keeps when the location was asked for that was at none of the gyms. While a workout goes on, a later one says nothing
- * about where it was started, so the last one stays.
+ * Keeps the last check that was at none of the gyms for sure, also if the reading is as wrong as it can be. One without a
+ * good reading forgets it. While a workout goes on, a later one says nothing about where it was started, unless it is at a
+ * gym.
  */
-export async function noteUnknown(store: Store, last: number | null, askedAt: number): Promise<number | null> {
+export async function noteUnknown(
+  { store, db }: { store: Store; db: Db }, last: Unknown | null, reading: Reading | null, askedAt: number, now: number,
+): Promise<Unknown | null> {
+  const gyms = await places(store);
+  const good = reading && isGood(reading, FOUND_M, now) ? reading : null;
+  if (good && nearestGym(good, gyms) !== null) return null;
   const open = await store.openWorkout();
-  return open && askedAt > open.started_at ? last : askedAt;
+  if (open && askedAt > open.started_at) return last;
+  if (!good || nearestGym(good, gyms, GYM_RADIUS_M + good.accuracy!) !== null) return null;
+  const place = { lat: good.lat, lon: good.lon };
+  return (await noGyms(db)).some((one) => distanceM(one, place) <= GYM_RADIUS_M) ? null : { at: askedAt, place };
 }
 
-/** Whether a workout was started at what can be a new gym. `unknownAt` is what `noteUnknown` kept. */
+// The places that the owner said are no gym, on this phone only.
+const NO_GYMS = 'no_gyms';
+
+async function noGyms(db: Db): Promise<Place[]> {
+  const [row] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [NO_GYMS]);
+  return row ? JSON.parse(row.value) as Place[] : [];
+}
+
+/** Does not ask about this place again. It can still be saved as where a gym is. */
+export async function saveNoGym(db: Db, place: Place): Promise<void> {
+  await db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [NO_GYMS, JSON.stringify([...await noGyms(db), place])]);
+}
+
+/** Whether a workout was started at what can be a new gym. `unknownAt` is from what `noteUnknown` kept. */
 export async function isNewPlace(store: Store, workoutId: string, unknownAt: number | null): Promise<boolean> {
   const open = await store.openWorkout();
   if (unknownAt === null || open?.id !== workoutId || isHome(open.gym_id)) return false;

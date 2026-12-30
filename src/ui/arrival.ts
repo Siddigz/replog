@@ -12,13 +12,10 @@ export function useArrival(app: App | null): void {
     const check = createLookout(async () => {
       if (!await hasPlaces(app.store)) return false;
       const askedAt = app.now();
-      const reading = await readLocation();
-      if (!reading) return false;
-      const found = await arrive(app.store, reading, askedAt, app.now());
-      if (found) {
-        app.unknownAt = found.gymId === null ? await noteUnknown(app.store, app.unknownAt, askedAt) : null;
-        app.changes.notify();
-      }
+      const reading = await readLocation().catch(() => null);
+      const found = reading && await arrive(app.store, reading, askedAt, app.now());
+      app.unknown = await noteUnknown(app, app.unknown, reading, askedAt, app.now());
+      app.changes.notify();
       return found !== null;
     }, app.now);
 
