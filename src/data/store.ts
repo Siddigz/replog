@@ -112,7 +112,7 @@ export interface Store {
    */
   hideAt(exerciseId: string, machineId: string | null, gymId: string): Promise<HiddenRow[]>;
   undoHide(hidden: HiddenRow[]): Promise<void>;
-  /** Puts an exercise at a gym without a set. With the workout in progress there too, `moveWorkout` takes it along. */
+  /** Puts an exercise at a gym without a set. With the workout in progress there too, `moveWorkout` takes it along, and back. */
   addAt(exerciseId: string, gymId: string): Promise<void>;
   /** Whether a workout ended by itself, after 2 hours without a set. An empty one was then removed. */
   wasLeftOpen(workoutId: string): Promise<boolean>;
@@ -178,8 +178,8 @@ interface Added {
 /** What a workout in progress added to its gym. */
 interface AddedBy {
   rows: Added[];
-  /** The exercises that `addAt` put there. */
-  exercises: string[];
+  /** What `addAt` put at a place, which can be another one than where the workout is now. */
+  made: { exerciseId: string; gymId: string }[];
 }
 
 interface Deps { now(): number; newId(): string }
@@ -479,8 +479,8 @@ function createSteps(db: Db, deps: Deps): Steps {
   // What the workout in progress has added is kept on this phone only, for the last workout that added something.
   async function readAdded(workoutId: string): Promise<AddedBy> {
     const [row] = await db.all<{ value: string }>("SELECT value FROM local WHERE key = 'added'");
-    const last: { workoutId: string; rows: Added[]; exercises?: string[] } | null = row ? JSON.parse(row.value) : null;
-    return last?.workoutId === workoutId ? { rows: last.rows, exercises: last.exercises ?? [] } : { rows: [], exercises: [] };
+    const last: { workoutId: string; rows: Added[]; made?: AddedBy['made'] } | null = row ? JSON.parse(row.value) : null;
+    return last?.workoutId === workoutId ? { rows: last.rows, made: last.made ?? [] } : { rows: [], made: [] };
   }
   const saveAdded = (workoutId: string, by: AddedBy): Promise<void> => db.run(
     "INSERT OR REPLACE INTO local (key, value) VALUES ('added', ?)", [JSON.stringify({ workoutId, ...by })]);
@@ -567,17 +567,21 @@ function createSteps(db: Db, deps: Deps): Steps {
           if (deleted) await write('sets', { id, machine_id: now, deleted }, 0);
           else await put('sets', { id, machine_id: now });
         }
-        const exercises: string[] = [];
-        for (const id of old.exercises) {
-          // One that was hidden since, or has a machine there by now, stays as it is.
-          const link = { exercise_id: id, gym_id: workout.gym_id };
-          if (!(await get<{ available: number }>('exercise_gyms', pairId('exercise_gyms', link)!))?.available) continue;
-          if ((await machinesAt(id, workout.gym_id)).length > 0) continue;
-          await makeAvailable(id, gymId);
-          exercises.push(id);
+        // What was made here goes along, unless it was hidden here since, or has a machine here that stays.
+        const isMadeHere = (one: AddedBy['made'][number]): boolean => one.gymId === workout.gym_id;
+        const hidden = new Set<string>();
+        for (const { exerciseId } of old.made.filter(isMadeHere)) {
+          const link = pairId('exercise_gyms', { exercise_id: exerciseId, gym_id: workout.gym_id })!;
+          if (!(await get<{ available: number }>('exercise_gyms', link))?.available) hidden.add(exerciseId);
         }
         await takeBack(old.rows);
-        await saveAdded(workoutId, { rows: added, exercises });
+        const made: AddedBy['made'] = [];
+        for (const one of old.made) {
+          if (isMadeHere(one) && (hidden.has(one.exerciseId) || (await machinesAt(one.exerciseId, workout.gym_id)).length > 0)) continue;
+          await makeAvailable(one.exerciseId, gymId);
+          made.push(one);
+        }
+        await saveAdded(workoutId, { rows: added, made });
       });
     },
 
@@ -697,7 +701,7 @@ function createSteps(db: Db, deps: Deps): Steps {
         if (open?.gym_id !== gymId) return;
         await noteAdded('exercise_gyms', id, held?.available === 0);
         const before = await readAdded(open.id);
-        await saveAdded(open.id, { rows: [...before.rows, ...added], exercises: [...before.exercises, exerciseId] });
+        await saveAdded(open.id, { rows: [...before.rows, ...added], made: [...before.made, { exerciseId, gymId }] });
       });
     },
 
