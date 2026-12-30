@@ -1,11 +1,11 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import type { ExerciseView } from '../view/exercise';
 import { capital } from '../view/names';
 import { Body } from './Body';
 import { Press } from './Button';
 import { Thumb } from './Picture';
 import { Text } from './Text';
-import { colours } from './theme';
+import { MAX_SCALE, colours } from './theme';
 
 interface ExerciseAboutProps {
   exerciseId: string;
@@ -16,11 +16,13 @@ interface ExerciseAboutProps {
 
 /** Under the title of an exercise: its muscles, the kind of machine, the note and a small picture. */
 export function ExerciseAbout({ exerciseId, view: { type, muscles: { primary, secondary }, note }, onNote, onPicture }: ExerciseAboutProps) {
+  // Larger text takes its room from the picture and the space around it, or a long word would break in two.
+  const larger = Math.max(0, Math.min(useWindowDimensions().fontScale, MAX_SCALE) - 1);
   const bodyColours = Object.fromEntries([
     ...secondary.map((muscle) => [muscle, colours.gold]), ...primary.map((muscle) => [muscle, colours.muscle]),
   ]);
   return (
-    <View style={styles.about}>
+    <View style={[styles.about, { gap: 14 - larger * 20 }]}>
       <Body colours={bodyColours} height={100} />
       <View style={styles.words}>
         {type && <Text lines={3}>{type}</Text>}
@@ -32,7 +34,7 @@ export function ExerciseAbout({ exerciseId, view: { type, muscles: { primary, se
           </Press>
         )}
       </View>
-      <Thumb exerciseId={exerciseId} width={78} height={92} colour="card" onPress={onPicture} />
+      <Thumb exerciseId={exerciseId} width={78 - larger * 90} height={92} colour="card" onPress={onPicture} />
     </View>
   );
 }
