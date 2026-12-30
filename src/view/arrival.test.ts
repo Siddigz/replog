@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOME } from '../core/home';
-import { arrive, createLookout, forgetPlace, hasPlace, hasPlaces, savePlace } from './arrival';
+import { arrive, createLookout, forgetPlace, hasPlace, hasPlaces, isNewPlace, noteUnknown, savePlace } from './arrival';
 import type { Reading } from './arrival';
 import { addGym, chooseGym, deleteGym } from './gyms';
 import { readHome, startWorkout } from './home';
@@ -42,6 +42,47 @@ beforeEach(async () => {
   gymB = await addGym(store, 'Gym B', test.clock.now);
   await store.put('gyms', { id: gymA, ...A });
   await store.put('gyms', { id: gymB, ...B });
+});
+
+describe('a place that no gym is at', () => {
+  const start = (time = NOW) => startWorkout(test.store, goTo(time), ZONE);
+
+  it('is asked about in a workout that was started there', async () => {
+    const id = await start();
+    expect(await isNewPlace(test.store, id, NOW - MINUTE)).toBe(true);
+    expect(await isNewPlace(test.store, id, null)).toBe(false);
+  });
+
+  it('is not when that was long before Start, or only seen after it', async () => {
+    const id = await start();
+    expect(await isNewPlace(test.store, id, NOW - 31 * MINUTE)).toBe(false);
+    expect(await isNewPlace(test.store, id, NOW + 1)).toBe(false);
+  });
+
+  it('is not at Home, nor at a gym whose place is not saved, which can be this one', async () => {
+    const id = await start();
+    await pick(HOME.id, NOW);
+    expect(await isNewPlace(test.store, id, NOW)).toBe(false);
+    await pick(gymB, NOW);
+    expect(await isNewPlace(test.store, id, NOW)).toBe(true);
+    await forgetPlace(test.store, gymB);
+    expect(await isNewPlace(test.store, id, NOW)).toBe(false);
+  });
+
+  it('is not once the workout is over', async () => {
+    const id = await start();
+    await addSet(test.store, id, NOW);
+    await endWorkout(test.store, id, NOW);
+    expect(await isNewPlace(test.store, id, NOW)).toBe(false);
+  });
+
+  it('stays the one from before Start while a workout goes on', async () => {
+    expect(await noteUnknown(test.store, null, NOW - MINUTE)).toBe(NOW - MINUTE);
+    await start();
+    // Asked for before Start, and only known now.
+    expect(await noteUnknown(test.store, null, NOW - 1)).toBe(NOW - 1);
+    expect(await noteUnknown(test.store, NOW - MINUTE, NOW + MINUTE)).toBe(NOW - MINUTE);
+  });
 });
 
 describe('arrive', () => {

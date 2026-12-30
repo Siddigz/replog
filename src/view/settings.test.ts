@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from 'vitest';
 import type { Store } from '../data/store';
 import { settings } from './settings';
-import { openTestStore } from './testStore';
+import { addSet, openTestStore } from './testStore';
 
 let store: Store;
 
@@ -30,6 +30,26 @@ it('uses the default for a value that makes no sense, such as from an edited bac
   await store.put('settings', { id: 'restSeconds', value: null });
   const { get } = settings(store);
   expect([await get('unit'), await get('weeklyGoal'), await get('restSeconds')]).toEqual(['lb', 3, 90]);
+});
+
+it('days off is at least 1', async () => {
+  const { get, set } = settings(store);
+  for (const daysOff of [0, -1, 1.5]) await expect(set('daysOff', daysOff)).rejects.toThrow('daysOff');
+  await store.put('settings', { id: 'daysOff', value: '0' });
+  expect(await get('daysOff')).toBe(3);
+  await set('daysOff', 1);
+  expect(await get('daysOff')).toBe(1);
+});
+
+it('changing the unit changes no stored set', async () => {
+  const workoutId = await store.put('workouts', { date: '2026-03-02', started_at: 1 });
+  await addSet(store, workoutId, 2);
+  const before = await store.list('sets');
+  await settings(store).set('unit', 'kg');
+  expect(await store.list('sets')).toEqual(before);
+  expect((await store.history({ exerciseId: 'bench', machineId: null }, 'kg'))[0].sets[0].weight).toBeCloseTo(45.4, 1);
+  await settings(store).set('unit', 'lb');
+  expect((await store.history({ exerciseId: 'bench', machineId: null }, 'lb'))[0].sets[0].weight).toBe(100);
 });
 
 it('refuses to save a value that makes no sense', async () => {

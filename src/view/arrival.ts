@@ -88,6 +88,27 @@ export function forgetPlace(store: Store, gymId: string): Promise<void> {
   });
 }
 
+/** How long before Start the owner can have come to a gym that is not saved. */
+const NEW_PLACE_MS = 30 * MINUTE;
+
+/**
+ * Keeps when the location was asked for that was at none of the gyms. While a workout goes on, a later one says nothing
+ * about where it was started, so the last one stays.
+ */
+export async function noteUnknown(store: Store, last: number | null, askedAt: number): Promise<number | null> {
+  const open = await store.openWorkout();
+  return open && askedAt > open.started_at ? last : askedAt;
+}
+
+/** Whether a workout was started at what can be a new gym. `unknownAt` is what `noteUnknown` kept. */
+export async function isNewPlace(store: Store, workoutId: string, unknownAt: number | null): Promise<boolean> {
+  const open = await store.openWorkout();
+  if (unknownAt === null || open?.id !== workoutId || isHome(open.gym_id)) return false;
+  if (unknownAt > open.started_at || unknownAt < open.started_at - NEW_PLACE_MS) return false;
+  // One whose place is not saved can be where the owner is.
+  return open.gym_id === null || await hasPlace(store, open.gym_id);
+}
+
 /**
  * When the time at the gym began, for a workout: the arrival, if it was at that gym within 3 hours before Start, or else
  * Start. An arrival counts for one workout only.

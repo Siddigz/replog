@@ -2,10 +2,13 @@
 import { addDays, daysBetween, mondayOf, toLocal } from '../core/dates';
 import type { LocalDate } from '../core/types';
 import type { OpenWorkout, Store } from '../data/store';
+import { isHome } from '../core/home';
+import { atGymSince } from './arrival';
 import { currentGym, listGyms, placeOf, withoutHome } from './gyms';
 import type { Gym } from './gyms';
 import { closeStaleWorkouts } from './openWorkout';
 import { settings } from './settings';
+import { minutesSince } from './workout';
 
 export interface MapDay { date: LocalDate; trained: boolean; future: boolean; today: boolean }
 
@@ -21,6 +24,8 @@ export interface Home {
   /** Each week starts on Sunday, and the last week is the current one. */
   weeks: MapDay[][];
   open: OpenWorkout | null;
+  /** When the time at the gym began, for the workout in progress. */
+  openSince: number | null;
 }
 
 const WEEKS = 12;
@@ -44,11 +49,17 @@ export async function readHome(store: Store, now: number, timeZone: string): Pro
 
   return {
     gyms: withoutHome(gyms), gymId, open,
+    openSince: open && await atGymSince(store, open.id, open.gym_id, open.started_at),
     daysSince: last === undefined ? null : daysBetween(last, today),
     week: { days: DAY_NAMES.filter((_, i) => trained.has(addDays(monday, i))), goal },
     weeks: Array.from({ length: WEEKS }, (_, week) => Array.from({ length: 7 }, (_, day) =>
       mapDay(addDays(sunday, (week - WEEKS + 1) * 7 + day)))),
   };
+}
+
+/** Such as "42 min at the gym". */
+export function openText(since: number, gymId: string | null, now: number): string {
+  return `${minutesSince(since, now)} min ${gymId === null ? 'so far' : isHome(gymId) ? 'at home' : 'at the gym'}`;
 }
 
 /** What stands beside the number of days, or alone when there is none. */
