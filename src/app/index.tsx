@@ -15,6 +15,7 @@ import { Failure, Start } from '../ui/Start';
 import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
+import { UpdateLine } from '../ui/UpdateSheet';
 import { useApp } from '../ui/app';
 import { useGo } from '../ui/go';
 import { useLive } from '../ui/live';
@@ -86,6 +87,7 @@ export default function Home() {
           </View>
 
           <Bar week={{ done: week.days, goal: week.goal }} />
+          <UpdateLine />
 
           <View>
             <View style={styles.title}>

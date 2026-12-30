@@ -311,6 +311,61 @@ describe('checking, downloading and installing', () => {
     expect(updater.current()).toEqual({ step: 'found', release: known(2), problem: 'space' });
   });
 
+  it('keeps the answer to the last tap when the app comes to the front', async () => {
+    const updater = open();
+    await updater.wake();
+    phone.install = async () => { throw Object.assign(new Error('no'), { code: 'DECLINED' }); };
+    await updater.install();
+    // As it does after a question of Android.
+    await updater.wake();
+    expect(updater.current()).toEqual({ step: 'ready', release: known(2), problem: 'declined' });
+    // Also when the check of the day fails without a word.
+    now = at('2026-03-03 18:00');
+    reply = async () => { throw new Error('no network'); };
+    await updater.wake();
+    expect(updater.current()).toEqual({ step: 'ready', release: known(2), problem: 'declined' });
+  });
+
+  it('checks once for two quick taps, and not during a download', async () => {
+    const updater = open();
+    const first = updater.check();
+    await Promise.all([first, updater.check()]);
+    expect(did).toEqual(['ask', 'download']);
+    let finish = () => {};
+    phone.download = () => { did.push('download'); return new Promise((resolve) => { finish = () => { apk = served; resolve(); }; }); };
+    reply = async () => answer(release(3));
+    served = right(3);
+    const second = updater.check();
+    await expect.poll(() => updater.current().step).toBe('downloading');
+    await updater.check();
+    finish();
+    await second;
+    expect(did).toEqual(['ask', 'download', 'ask', 'download']);
+  });
+
+  it('takes two quick taps on a button as one', async () => {
+    phone.freeSpace = () => 0;
+    const updater = open();
+    await updater.check();
+    phone.freeSpace = () => 500 * MB;
+    phone.download = async () => { did.push('download'); throw new Error('cut'); };
+    await Promise.all([updater.download(), updater.download()]);
+    expect(did).toEqual(['ask', 'download']);
+    phone.download = async () => { apk = served; };
+    await updater.download();
+    phone.install = async () => { did.push('install'); throw Object.assign(new Error('no'), { code: 'DECLINED' }); };
+    await Promise.all([updater.install(), updater.install()]);
+    expect(did).toEqual(['ask', 'download', 'install']);
+  });
+
+  it('says that something went wrong when it is not about GitHub or Android', async () => {
+    const updater = open();
+    await updater.wake();
+    phone.isOnWifi = () => { throw new Error('no'); };
+    await updater.check();
+    expect(updater.current()).toMatchObject({ step: 'ready', problem: 'failed' });
+  });
+
   it('installs only when asked, and tells when Android asks', async () => {
     const updater = open();
     await updater.wake();
@@ -401,7 +456,7 @@ describe('a workout that is going on', () => {
 });
 
 describe('what the sheet shows', () => {
-  const show = (update: Update, isWorkoutOpen = false) => showUpdate(update, isWorkoutOpen);
+  const show = (update: Update, isWorkoutOpen = false, isAllowed = true) => showUpdate(update, { isWorkoutOpen, isAllowed });
 
   it('has a button to check, and its answer', () => {
     expect(show({ step: 'idle' })).toEqual({ buttons: [{ text: 'Check for updates', does: 'check' }] });
@@ -433,14 +488,23 @@ describe('what the sheet shows', () => {
     });
   });
 
+  it('prepares for what Android asks the first time', () => {
+    expect(show({ step: 'ready', release: known(2) }, false, false).note).toBe(
+      'RepLog closes. Open it again after a few seconds. The first time, Android asks if RepLog may install apps: tap Settings and switch it on.');
+    expect(show({ step: 'ready', release: known(2) }, true, false).note).toBe('You can update when your workout is over.');
+  });
+
   it('says what to do when Android asks', () => {
     expect(show({ step: 'installing', release: known(2), isAsking: false })).toEqual({ text: 'Updating. RepLog closes by itself.', buttons: [] });
     expect(show({ step: 'installing', release: known(2), isAsking: true })).toEqual({
       text: 'Android asks if RepLog may be updated. Confirm it there.', buttons: [{ text: 'Show the question', does: 'ask' }],
     });
+    expect(show({ step: 'installing', release: known(2), isAsking: true }, true)).toMatchObject({
+      note: 'You can update when your workout is over.', buttons: [{ does: 'ask', off: true }],
+    });
   });
 
-  it.each(['offline', 'limit', 'none', 'unusable', 'space', 'cut', 'wrong', 'declined', 'refused'] as const)(
+  it.each(['offline', 'limit', 'none', 'unusable', 'space', 'cut', 'wrong', 'declined', 'refused', 'failed'] as const)(
     'has a plain sentence and a way on for %s', (problem) => {
       for (const update of [{ step: 'idle', problem }, { step: 'ready', release: known(2), problem }] satisfies Update[]) {
         const { problem: text, buttons } = show(update);

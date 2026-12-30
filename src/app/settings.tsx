@@ -15,6 +15,7 @@ import { Failure, Start } from '../ui/Start';
 import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
+import { UpdateCard } from '../ui/UpdateSheet';
 import { listGyms } from '../view/gyms';
 
 /** Only the gyms so far. */
@@ -40,6 +41,7 @@ export default function Settings() {
           ))}
           <Row title="Add a gym" onPress={() => setAdding(true)} />
         </RowCard>
+        <UpdateCard />
         <Text colour="quiet" style={styles.later}>The other settings are not ready yet.</Text>
       </Screen>
       <NewGymSheet

@@ -20,7 +20,7 @@ export interface Release { version: number; size: number; sha256: string; url: s
 /** `requestsLeft` is how many more GitHub allows this hour, as it says itself. */
 export interface Answer { status: number; requestsLeft: string | null; body: string }
 
-export type Why = 'offline' | 'limit' | 'none' | 'unusable' | 'space' | 'cut' | 'wrong' | 'declined' | 'refused';
+export type Why = 'offline' | 'limit' | 'none' | 'unusable' | 'space' | 'cut' | 'wrong' | 'declined' | 'refused' | 'failed';
 
 const SENTENCES: Record<Why, string> = {
   offline: 'GitHub could not be reached. Check your connection and try again.',
@@ -32,6 +32,7 @@ const SENTENCES: Record<Why, string> = {
   wrong: 'The download was not the right file, so it was deleted. Try again later.',
   declined: 'The update was not confirmed, so nothing has changed.',
   refused: 'Android refused the update. Nothing has changed.',
+  failed: 'That did not work. Try again.',
 };
 
 export class UpdateProblem extends Error {
@@ -172,6 +173,8 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
     else show({ step: 'idle', ...extra });
   }
 
+  const isResting = () => update.step === 'idle' || update.step === 'found' || update.step === 'ready';
+
   /** One thing at a time. */
   function next(work: () => Promise<void>, isAsked: boolean): Promise<void> {
     const turn = last.then(async () => {
@@ -179,32 +182,37 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
         await load();
         await work();
       } catch (error) {
-        rest(isAsked ? { problem: error instanceof UpdateProblem ? error.why : 'unusable' } : {});
+        if (isAsked) rest({ problem: error instanceof UpdateProblem ? error.why : 'failed' });
+        else if (update.step === 'downloading') rest();
       }
     });
     last = turn;
     return turn;
   }
 
-  async function ask(): Promise<void> {
+  /** Gives whether something changed. */
+  async function ask(): Promise<boolean> {
     const answer = await phone.ask().catch(() => { throw new UpdateProblem('offline'); });
     // Any answer is the check of the day.
     const { release: before } = await save({ checkedAt: now() });
     const release = readAnswer(answer, phone.version);
-    if (release && before && release.version === before.version && release.sha256 === before.sha256) return;
+    if (release && before && release.version === before.version && release.sha256 === before.sha256) return false;
     phone.removeApk();
     await save({ release, isDownloaded: false });
+    return true;
   }
 
-  async function download(): Promise<void> {
+  /** Gives whether there was something to download. */
+  async function download(): Promise<boolean> {
     const { release, isDownloaded } = await load();
-    if (!release || isDownloaded) return;
+    if (!release || isDownloaded) return false;
     if (phone.freeSpace() < release.size * COPIES) throw new UpdateProblem('space');
     show({ step: 'downloading', release, share: 0 });
     await phone.download(release.url, (share) => show({ step: 'downloading', release, share }))
       .catch(() => { throw new UpdateProblem('cut'); });
     await verify(release);
     await save({ isDownloaded: true });
+    return true;
   }
 
   /** The signing key is checked by Android. */
@@ -226,39 +234,48 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
       if (!phone.isOnWifi() || await isWorkoutOpen()) return;
       const day = (time: number) => toLocal(time, timeZone()).date;
       const { checkedAt } = await load();
-      if (checkedAt === null || day(checkedAt) !== day(now())) await ask();
-      await download();
-      rest();
+      const isNews = (checkedAt === null || day(checkedAt) !== day(now())) && await ask();
+      // What the last tap gave stays until there is something else to show.
+      if (await download() || isNews) rest();
     }, false),
-    check() {
+    async check() {
+      if (!isResting()) return;
       show({ step: 'checking' });
-      return next(async () => {
+      await next(async () => {
         show({ step: 'checking' });
         await ask();
         if (phone.isOnWifi()) await download();
         rest(known?.release ? {} : { isNewest: true });
       }, true);
     },
-    download: () => next(async () => {
-      await download();
-      rest();
-    }, true),
-    install: () => next(async () => {
-      const { release, isDownloaded } = await load();
-      if (!release || !isDownloaded) return;
-      show({ step: 'installing', release, isAsking: false });
-      await verify(release);
-      if (!await isWorkoutOpen()) {
-        await phone.install(() => show({ step: 'installing', release, isAsking: true })).catch((error: unknown) => {
-          const { code } = asObject(error);
-          throw new UpdateProblem(code === 'DECLINED' ? 'declined' : code === 'STORAGE' ? 'space' : 'refused');
-        });
-      }
-      rest();
-    }, true),
+    async download() {
+      if (update.step !== 'found') return;
+      show({ step: 'downloading', release: update.release, share: 0 });
+      await next(async () => {
+        await download();
+        rest();
+      }, true);
+    },
+    async install() {
+      if (update.step !== 'ready') return;
+      show({ step: 'installing', release: update.release, isAsking: false });
+      await next(async () => {
+        // A check that was still going on can have found another one.
+        const { release, isDownloaded } = await load();
+        if (!release || !isDownloaded) return rest();
+        await verify(release);
+        if (!await isWorkoutOpen()) {
+          await phone.install(() => show({ step: 'installing', release, isAsking: true })).catch((error: unknown) => {
+            const { code } = asObject(error);
+            throw new UpdateProblem(code === 'DECLINED' ? 'declined' : code === 'STORAGE' ? 'space' : 'refused');
+          });
+        }
+        rest();
+      }, true);
+    },
     askAgain: () => phone.askAgain(),
     clear() {
-      if (update.step === 'idle' || update.step === 'found' || update.step === 'ready') rest();
+      if (isResting()) rest();
     },
   };
 }
@@ -284,10 +301,17 @@ export interface UpdateView {
 
 const CHECK: UpdateButton = { text: 'Check for updates', does: 'check' };
 
+const LATER = 'You can update when your workout is over.';
+const CLOSES = 'RepLog closes. Open it again after a few seconds.';
+const ALLOW = 'The first time, Android asks if RepLog may install apps: tap Settings and switch it on.';
+
 /** What the sheet shows under the installed version. */
-export function showUpdate(update: Update, isWorkoutOpen: boolean): UpdateView {
+export function showUpdate(
+  update: Update, { isWorkoutOpen, isAllowed }: { isWorkoutOpen: boolean; isAllowed: boolean },
+): UpdateView {
   const problem = 'problem' in update && update.problem ? { problem: SENTENCES[update.problem] } : {};
   const changes = 'release' in update && update.release.changes ? { changes: update.release.changes } : {};
+  const off = isWorkoutOpen ? { off: true } as const : {};
   switch (update.step) {
     case 'idle':
       return { ...update.isNewest && { text: 'You have the newest version.' }, ...problem, buttons: [CHECK] };
@@ -305,12 +329,15 @@ export function showUpdate(update: Update, isWorkoutOpen: boolean): UpdateView {
     case 'ready':
       return {
         text: `Version ${update.release.version} is ready.`, ...problem, ...changes,
-        note: isWorkoutOpen ? 'You can update when your workout is over.' : 'RepLog closes. Open it again after a few seconds.',
-        buttons: [{ text: 'Close and update', does: 'install', ...isWorkoutOpen && { off: true } }, CHECK],
+        note: isWorkoutOpen ? LATER : isAllowed ? CLOSES : `${CLOSES} ${ALLOW}`,
+        buttons: [{ text: 'Close and update', does: 'install', ...off }, CHECK],
       };
     case 'installing':
       return update.isAsking
-        ? { text: 'Android asks if RepLog may be updated. Confirm it there.', buttons: [{ text: 'Show the question', does: 'ask' }] }
+        ? {
+          text: 'Android asks if RepLog may be updated. Confirm it there.', ...isWorkoutOpen && { note: LATER },
+          buttons: [{ text: 'Show the question', does: 'ask', ...off }],
+        }
         : { text: 'Updating. RepLog closes by itself.', buttons: [] };
   }
 }
