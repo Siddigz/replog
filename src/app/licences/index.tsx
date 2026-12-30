@@ -19,7 +19,9 @@ export default function Licences() {
         keyExtractor: (_, i) => String(i),
         renderItem: ({ item, index }) => (
           <View style={[styles.row, index === 0 && styles.first, index === libraries.length - 1 && styles.last]}>
-            <Row title={item.name} detail={item.licence} onPress={() => { void go({ pathname: '/licences/[row]', params: { row: String(index) } }); }} />
+            <View style={index === 0 && styles.hideLine}>
+              <Row title={item.name} detail={item.licence} onPress={() => { void go({ pathname: '/licences/[row]', params: { row: String(index) } }); }} />
+            </View>
           </View>
         ),
       }}
@@ -34,6 +36,8 @@ export default function Licences() {
 const styles = StyleSheet.create({
   about: { marginTop: 10, marginBottom: 16 },
   row: { backgroundColor: colours.card, paddingHorizontal: 15 },
-  first: { borderTopLeftRadius: 16, borderTopRightRadius: 16 },
+  first: { borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden' },
+  // Each row draws the line above itself.
+  hideLine: { marginTop: -1.5 },
   last: { borderBottomLeftRadius: 16, borderBottomRightRadius: 16 },
 });
