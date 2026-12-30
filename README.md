@@ -76,6 +76,12 @@ The app lists the licence of every library in it, under Settings, Credits. The l
   from its POM, and its text to `scripts/licences/` if it has one of its own.
 - **A licence is new:** the build stops and names it. Read it, then add it to `ACCEPTED` in `scripts/licenceRules.ts`.
 
+## Reading labels
+
+As a trial, the name of a machine can be read from a photo of its label, on the phone itself. The photo is deleted before
+it is read. It uses the models of [PP-OCRv6](https://github.com/PaddlePaddle/PaddleOCR) (Apache License 2.0) on
+[ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT). [How it works and how to take it out](modules/labels/README.md).
+
 ## Online backup
 
 Changes are saved on the device first and then sent to a Cloudflare Worker with a D1 database, in `server/`.

@@ -35,11 +35,12 @@ export interface Package {
 
 /**
  * The licences that somebody has read and that a free app with its source on GitHub can meet by showing them. Most are from
- * https://spdx.org/licenses. The last four are each of one library in nativeLicences.ts.
+ * https://spdx.org/licenses. The last five are each of one library in nativeLicences.ts.
  */
 const ACCEPTED = [
   'Apache-2.0', 'Apache-2.0 WITH LLVM-exception', 'BSD-3-Clause', 'BSL-1.0', 'ISC', 'MIT', 'MPL-2.0', 'Zlib',
   'IJG AND BSD-3-Clause', 'Public domain', 'Its own terms', 'Google\'s own terms',
+  'Several licences',
 ];
 
 export const LIST = 'src/library/licences.json';

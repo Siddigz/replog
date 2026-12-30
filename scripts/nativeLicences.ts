@@ -17,6 +17,9 @@ const HERMES = 'com.facebook.hermes';
 const FRESCO = 'com.facebook.fresco';
 const KOTLIN = 'org.jetbrains.kotlin';
 const PLAY = 'com.google.android.gms';
+const ONNX = 'com.microsoft.onnxruntime';
+
+const LABELS = '../../modules/labels/licences/';
 
 export const NATIVE: Native[] = [
   // Android and Kotlin.
@@ -105,6 +108,8 @@ export const NATIVE: Native[] = [
   { name: 'svg-parser', in: ['react-native-svg'], licence: 'MIT', text: 'svg-parser.txt' },
   { name: 'TraceKit', in: ['stacktrace-parser'], licence: 'MIT', text: 'tracekit.txt' },
 
-  // Reading labels: ONNX Runtime and the models go here once modules/labels is in the app, with
-  // in: ['com.microsoft.onnxruntime'] and the texts from '../../modules/labels/android/src/main/assets/labels/licences/'.
+  // Reading labels.
+  { name: 'ONNX Runtime', in: [ONNX], licence: 'MIT', text: `${LABELS}onnxruntime.txt` },
+  { name: 'ONNX Runtime, what it contains', in: [ONNX], licence: 'Several licences', text: `${LABELS}onnxruntime-third-party.txt` },
+  { name: 'PP-OCRv6', in: [ONNX], licence: 'Apache-2.0', text: `${LABELS}pp-ocr.txt` },
 ];
