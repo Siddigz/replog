@@ -24,7 +24,7 @@ export interface Home {
 }
 
 const WEEKS = 12;
-const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+export const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export async function readHome(store: Store, now: number, timeZone: string): Promise<Home> {
   const today = toLocal(now, timeZone).date;
@@ -36,9 +36,6 @@ export async function readHome(store: Store, now: number, timeZone: string): Pro
   const trained = new Set(starts.map(({ date }) => (date > today ? today : date)));
 
   const monday = mondayOf(today);
-  const sunday = addDays(mondayOf(addDays(today, 1)), -1);
-  const mapDay = (date: LocalDate): MapDay => (
-    { date, trained: trained.has(date), future: date > today, today: date === today });
   // They come oldest first.
   const last = [...trained].at(-1);
 
@@ -46,9 +43,16 @@ export async function readHome(store: Store, now: number, timeZone: string): Pro
     gyms: withoutHome(gyms), gymId, open,
     daysSince: last === undefined ? null : daysBetween(last, today),
     week: { days: DAY_NAMES.filter((_, i) => trained.has(addDays(monday, i))), goal },
-    weeks: Array.from({ length: WEEKS }, (_, week) => Array.from({ length: 7 }, (_, day) =>
-      mapDay(addDays(sunday, (week - WEEKS + 1) * 7 + day)))),
+    weeks: mapOf(trained, today),
   };
+}
+
+export function mapOf(trained: Set<LocalDate>, today: LocalDate): MapDay[][] {
+  const sunday = addDays(mondayOf(addDays(today, 1)), -1);
+  const mapDay = (date: LocalDate): MapDay => (
+    { date, trained: trained.has(date), future: date > today, today: date === today });
+  return Array.from({ length: WEEKS }, (_, week) => Array.from({ length: 7 }, (_, day) =>
+    mapDay(addDays(sunday, (week - WEEKS + 1) * 7 + day))));
 }
 
 /** What stands beside the number of days, or alone when there is none. */

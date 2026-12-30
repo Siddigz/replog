@@ -4,6 +4,8 @@ import { arrive, createLookout, forgetPlace, hasPlace, hasPlaces, savePlace } fr
 import type { Reading } from './arrival';
 import { addGym, chooseGym, deleteGym } from './gyms';
 import { readHome, startWorkout } from './home';
+import { readDay, readPast } from './past';
+import { readStats } from './stats';
 import { addSet, at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
 import { endWorkout, readWorkout } from './workout';
@@ -294,6 +296,94 @@ describe('the time of a workout', () => {
     await comeTo(A, NOW);
     const id = await start(NOW + 10 * MINUTE);
     expect(await minutes(id, NOW + 15 * MINUTE)).toBe(15);
+  });
+});
+
+describe('the length of an earlier workout', () => {
+  const start = (time: number) => startWorkout(test.store, goTo(time), ZONE);
+  const end = async (id: string, time: number) => {
+    await addSet(test.store, id, time - MINUTE);
+    await endWorkout(test.store, id, goTo(time));
+  };
+  /** What each screen says of the workouts of today, the first one first. */
+  async function lengths() {
+    const now = goTo(NOW + 10 * HOUR);
+    const [day, all, sessions] = await Promise.all([
+      readDay(test.store, { date: '2026-03-05' }, now, ZONE), readPast(test.store, { limit: 9 }, now, ZONE),
+      readPast(test.store, { limit: 9, of: { exerciseId: 'bench', machineId: null } }, now, ZONE),
+    ]);
+    expect(all.rows.map(({ place }) => place)).toEqual(sessions.rows.map(({ place }) => place));
+    const minutes = day.workouts.map((workout) => workout.minutes);
+    expect(all.rows.reverse().map(({ place }) => place.split(', ')[1])).toEqual(minutes.map((one) => (one === null ? undefined : `${one} min`)));
+    return minutes;
+  }
+  const stats = () => readStats(test.store, { exercise: null }, goTo(NOW + 10 * HOUR), ZONE);
+
+  it('runs from the arrival on every screen, and is the same just before and just after End', async () => {
+    await comeTo(A, NOW);
+    const id = await start(NOW + 12 * MINUTE);
+    const time = NOW + 62 * MINUTE + 30_000;
+    const running = (await readWorkout(test.store, id, time, ZONE))!.minutes;
+    await end(id, time);
+    expect(running).toBe(62);
+    expect(await lengths()).toEqual([running]);
+    expect(await stats()).toMatchObject({ usualMinutes: 62, gyms: [{ name: 'Gym A', value: 62 }] });
+  });
+
+  it('runs from Start without an arrival, and with one that is old, later or at another gym', async () => {
+    await comeTo(A, NOW - 3 * HOUR);
+    await comeTo(B, NOW - HOUR);
+    await pick(gymA, NOW - HOUR + MINUTE);
+    const id = await start(NOW);
+    await comeTo(A, NOW + MINUTE);
+    await end(id, NOW + 40 * MINUTE);
+    expect(await lengths()).toEqual([40]);
+  });
+
+  it('two workouts after one arrival do not both count it', async () => {
+    await comeTo(A, NOW);
+    await end(await start(NOW + 10 * MINUTE), NOW + 40 * MINUTE);
+    const second = await start(NOW + 60 * MINUTE);
+    expect((await readWorkout(test.store, second, NOW + 80 * MINUTE, ZONE))!.minutes).toBe(20);
+    await end(second, NOW + 80 * MINUTE);
+    expect(await lengths()).toEqual([40, 20]);
+    expect(await stats()).toMatchObject({ usualMinutes: 30, gyms: [{ value: 30 }] });
+  });
+
+  it('stays the same when the gym is deleted, also during the workout', async () => {
+    await comeTo(A, NOW);
+    const id = await start(NOW + 10 * MINUTE);
+    // As on another phone, which does not know of this workout.
+    await test.store.remove('gyms', gymA);
+    expect((await readWorkout(test.store, id, NOW + 40 * MINUTE, ZONE))!.minutes).toBe(40);
+    await end(id, NOW + 40 * MINUTE);
+    expect(await lengths()).toEqual([40]);
+  });
+
+  it('is still unknown for an imported one, also at a gym after an arrival', async () => {
+    await comeTo(A, NOW);
+    await test.store.put('workouts', { id: 'fn-w-2026-03-05', gym_id: gymA, date: '2026-03-05', started_at: NOW + MINUTE, ended_at: NOW + 2 * MINUTE });
+    await addSet(test.store, 'fn-w-2026-03-05', NOW);
+    expect(await lengths()).toEqual([null]);
+    expect(await stats()).toMatchObject({ usualMinutes: null, gyms: [] });
+  });
+
+  it('counts an arrival also beside an imported workout, whose noon is made up', async () => {
+    await comeTo(A, NOW);
+    await test.store.put('workouts', { id: 'fn-w-2026-03-05', gym_id: null, date: '2026-03-05', started_at: NOW - MINUTE, ended_at: NOW + 2 * MINUTE });
+    await addSet(test.store, 'fn-w-2026-03-05', NOW);
+    const id = await start(NOW + 10 * MINUTE);
+    expect((await readWorkout(test.store, id, NOW + 40 * MINUTE, ZONE))!.minutes).toBe(40);
+    await end(id, NOW + 40 * MINUTE);
+    expect(await lengths()).toEqual([null, 40]);
+  });
+
+  it('comes with the workouts in one query, however many there are', async () => {
+    await comeTo(A, NOW);
+    for (let i = 0; i < 4; i++) await end(await start(NOW + (i * 20 + 5) * MINUTE), NOW + (i * 20 + 15) * MINUTE);
+    const all = vi.spyOn(test.db, 'all');
+    expect(await test.store.pastWorkouts()).toHaveLength(4);
+    expect(all).toHaveBeenCalledTimes(1);
   });
 });
 

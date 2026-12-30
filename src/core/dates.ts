@@ -26,8 +26,12 @@ export function mondayOf(d: LocalDate): LocalDate {
   return addDays(d, -daysSinceMonday);
 }
 
-/** The calendar day and minutes after midnight that a moment falls on in a time zone. */
-export function toLocal(ms: number, timeZone: string): { date: LocalDate; minute: number } {
+// Making one is slow on a phone, and a screen can ask for hundreds of moments.
+const formats = new Map<string, Intl.DateTimeFormat>();
+
+function formatIn(timeZone: string): Intl.DateTimeFormat {
+  const known = formats.get(timeZone);
+  if (known) return known;
   const format = new Intl.DateTimeFormat('en-US', {
     timeZone,
     year: 'numeric',
@@ -37,7 +41,13 @@ export function toLocal(ms: number, timeZone: string): { date: LocalDate; minute
     minute: '2-digit',
     hourCycle: 'h23',
   });
-  const parts = Object.fromEntries(format.formatToParts(ms).map((p) => [p.type, p.value]));
+  formats.set(timeZone, format);
+  return format;
+}
+
+/** The calendar day and minutes after midnight that a moment falls on in a time zone. */
+export function toLocal(ms: number, timeZone: string): { date: LocalDate; minute: number } {
+  const parts = Object.fromEntries(formatIn(timeZone).formatToParts(ms).map((p) => [p.type, p.value]));
   return {
     date: `${parts.year}-${parts.month}-${parts.day}`,
     minute: Number(parts.hour) * 60 + Number(parts.minute),

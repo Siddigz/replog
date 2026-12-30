@@ -19,7 +19,6 @@ const OLD_MS = 2 * MINUTE;
 const FOUND_M = 200;
 /** Stricter, since every later arrival goes by it. */
 const SAVED_M = 100;
-const BEFORE_START = 180 * MINUTE;
 
 const isGood = ({ accuracy, at }: Reading, limitM: number, now: number): boolean =>
   accuracy !== null && accuracy <= limitM && now - at <= OLD_MS;
@@ -87,13 +86,6 @@ export function forgetPlace(store: Store, gymId: string): Promise<void> {
     if (await inside.get('gyms', gymId)) await inside.put('gyms', { id: gymId, lat: null, lon: null });
   });
 }
-
-/**
- * When the time at the gym began, for a workout: the arrival, if it was at that gym within 3 hours before Start, or else
- * Start. An arrival counts for one workout only.
- */
-export const atGymSince = async (store: Store, workoutId: string, gymId: string | null, startedAt: number): Promise<number> =>
-  (gymId === null ? null : await store.arrivalFor(workoutId, gymId, { after: startedAt - BEFORE_START, until: startedAt })) ?? startedAt;
 
 /**
  * Gives what to call each time the app comes to the front. It looks at most once a minute. `look` gives whether there was

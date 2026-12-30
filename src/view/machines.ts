@@ -65,7 +65,7 @@ export async function chooseMachine(
 }
 
 /** The sets of a workout that belong to an exercise, or to one of its machines. */
-export function setsOn(sets: LoggedSet[], { exerciseId, machineId }: Of, onMachine: boolean, names: Map<string, MachineName>): LoggedSet[] {
+export function setsOn<S extends LoggedSet>(sets: S[], { exerciseId, machineId }: Of, onMachine: boolean, names: Map<string, MachineName>): S[] {
   const endOf = (id: string | null) => id && (names.get(id)?.id ?? id);
   return sets.filter((set) => set.exercise_id === exerciseId
     && (!onMachine || (machineId !== null && endOf(set.machine_id) === machineId)));

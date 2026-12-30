@@ -8,10 +8,11 @@ export interface Measured { date: LocalDate; value: number }
 
 /**
  * A line and loose dots on the same scale, spaced from left to right by date.
- * `height` is where the axis is, `right` the room kept for the last value.
+ * `height` is where the axis is, `right` the room kept for the last value. The height stands for at least the `least` part of
+ * the highest value, so that a small change does not look large.
  */
 export function lineChart(
-  points: Measured[], dots: Measured[], { width, height, right }: { width: number; height: number; right: number },
+  points: Measured[], dots: Measured[], { width, height, right, least = 0 }: { width: number; height: number; right: number; least?: number },
 ): { line: Point[]; dots: Point[] } {
   const TOP = 14, BOTTOM = 10, LEFT = 8;
   const all = [...points, ...dots];
@@ -19,11 +20,12 @@ export function lineChart(
   const values = all.map(({ value }) => value);
   const low = Math.min(...values);
   const high = Math.max(...values);
+  const span = Math.max(high - low, high * least);
   const dates = all.map(({ date }) => date).sort();
   const days = daysBetween(dates[0], dates[dates.length - 1]);
   const place = (list: Measured[]) => list.map(({ date, value }) => ({
     x: LEFT + (days && (daysBetween(dates[0], date) / days) * (width - right - LEFT)),
-    y: TOP + (high === low ? 0.5 : (high - value) / (high - low)) * (height - TOP - BOTTOM),
+    y: TOP + (span === 0 ? 0.5 : 0.5 + ((high + low) / 2 - value) / span) * (height - TOP - BOTTOM),
   }));
   return { line: place(points), dots: place(dots) };
 }
@@ -45,6 +47,16 @@ export function firstLabel(line: Point[], { width, height }: { width: number; he
     { x: x - 4, y: y - 18 - height }, { x: x - 4, y: y + 16 },
   ];
   return places.find((place) => place.y >= 0 && place.y + height <= axis && lineIsClear(place.x, place.y)) ?? null;
+}
+
+/** Above its place, and inside a chart of this width. */
+export function bubbleAt({ x, y }: Point, size: { width: number; height: number }, width: number): Point {
+  return { x: Math.max(0, Math.min(x - size.width / 2, width - size.width)), y: Math.max(-10, y - 14 - size.height) };
+}
+
+/** The middle of the last date: under its point, or next to the first date when that is long. */
+export function lastDateAt(x: number, firstWidth: number, lastWidth: number, width: number): number {
+  return Math.min(Math.max(x, firstWidth + 8 + lastWidth / 2), width - lastWidth / 2);
 }
 
 export interface Bar extends Point { width: number; height: number }

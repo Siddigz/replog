@@ -9,18 +9,25 @@ import { colours } from './theme';
 interface SetTableProps {
   rows: SetRow[];
   onPress(set: TodaySet, number: number): void;
+  /** Makes "Last time" a button to the times before it. */
+  onEarlier?(): void;
   onLayout(table: LayoutRectangle): void;
   /** Where a line is in the table. */
   onLine(index: number, line: LayoutRectangle): void;
 }
 
 /** Last time beside today, with a line for each set. Tapping one of today opens it. */
-export function SetTable({ rows, onPress, onLayout, onLine }: SetTableProps) {
+export function SetTable({ rows, onPress, onEarlier, onLayout, onLine }: SetTableProps) {
   return (
     <View onLayout={(event) => onLayout(event.nativeEvent.layout)}>
       <View style={styles.head}>
         <Text size={15} colour="quiet" style={styles.number}>Set</Text>
-        <Text size={15} colour="quiet" style={styles.cell}>Last time</Text>
+        {onEarlier ? (
+          <Press onPress={onEarlier} hitSlop={{ top: 14, bottom: 8 }} accessibilityLabel="Earlier workouts with this" style={[styles.cell, styles.earlier]}>
+            <Text size={15} colour="quiet">Last time</Text>
+            <Icon name="forward" size={15} colour="quiet" />
+          </Press>
+        ) : <Text size={15} colour="quiet" style={styles.cell}>Last time</Text>}
         <Text size={15} colour="quiet" style={styles.cell}>Today</Text>
       </View>
       {rows.map(({ last, today, hint }, i) => (
@@ -46,6 +53,7 @@ export function SetTable({ rows, onPress, onLayout, onLine }: SetTableProps) {
 
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', minHeight: 27 },
+  earlier: { minHeight: 27, paddingBottom: 7, flexDirection: 'row', alignItems: 'center', gap: 4 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 31, borderTopWidth: 1.5, borderTopColor: colours.line },
   number: { width: 44 },
   cell: { flex: 1 },

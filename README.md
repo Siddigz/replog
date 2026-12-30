@@ -2,7 +2,8 @@
 
 A personal gym app for logging workouts. It is in development: workouts can be logged in the Android app,
 exercises can be found, added and set up, each gym has a list of its machines, and Home has what is done without a gym.
-It beeps when a rest is over and can remind you to go. Stats and the other settings come next.
+It beeps when a rest is over and can remind you to go. Stats has charts and every earlier workout, whose sets can be
+corrected. The other settings come next.
 
 ## Tests
 
