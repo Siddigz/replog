@@ -428,11 +428,15 @@ export async function importFitnotes(
     }
 
     const heldWeights = await held('body_weights', 'fn-bw-');
+    // There is one for a day, and the one by hand counts.
+    const ownDays = new Set((await tx.all<{ date: LocalDate }>(
+      "SELECT date FROM body_weights WHERE id NOT GLOB 'fn-bw-*' AND deleted = 0")).map(({ date }) => date));
     for (const { id, date, time, value, unit } of data.bodyWeights) {
-      if (heldWeights.has(`fn-bw-${id}`)) continue;
+      if (heldWeights.has(`fn-bw-${id}`) || ownDays.has(date)) continue;
       rows.body_weights.push({ id: `fn-bw-${id}`, date, measured_at: moment(date, time, timeZone), value, unit });
     }
 
+    await raiseAgain(tx, rows.sets as unknown as Placed[]);
     await listAtHome(tx, data, choices, home ?? new Set());
 
     const all = rows.workouts.length + rows.sets.length + rows.body_weights.length;
@@ -452,6 +456,93 @@ export async function importFitnotes(
     if (all === 0) onShare?.(1);
     return { ...counts, workouts: rows.workouts.length, sets: rows.sets.length, bodyWeights: rows.body_weights.length };
   });
+}
+
+// A machine or an exercise that stays when an import is taken back keeps its weight without plates. The imported sets that
+// had it added must get it again, since the app asks only when it is entered. A set does not tell whether it had it, so what
+// it weighed is kept, on this phone only, to compare with the file. It is used once.
+const RAISED = 'fitnotes_raised';
+
+interface Placed { id: string; exercise_id: string; machine_id: string | null; weight: number; reps: number | null }
+/** In pounds, as all of an import: what a set weighed, and the weight without plates then. By `placeOf`. */
+type Raised = Record<string, { weight: number; empty: number }>;
+
+const placeOf = ({ id, exercise_id: on, machine_id: machine }: Omit<Placed, 'weight' | 'reps'>): string => JSON.stringify([id, on, machine]);
+const twoDigits = (value: number): number => Math.round(value * 100) / 100;
+
+async function readRaised(tx: Db): Promise<Raised> {
+  const [row] = await tx.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [RAISED]);
+  return row ? JSON.parse(row.value) as Raised : {};
+}
+
+async function saveRaised(tx: Db, raised: Raised): Promise<void> {
+  await tx.run('DELETE FROM local WHERE key = ?', [RAISED]);
+  if (Object.keys(raised).length > 0) await tx.run('INSERT INTO local (key, value) VALUES (?, ?)', [RAISED, JSON.stringify(raised)]);
+}
+
+/** Gives the weight without plates that was entered for where a set is, in pounds, or 0. A barbell always had its bar. */
+async function emptyWeights(tx: Db): Promise<(set: Omit<Placed, 'weight' | 'reps'>) => number> {
+  const groups = await machineGroups(tx);
+  const exercises = new Map((await tx.all<{ id: string; kind: Kind; bar_weight: number | null; bar_unit: Unit | null }>(
+    'SELECT id, kind, bar_weight, bar_unit FROM exercises')).map((row) => [row.id, row]));
+  return ({ exercise_id: on, machine_id: machineId }) => {
+    const exercise = exercises.get(on);
+    if (!exercise || exercise.kind === 'barbell') return 0;
+    const machine = machineId === null || !usesMachines(exercise.kind) ? undefined : groups.get(machineId)?.end;
+    const [weight, unit] = machine?.empty_weight ? [machine.empty_weight, machine.empty_unit] : [exercise.bar_weight ?? 0, exercise.bar_unit];
+    return convert(weight, unit ?? 'lb', 'lb');
+  };
+}
+
+async function rememberRaised(tx: Db, leaving: Set<string>): Promise<void> {
+  // An answer can have taken a set elsewhere meanwhile. What was kept about where it was before stays.
+  const raised = await readRaised(tx);
+  const emptyFor = await emptyWeights(tx);
+  const sets = await tx.all<Placed & { unit: Unit | null }>(
+    "SELECT id, exercise_id, machine_id, weight, unit, reps FROM sets WHERE id GLOB 'fn-set-*' AND weight IS NOT NULL");
+  for (const set of sets) {
+    delete raised[placeOf(set)];
+    const empty = set.machine_id !== null && leaving.has(set.machine_id) ? 0 : emptyFor(set);
+    if (empty > 0) raised[placeOf(set)] = { weight: twoDigits(convert(set.weight, set.unit ?? 'lb', 'lb')), empty };
+  }
+  await saveRaised(tx, raised);
+}
+
+/** What was added to the sets of one place, or null: the weight without plates, or what most got before that was changed. */
+function addedTo(sets: { more: number; empty: number }[]): number | null {
+  const same = sets.find(({ more, empty }) => Math.abs(more - empty) < 0.02);
+  if (same) return same.more;
+  const counts = new Map<number, number>();
+  for (const { more } of sets) if (more > 0) counts.set(more, (counts.get(more) ?? 0) + 1);
+  const [most] = [...counts].sort((a, b) => b[1] - a[1]);
+  // A few corrections can be alike by chance.
+  return most && most[1] >= 3 && most[1] > sets.length / 2 ? most[0] : null;
+}
+
+/** Changes the new sets, which are not written yet, by the weight without plates that holds now. */
+async function raiseAgain(tx: Db, sets: Placed[]): Promise<void> {
+  const raised = await readRaised(tx);
+  if (Object.keys(raised).length === 0) return;
+  const emptyFor = await emptyWeights(tx);
+  const places = new Map<string, { set: Placed; more: number; was: number; empty: number }[]>();
+  for (const set of sets) {
+    const old = raised[placeOf(set)] as Raised[string] | undefined;
+    if (!old) continue;
+    delete raised[placeOf(set)];
+    // Holds do not go by weight.
+    if (set.reps === null) continue;
+    const place = JSON.stringify([set.exercise_id, set.machine_id]);
+    places.set(place, [...places.get(place) ?? [], { set, more: twoDigits(old.weight - set.weight), was: old.weight, empty: old.empty }]);
+  }
+  for (const there of places.values()) {
+    const added = addedTo(there);
+    if (added === null) continue;
+    for (const { set, more, was } of there) {
+      // One that was corrected since had it too, unless it weighs less than that.
+      if (more === added || (more !== 0 && was >= added)) set.weight = twoDigits(set.weight + emptyFor(set));
+    }
+  }
+  await saveRaised(tx, raised);
 }
 
 /**
@@ -479,14 +570,17 @@ async function listAtHome(tx: Db, data: FitnotesData, choices: Map<number, strin
 export interface Found extends Imported {
   /** How many of the sets were changed since. */
   changed: number;
-  /** Whether the owner changed a machine, or put one in a gym, that goes with it. */
-  losesMachines: boolean;
+  /** Whether the owner changed an exercise or a machine, or put one in a gym, that goes with it. */
+  losesChanges: boolean;
   /** An online backup may have it, so that it cannot be taken back any more. */
   isSent: boolean;
 }
 
 // The sets logged by hand.
 const OWN = "sets s WHERE s.id NOT GLOB 'fn-set-*' AND s.deleted = 0";
+
+/** For the exercises that go with the import: its own that no set logged by hand needs. */
+const leavingExercise = (column: string): string => `${column} GLOB 'fn-ex-*' AND ${column} NOT IN (SELECT s.exercise_id FROM ${OWN})`;
 
 /** The machines that go with the import, as JSON: those that no set logged by hand needs. */
 async function leavingMachines(db: Db): Promise<string> {
@@ -506,7 +600,7 @@ export async function readImported(db: Db): Promise<Found | null> {
     `SELECT COUNT(DISTINCT workout_id) AS workouts, COUNT(*) AS sets, COUNT(CASE WHEN updated_at >= ${FIRST_BY_HAND} THEN 1 END) AS changed
      FROM sets WHERE id GLOB 'fn-set-*' AND deleted = 0`);
   const [{ bodyWeights }] = await db.all<{ bodyWeights: number }>(
-    "SELECT COUNT(*) AS bodyWeights FROM body_weights WHERE id GLOB 'fn-bw-*' AND deleted = 0");
+    `SELECT COUNT(*) AS bodyWeights FROM body_weights WHERE id GLOB 'fn-bw-*' AND deleted = 0 AND updated_at < ${FIRST_BY_HAND}`);
   // A page can have been sent without an answer. From the first try on, one of these is there.
   const [{ sent }] = await db.all<{ sent: number }>(
     `SELECT EXISTS (SELECT 1 FROM local WHERE key IN ('store', 'last_sync', 'waiting_since'))
@@ -515,8 +609,10 @@ export async function readImported(db: Db): Promise<Found | null> {
   const [{ loses }] = await db.all<{ loses: number }>(
     `WITH leaving AS (SELECT value FROM json_each(?))
      SELECT EXISTS (SELECT 1 FROM machines WHERE id IN leaving AND ${byHand})
-       OR EXISTS (SELECT 1 FROM machine_gyms WHERE machine_id IN leaving AND ${byHand}) AS loses`, [await leavingMachines(db)]);
-  return found.sets + bodyWeights > 0 ? { ...found, bodyWeights, losesMachines: loses === 1, isSent: sent === 1 } : null;
+       OR EXISTS (SELECT 1 FROM machine_gyms WHERE machine_id IN leaving AND ${byHand})
+       OR EXISTS (SELECT 1 FROM exercises WHERE ${leavingExercise('id')} AND ${byHand})
+       OR EXISTS (SELECT 1 FROM exercise_gyms WHERE ${leavingExercise('exercise_id')} AND ${byHand}) AS loses`, [await leavingMachines(db)]);
+  return found.sets + bodyWeights > 0 ? { ...found, bodyWeights, losesChanges: loses === 1, isSent: sent === 1 } : null;
 }
 
 /**
@@ -529,6 +625,7 @@ export function removeFitnotes(db: Db): Promise<void> {
     if (!found) return;
     if (found.isSent) throw new Error('The import can be in the online backup already');
     const leaving = [await leavingMachines(tx)];
+    await rememberRaised(tx, new Set(JSON.parse(leaving[0]) as string[]));
 
     await tx.run(
       `DELETE FROM exercise_gyms WHERE gym_id = ? AND exercise_id IN (SELECT exercise_id FROM sets WHERE id GLOB 'fn-set-*')
@@ -541,15 +638,17 @@ export function removeFitnotes(db: Db): Promise<void> {
        WHERE gym_id = ? AND deleted = 0 AND available = 1 AND updated_at < ${FIRST_BY_HAND} AND updated_at % 2 = 0`, [HOME.id]);
     await tx.run("DELETE FROM settings WHERE id GLOB 'includes-empty|fn-set-*'");
     await tx.run("DELETE FROM sets WHERE id GLOB 'fn-set-*'");
+    // One that the owner saved over an imported one is theirs.
+    await tx.run(
+      `UPDATE body_weights SET id = 'bw-' || lower(hex(randomblob(16))) WHERE id GLOB 'fn-bw-*' AND deleted = 0 AND updated_at >= ${FIRST_BY_HAND}`);
     await tx.run("DELETE FROM body_weights WHERE id GLOB 'fn-bw-*'");
     await tx.run(`DELETE FROM workouts WHERE id GLOB 'fn-w-*' AND id NOT IN (SELECT s.workout_id FROM ${OWN})`);
-    await tx.run(`DELETE FROM exercises WHERE id GLOB 'fn-ex-*' AND id NOT IN (SELECT s.exercise_id FROM ${OWN})`);
-
+    await tx.run(`DELETE FROM exercises WHERE ${leavingExercise('id')}`);
+    await tx.run(`DELETE FROM exercise_gyms WHERE ${leavingExercise('exercise_id')}`);
     await tx.run('DELETE FROM machines WHERE id IN (SELECT value FROM json_each(?))', leaving);
     await tx.run('DELETE FROM machine_gyms WHERE machine_id IN (SELECT value FROM json_each(?))', leaving);
     // One of the owner's that was joined with such a machine stands for itself again.
     await tx.run(
       'UPDATE machines SET merged_into = NULL, updated_at = updated_at + 1, dirty = 1 WHERE merged_into IN (SELECT value FROM json_each(?))', leaving);
-    await tx.run("DELETE FROM exercise_gyms WHERE exercise_id GLOB 'fn-ex-*' AND exercise_id NOT IN (SELECT id FROM exercises)");
   });
 }

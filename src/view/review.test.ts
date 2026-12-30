@@ -127,13 +127,13 @@ describe('what the owner reads after', () => {
   });
 
   it('says what there is, and what removing it takes', () => {
-    const found = { workouts: 1, sets: 6000, bodyWeights: 0, changed: 0, losesMachines: false, isSent: false };
+    const found = { workouts: 1, sets: 6000, bodyWeights: 0, changed: 0, losesChanges: false, isSent: false };
     expect(foundText(found)).toBe('1 workout, 6,000 sets');
     expect(removalText(found)).toBe('This removes all 6,000 sets from FitNotes. What you logged in RepLog stays.');
     expect(removalText({ ...found, bodyWeights: 2, changed: 5 }))
       .toBe('This removes all 6,000 sets and 2 body weights from FitNotes, including 5 sets you changed since. What you logged in RepLog stays.');
-    expect(removalText({ ...found, changed: 1, losesMachines: true })).toBe('This removes all 6,000 sets from FitNotes, including 1 set you changed since. '
-      + 'Names, notes and gyms you gave its machines go too, unless you logged sets on them. What you logged in RepLog stays.');
+    expect(removalText({ ...found, changed: 1, losesChanges: true })).toBe('This removes all 6,000 sets from FitNotes, including 1 set you changed since. '
+      + 'Names, notes and gyms you gave its exercises and machines go too, unless you logged sets on them. What you logged in RepLog stays.');
     expect(removalText({ ...found, sets: 0, bodyWeights: 1 })).toBe('This removes 1 body weight from FitNotes. What you logged in RepLog stays.');
   });
 });

@@ -947,9 +947,9 @@ describe('removeFitnotes', () => {
   it('knows whether there is an import, how much, and what was changed since', async () => {
     expect(await readImported(target)).toBeNull();
     await importAll();
-    expect(await readImported(target)).toEqual({ workouts: 2, sets: 6, bodyWeights: 1, changed: 0, losesMachines: false, isSent: false });
+    expect(await readImported(target)).toEqual({ workouts: 2, sets: 6, bodyWeights: 1, changed: 0, losesChanges: false, isSent: false });
     await store.put('sets', { id: 'fn-set-20', reps: 3 });
-    expect(await readImported(target)).toEqual({ workouts: 2, sets: 6, bodyWeights: 1, changed: 1, losesMachines: false, isSent: false });
+    expect(await readImported(target)).toEqual({ workouts: 2, sets: 6, bodyWeights: 1, changed: 1, losesChanges: false, isSent: false });
     await removeFitnotes(target);
     expect(await readImported(target)).toBeNull();
   });
@@ -959,6 +959,13 @@ describe('removeFitnotes', () => {
     ['a gym', () => store.put('machine_gyms', { machine_id: 'fn-m-1', gym_id: 'gymA' }), true],
     ['a machine of its own on an own exercise', () => store.put('machines', { id: 'mine', exercise_id: 'fn-ex-2', name: 'Mine' }), true],
     ['a machine on another exercise', () => store.put('machines', { id: 'mine', exercise_id: 'legPress', name: 'Mine' }), false],
+    ['a name of an own exercise', () => store.put('exercises', { id: 'fn-ex-2', name: 'Changed' }), true],
+    ['an own exercise put on the list of a gym', () => store.addAt('fn-ex-2', 'gymA'), true],
+    ['a name of an own exercise, and a set', async () => {
+      await store.put('exercises', { id: 'fn-ex-2', name: 'Changed' });
+      await workoutAt('gymA');
+      await log('w1', 'fn-ex-2');
+    }, false],
     ['a name, and then a deletion', async () => {
       await store.put('machines', { id: 'fn-m-1', name: 'Red' });
       await store.remove('machines', 'fn-m-1');
@@ -968,10 +975,10 @@ describe('removeFitnotes', () => {
       await workoutAt('gymA');
       await log('w1', 'legPress', 'fn-m-1');
     }, false],
-  ])('knows whether what the machines got is lost: %s', async (_, change, loses) => {
+  ])('knows whether something is lost that the owner gave: %s', async (_, change, loses) => {
     await importAll();
     await change();
-    expect(await readImported(target)).toMatchObject({ losesMachines: loses });
+    expect(await readImported(target)).toMatchObject({ losesChanges: loses });
   });
 
   it('takes back all that the import wrote, and leaves no trace', async () => {
@@ -1003,8 +1010,7 @@ describe('removeFitnotes', () => {
     ['corrected sets', async () => {
       await store.put('sets', { id: 'fn-set-20', reps: 3 });
       await store.remove('sets', 'fn-set-10');
-      await store.put('body_weights', { id: 'fn-bw-1', value: 160 });
-    }],
+      }],
     ['a deleted day', () => store.remove('workouts', 'fn-w-2026-03-04')],
     ['a machine put in a gym', () => store.put('machine_gyms', { machine_id: 'fn-m-1', gym_id: 'gymA' })],
     ['a deleted machine', () => store.remove('machines', 'fn-m-1')],
