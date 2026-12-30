@@ -21,6 +21,11 @@ consistently and lifting heavier over time.
 | Overlapping saves | One at a time, in a queue | Letting them mix: a double tap could make two machines, and a failed sync could undo a logged set |
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
 | Android's own backup | Off | On: the data would also go to a Google account, outside the owner's own store |
+| Updates of the app | It installs new versions itself, from its releases on GitHub | A server of its own: one more thing to run. Expo's updates: they cannot change the native parts, and need a server or an account. An app store: this is for one person |
+| When an update is installed | Only after a tap on "Close and update", and never during a workout | By itself: Android closes the app for it |
+| Checking for updates | Once a day on Wi-Fi, and at once with a button | On mobile data too: a download is about 30 MB, so there it needs a tap |
+| Trust in a download | Must match the release's checksum, app and version, and Android refuses another signing key | Trusting the address alone: a download that was cut off or mixed up would only fail at the end |
+| Version numbers | One whole number, in `app.json` | A name such as 1.2.0 beside it: two numbers to keep in step |
 | Records | Separate for each machine | One for all: a big number on an easy machine hides progress on a harder one |
 | Pictures | Everkinetic's free drawings (CC BY-SA 4.0), recoloured with the main muscle in red | Own photos: not wanted in the app. Other sites' drawings: not free to use. Videos: large |
 | Look | Dark slate with gym plates as the theme | Bright or neon styles: tiring in a gym |
