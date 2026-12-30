@@ -84,7 +84,10 @@ export interface Store {
   lastElsewhere(
     of: { exerciseId: string; machineId: string | null; exceptWorkoutId?: string }, unit: Unit,
   ): Promise<PastSession | null>;
-  holds(of: { exerciseId: string; machineId?: string | null; exceptWorkoutId?: string }): Promise<{ date: LocalDate; seconds: number[] }[]>;
+  /** Takes what `history` takes. */
+  holds(
+    of: { exerciseId: string; machineId: string | null; exceptWorkoutId?: string },
+  ): Promise<{ date: LocalDate; seconds: number[] }[]>;
   /** The dates an exercise was done on, on any machine, oldest first. */
   exerciseDates(exerciseId: string, exceptWorkoutId?: string): Promise<LocalDate[]>;
   /**
@@ -389,12 +392,16 @@ function createSteps(db: Db, deps: Deps): Steps {
     return workoutSets(of, `${condition} AND s.machine_id IN (${machineIds.map(() => '?').join(', ')})`, machineIds);
   }
 
-  const history: Store['history'] = async (of, unit) => {
+  /** The sessions that count as the history of an exercise, which goes by machine only when its kind uses them. */
+  async function sessionsOf(of: Parameters<Store['history']>[0], condition: string): Promise<SetRow[][]> {
     const { exerciseId, machineId } = of;
-    const onMachine = usesMachines((await get<{ kind: Kind }>('exercises', exerciseId))?.kind);
-    if (onMachine && machineId === null) throw new Error(`The history of ${exerciseId} needs a machine`);
-    const condition = 's.reps IS NOT NULL AND s.seconds IS NULL';
-    const sessions = await (onMachine && machineId !== null ? setsOnMachine(of, machineId, condition) : workoutSets(of, condition));
+    if (!usesMachines((await get<{ kind: Kind }>('exercises', exerciseId))?.kind)) return workoutSets(of, condition);
+    if (machineId === null) throw new Error(`The history of ${exerciseId} needs a machine`);
+    return setsOnMachine(of, machineId, condition);
+  }
+
+  const history: Store['history'] = async (of, unit) => {
+    const sessions = await sessionsOf(of, 's.reps IS NOT NULL AND s.seconds IS NULL');
     return sessions.map((sets) => toSession(sets, unit));
   };
 
@@ -599,8 +606,7 @@ function createSteps(db: Db, deps: Deps): Steps {
     },
 
     async holds(of) {
-      const condition = 's.seconds IS NOT NULL';
-      const sessions = await (of.machineId ? setsOnMachine(of, of.machineId, condition) : workoutSets(of, condition));
+      const sessions = await sessionsOf(of, 's.seconds IS NOT NULL');
       return sessions.map((sets) => ({ date: sets[0].date, seconds: sets.map((set) => set.seconds) }));
     },
 

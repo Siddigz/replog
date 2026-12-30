@@ -37,7 +37,7 @@ export function EditSetSheet({ set, number, name, setup, open, onSave, onDelete,
         {seconds === null ? (
           <>
             <Stepper
-              label="Weight" unit={set.unit} value={weight} min={0}
+              label="Weight" unit={set.unit} value={weight} min={0} start={set.least}
               step={set.unit === setup.unit ? setup.step : DEFAULT_STEP[set.unit]}
               onChange={(value) => setAmounts({ ...amounts, weight: value ?? 0 })}
             />

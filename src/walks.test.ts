@@ -410,7 +410,7 @@ describe('timed holds', () => {
 
     const suggested = async (workoutId: string, today: LocalDate) => {
       return suggestHold({
-        last: (await phone.store.holds({ exerciseId: HANG, exceptWorkoutId: workoutId })).at(-1)!,
+        last: (await phone.store.holds({ exerciseId: HANG, machineId: null, exceptWorkoutId: workoutId })).at(-1)!,
         exerciseDates: await phone.store.exerciseDates(HANG, workoutId),
         muscleDates: await phone.store.muscleDates(HANG, workoutId),
         today,

@@ -21,7 +21,11 @@ import { withRecords } from './records';
 import type { DoneSet } from './records';
 import { settings } from './settings';
 
-export interface TodaySet extends DoneSet { text: string }
+export interface TodaySet extends DoneSet {
+  text: string;
+  /** Where minus stops when it is changed: the weight with no plates on, in the unit of the set. */
+  least: number;
+}
 
 /** One line for each set, with what was done last time beside today. */
 export interface SetRow {
@@ -98,7 +102,10 @@ export async function readExercise(
   const history = isNew ? [] : await store.history(of, unit);
   const holds = !isNew && (exercise.measure === 'time' || own.some(({ seconds }) => seconds !== null)) ? await store.holds(of) : [];
   const today: TodaySet[] = withRecords(own, history, holds, unit)
-    .map((set) => ({ ...set, text: amountText({ ...set, weight: inUnit(set.weight, set.unit, unit) }) }));
+    .map((set) => ({
+      ...set, text: amountText({ ...set, weight: inUnit(set.weight, set.unit, unit) }),
+      least: setupFor(exercise, machine && { ...machine, unit: null }, set.unit).emptyWeight ?? 0,
+    }));
 
   const muscles = {
     primary: JSON.parse(exercise.primary_muscles) as Muscle[], secondary: JSON.parse(exercise.secondary_muscles) as Muscle[],
@@ -151,7 +158,7 @@ function nextSet({ history, today, training, setup, muscles, repMin, repMax, els
     .map(({ weight, unit: from, reps }): PlannedSet => loadable({
       weight: convert(weight, from, unit), reps: reps!, suggestedReps: null, ...(from !== unit && { converted: true }),
     }, step, minWeight ?? 0));
-  const next = plan.mode === 'guess' ? nextAfterGuess(plan.sets[0], logged, { step, minWeight }) : nextPlanned(plan.sets, logged);
+  const next = plan.mode === 'guess' ? nextAfterGuess(plan.sets[0], logged, { step, minWeight }) : nextPlanned(plan.sets, logged, minWeight);
 
   const done = history.map(({ sets }) => sets.filter(({ reps }) => reps > 0)).findLast((sets) => sets.length > 0) ?? [];
   const isLess = (part: 'weight' | 'reps') => plan.sets.some((set, i) => set[part] < done[i][part]);

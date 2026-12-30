@@ -211,13 +211,15 @@ export function comebackTarget(
   return target;
 }
 
-/** The plan for the set after the logged ones, following any change made to the weight. */
-export function nextPlanned(planned: PlannedSet[], logged: PlannedSet[]): PlannedSet | null {
+/** The plan for the set after the logged ones, following any change made to the weight. `minWeight` as in `SuggestInput`. */
+export function nextPlanned(planned: PlannedSet[], logged: PlannedSet[], minWeight?: number | null): PlannedSet | null {
   const i = logged.length;
   if (i >= planned.length) return logged.at(-1) ?? null;
   if (i === 0) return planned[0];
   const shift = logged[i - 1].weight - planned[i - 1].weight;
-  return { weight: Math.max(0, planned[i].weight + shift), reps: planned[i].reps };
+  // When less than the empty weight was planned or done, that is not raised.
+  const least = Math.min(minWeight ?? 0, planned[i].weight, logged[i - 1].weight);
+  return { weight: Math.max(least, planned[i].weight + shift), reps: planned[i].reps };
 }
 
 /** The set after the logged ones in a session that started from a guess: a step up or down if the reps were far off. */

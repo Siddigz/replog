@@ -770,7 +770,7 @@ describe('holds', () => {
     await hold('w1', 40);
     await hold('w1', 35);
     await hold('w2', 30);
-    expect(await store.holds({ exerciseId: 'hang' })).toEqual(
+    expect(await store.holds({ exerciseId: 'hang', machineId: null })).toEqual(
       [{ date: '2026-03-01', seconds: [30] }, { date: '2026-03-05', seconds: [40, 35] }]);
   });
 
@@ -781,7 +781,27 @@ describe('holds', () => {
     await workout('w2');
     await hold('w2', 30);
     await store.remove('workouts', 'w2');
-    expect(await store.holds({ exerciseId: 'hang' })).toEqual([]);
+    expect(await store.holds({ exerciseId: 'hang', machineId: null })).toEqual([]);
+  });
+});
+
+describe('the machine of a hold', () => {
+  beforeEach(async () => {
+    await workout('w1');
+    for (const [id, seconds] of [['m1', 30], ['m2', 40]] as const) {
+      await store.put('machines', { id, exercise_id: 'hang' });
+      await log('w1', 'hang', { machineId: id, weight: 0, reps: null, seconds });
+    }
+  });
+
+  it('counts for an exercise that uses machines, which needs one', async () => {
+    await store.put('exercises', { id: 'hang', kind: 'machine' });
+    expect(await store.holds({ exerciseId: 'hang', machineId: 'm1' })).toEqual([{ date: '2026-03-01', seconds: [30] }]);
+    await expect(store.holds({ exerciseId: 'hang', machineId: null })).rejects.toThrow('needs a machine');
+  });
+
+  it('does not count for any other exercise', async () => {
+    expect(await store.holds({ exerciseId: 'hang', machineId: 'm1' })).toEqual([{ date: '2026-03-01', seconds: [30, 40] }]);
   });
 });
 
@@ -791,7 +811,7 @@ describe('holds of a workout in progress', () => {
     await hold('w1', 30);
     await workout('w2');
     await hold('w2', 40);
-    expect(await store.holds({ exerciseId: 'hang', exceptWorkoutId: 'w2' }))
+    expect(await store.holds({ exerciseId: 'hang', machineId: null, exceptWorkoutId: 'w2' }))
       .toEqual([{ date: '2026-03-01', seconds: [30] }]);
   });
 });
@@ -906,7 +926,7 @@ describe('sets on a deleted machine', () => {
     await log('w1', 'hang', { machineId: 'm1', weight: 0, reps: null, seconds: 30 });
     await store.remove('machines', 'm1');
     expect(await store.done('2026-03-01')).toEqual([{ exerciseId: 'hang', date: '2026-03-01', sets: 1 }]);
-    expect(await store.holds({ exerciseId: 'hang' })).toEqual([{ date: '2026-03-01', seconds: [30] }]);
+    expect(await store.holds({ exerciseId: 'hang', machineId: null })).toEqual([{ date: '2026-03-01', seconds: [30] }]);
   });
 });
 

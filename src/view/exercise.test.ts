@@ -368,6 +368,25 @@ describe('logging', () => {
     expect((await read('bench')).today.map(({ text }) => text)).toEqual(['102.5 × 9', '110 × 8']);
   });
 
+  it('does not plan less than the bar after a much lighter set', async () => {
+    await earlier('2026-03-02', 'bench', [[135, 8], [95, 10]]);
+    await press('bench', { weight: 45, reps: 8 });
+    expect((await read('bench')).suggestion).toEqual({ weight: 45, reps: 10 });
+  });
+
+  it('knows where minus stops for a set, in the unit it was logged in', async () => {
+    await press('bench', { weight: 100, reps: 8 });
+    await press('bench', { weight: 50, reps: 8, unit: 'kg' });
+    // A set below the bar can still be typed.
+    await press('bench', { weight: 15, reps: 8 });
+    expect((await read('bench')).today.map(({ least }) => least)).toEqual([45, 20, 45]);
+    await machine('m', 'Red Press', gymA, { plates: 1, empty_weight: 30, empty_unit: 'lb' });
+    await press('press', { machineId: 'm', weight: 80, reps: 8 });
+    expect((await read('press', 'm')).today[0].least).toBe(30);
+    await saveExerciseSettings(test.store, { exerciseId: 'press', machineId: 'm', gymId: gymA }, { plates: false });
+    expect((await read('press', 'm')).today[0].least).toBe(0);
+  });
+
   it('changes nothing in a workout that is over', async () => {
     await press('bench', { weight: 100, reps: 8 });
     const [{ id: setId }] = await test.store.setsOf(id);

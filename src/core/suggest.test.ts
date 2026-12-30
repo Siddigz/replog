@@ -193,6 +193,19 @@ describe('nextPlanned', () => {
       .toEqual({ weight: 0, reps: 8 });
   });
 
+  it('never goes below the lowest weight', () => {
+    const [top, back] = [{ weight: 135, reps: 8 }, { weight: 95, reps: 10 }];
+    expect(nextPlanned([top, back], [{ weight: 45, reps: 8 }], 45)).toEqual({ weight: 45, reps: 10 });
+    expect(nextPlanned([top, back], [{ weight: 100, reps: 8 }], 45)).toEqual({ weight: 60, reps: 10 });
+  });
+
+  it('is not raised to the lowest weight when less than that was done', () => {
+    const light = [{ weight: 35, reps: 8 }, { weight: 30, reps: 8 }];
+    expect(nextPlanned(light, [{ weight: 35, reps: 8 }], 45)).toEqual({ weight: 30, reps: 8 });
+    expect(nextPlanned([{ weight: 135, reps: 8 }, { weight: 95, reps: 8 }], [{ weight: 30, reps: 8 }], 45))
+      .toEqual({ weight: 30, reps: 8 });
+  });
+
   it('returns the last logged set past the end of the plan', () => {
     expect(nextPlanned(plan, [{ weight: 55, reps: 12 }, { weight: 100, reps: 9 }]))
       .toEqual({ weight: 100, reps: 9 });
