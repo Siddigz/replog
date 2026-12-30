@@ -30,7 +30,7 @@ export interface ReminderPlan {
   days: PlannedDay[];
   /** For "In 1 hour". */
   once: ReminderText;
-  /** When the last workout began. What was asked for or shown before that is no longer needed. */
+  /** When the last workout began, also without a set yet. What was asked for or shown before that is no longer needed. */
   startedAt: number | null;
 }
 
@@ -51,15 +51,20 @@ export async function readReminderPlan(
 ): Promise<ReminderPlan> {
   const { get } = settings(store);
   const today = toLocal(now, timeZone);
-  const [starts, due, isOn, weeklyGoal, daysOff, fixedMinute] = await Promise.all([
-    store.workoutStarts(), dueText(store, today.date), get('remind'), get('weeklyGoal'), get('daysOff'), get('fixedMinute'),
+  const [starts, open, due, isOn, weeklyGoal, daysOff, fixedMinute] = await Promise.all([
+    store.workoutStarts(), store.openWorkout(), dueText(store, today.date), get('remind'), get('weeklyGoal'), get('daysOff'), get('fixedMinute'),
   ]);
   const own = starts.filter(({ imported }) => !imported).slice(-RECENT_STARTS);
   const usual = usualTime(own.map((start) => toLocal(start.started_at, timeZone).minute));
   // They come oldest first. Only the last one and those of this week matter.
   const dates = starts.map(({ date }) => date).filter((date, i) => i === starts.length - 1 || date >= mondayOf(today.date));
   const days = isOn
-    ? remindersByDay({ now: today, workoutDates: dates, usual, settings: { weeklyGoal, daysOff, fixedMinute }, quietUntil }) : [];
+    ? remindersByDay({
+      now: today, workoutDates: dates, usual, settings: { weeklyGoal, daysOff, fixedMinute }, quietUntil,
+      startedOn: open && toLocal(open.started_at, timeZone).date,
+    }) : [];
+  const begun = starts.slice(-RECENT_STARTS).map((start) => start.started_at);
+  if (open) begun.push(open.started_at);
 
   const last = dates.at(-1)!;
   const isMorning = fixedMinute === null && usual?.part === 'morning';
@@ -70,7 +75,7 @@ export async function readReminderPlan(
       text: `${whyText(why, Math.max(0, daysBetween(last, date)))} ${due}`,
     })),
     once: { title: 'Time to head to the gym', text: due },
-    startedAt: starts.length === 0 ? null : Math.max(...starts.slice(-RECENT_STARTS).map((start) => start.started_at)),
+    startedAt: begun.length === 0 ? null : Math.max(...begun),
   };
 }
 

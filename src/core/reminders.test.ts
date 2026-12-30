@@ -171,6 +171,14 @@ describe('planReminders skipping', () => {
       .toMatchObject({ date: '2026-07-07', forDate: '2026-07-08', days: 2 });
   });
 
+  it('skips the day of a workout that has only just been started', () => {
+    const changes = { workoutDates: ['2026-07-01'], quietUntil: null };
+    expect(plan(changes, { fixedMinute: 1200 })[0].date).toBe('2026-07-06');
+    expect(plan({ ...changes, startedOn: '2026-07-06' }, { fixedMinute: 1200 })[0]).toMatchObject({ date: '2026-07-07', days: 6 });
+    // Travelling west can leave it dated after today.
+    expect(plan({ ...changes, startedOn: '2026-07-07' }, { fixedMinute: 1200 })[0].date).toBe('2026-07-07');
+  });
+
   it('keeps nothing dated before quietUntil', () => {
     expect(plan({ quietUntil: '2026-07-09' })[0])
       .toMatchObject({ date: '2026-07-09', forDate: '2026-07-10' });

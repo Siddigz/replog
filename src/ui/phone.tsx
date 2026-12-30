@@ -4,15 +4,13 @@ import { AppState } from 'react-native';
 import { toLocal } from '../core/dates';
 import { askForNotifications, notificationsOn } from '../device/notifications';
 import { planReminders, quietUntil, remindAt } from '../device/reminders';
-import { keepReading } from '../view/live';
+import { keepPlanning } from '../view/planning';
 import { readReminderPlan, setTold, timeText, wasTold } from '../view/reminders';
 import { useApp } from './app';
 import { Toast } from './Toast';
 import type { Message } from './Toast';
 
 const HOUR_MS = 3_600_000;
-// Planning reads the whole history, so it stays out of the way of a set that was just logged.
-const PLAN_AFTER_MS = 1500;
 
 interface Phone {
   /** Asks to allow notifications, only the first time. */
@@ -38,24 +36,21 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let sent = '';
+    let turn = 0;
+    const plan = async () => {
+      const own = ++turn;
+      const next = await readPlan();
+      const text = JSON.stringify(next);
+      if (own !== turn || text === sent) return;
+      sent = text;
+      await planReminders(next);
+    };
     const isInFront = () => AppState.currentState === 'active';
-    const reading = keepReading(app.changes, async () => {
-      await new Promise<void>((resolve) => { setTimeout(resolve, PLAN_AFTER_MS); });
-      return readPlan();
-    }, {
-      value(plan) {
-        const text = JSON.stringify(plan);
-        // In the background, the daily reminders would start again without the owner having opened the app.
-        if (text === sent || !isInFront()) return;
-        sent = text;
-        // The next change or opening tries again.
-        planReminders(plan).catch(() => { sent = ''; });
-      },
-      error: () => {},
-    });
-    const listener = AppState.addEventListener('change', () => reading.show(isInFront()));
+    // The next change or opening tries again.
+    const planning = keepPlanning(app.changes, () => { plan().catch(() => { sent = ''; }); }, isInFront());
+    const listener = AppState.addEventListener('change', () => planning.show(isInFront()));
     return () => {
-      reading.stop();
+      planning.stop();
       listener.remove();
     };
   }, [app, readPlan]);
@@ -65,7 +60,7 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
       if (notificationsOn() || await wasTold(app.db, 'notifications')) return;
       const isAllowed = await askForNotifications();
       await setTold(app.db, 'notifications');
-      if (!isAllowed) setMessage({ text: 'No beep while locked. Turn on notifications in Settings.' });
+      if (!isAllowed) setMessage({ text: 'No countdown while locked. Turn on notifications in Settings.' });
     },
     async remindInOneHour() {
       const isAllowed = await askForNotifications();

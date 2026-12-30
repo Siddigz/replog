@@ -77,17 +77,37 @@ describe('the plan of reminders', () => {
     expect(planned((await read()).days)[0]).toMatchObject({ minute: 1200, title: 'Gym tomorrow?', text: '7 days since your last workout. Legs are due.' });
   });
 
-  it('is silent today after a workout today, and not for one without sets', async () => {
+  it('is silent today after a workout today', async () => {
     await pastWorkout(test, '2026-03-01');
     await settings(test.store).set('fixedMinute', 1200);
     const today = await test.store.put('workouts', { date: '2026-03-06', started_at: NOW });
-    let plan = await read();
-    expect(planned(plan.days)[0].date).toBe('2026-03-06');
-    expect(plan.startedAt).toBe(at('2026-03-01 18:00'));
     await addSet(test.store, today, NOW);
-    plan = await read();
+    const plan = await read();
     expect(planned(plan.days)[0].date).toBe('2026-03-09');
     expect(plan.startedAt).toBe(NOW);
+  });
+
+  it('is silent today as soon as a workout is started, and counts the days from the last one with sets', async () => {
+    await pastWorkout(test, '2026-03-01');
+    await settings(test.store).set('fixedMinute', 1200);
+    await test.store.put('workouts', { date: '2026-03-06', started_at: NOW });
+    const plan = await read();
+    expect(planned(plan.days)[0]).toMatchObject({ date: '2026-03-07', text: '6 days since your last workout. Legs are due.' });
+    expect(plan.startedAt).toBe(NOW);
+  });
+
+  it('leaves out a workout that ended without sets', async () => {
+    await pastWorkout(test, '2026-03-01');
+    await settings(test.store).set('fixedMinute', 1200);
+    await test.store.put('workouts', { date: '2026-03-06', started_at: NOW, ended_at: NOW });
+    const plan = await read();
+    expect(planned(plan.days)[0].date).toBe('2026-03-06');
+    expect(plan.startedAt).toBe(at('2026-03-01 18:00'));
+  });
+
+  it('knows that the very first workout was started', async () => {
+    await test.store.put('workouts', { date: '2026-03-06', started_at: NOW });
+    expect(await read()).toMatchObject({ days: [], startedAt: NOW });
   });
 
   it('has the day after for Tomorrow, also when none is planned then', async () => {

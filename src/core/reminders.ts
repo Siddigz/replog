@@ -11,6 +11,8 @@ export interface DayReminder extends Reminder { isDue: boolean; isPlanned: boole
 interface PlanInput {
   now: { date: LocalDate; minute: number }; workoutDates: LocalDate[];
   usual: UsualTime | null; settings: ReminderSettings; quietUntil: LocalDate | null;
+  /** The day of a workout in progress. It has no reminder, but only counts as a workout once it has a set. */
+  startedOn?: LocalDate | null;
 }
 
 export const DEFAULT_REMINDERS: ReminderSettings = { weeklyGoal: 3, daysOff: 3, fixedMinute: null };
@@ -58,10 +60,12 @@ export function planReminders(input: PlanInput): Reminder[] {
 }
 
 /** What each coming day would say, one after the other, with those of the plan marked. */
-export function remindersByDay({ now, workoutDates, usual, settings, quietUntil }: PlanInput): DayReminder[] {
+export function remindersByDay({ now, workoutDates, usual, settings, quietUntil, startedOn = null }: PlanInput): DayReminder[] {
   if (workoutDates.length === 0) return [];
   // Travelling west can leave a workout dated after today, which counts as today.
-  const workouts = new Set(workoutDates.map((date) => (date > now.date ? now.date : date)));
+  const notLater = (date: LocalDate) => (date > now.date ? now.date : date);
+  const workouts = new Set(workoutDates.map(notLater));
+  const silent = startedOn && notLater(startedOn);
   const lastWorkout = [...workouts].reduce((last, date) => (date > last ? date : last));
   const end = addDays(now.date, PLAN_DAYS);
 
@@ -95,7 +99,7 @@ export function remindersByDay({ now, workoutDates, usual, settings, quietUntil 
 
   const kept = ({ date, minute }: Pick<Reminder, 'date' | 'minute'>): boolean =>
     (date > now.date || (date === now.date && minute > now.minute))
-    && !workouts.has(date)
+    && !workouts.has(date) && date !== silent
     && (quietUntil === null || date >= quietUntil);
 
   const reminders: DayReminder[] = [];
