@@ -1,6 +1,5 @@
 // Finding an exercise by its name, by the name on a machine, or by a muscle.
 import { daysBetween, toLocal } from '../core/dates';
-import { GROUP_MUSCLES } from '../core/groups';
 import { isHome } from '../core/home';
 import { byName } from '../core/names';
 import type { Kind, LocalDate, Muscle } from '../core/types';
@@ -8,11 +7,14 @@ import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
 import { listGyms, placeOf, withoutHome } from './gyms';
 import type { Gym } from './gyms';
+import { musclesOf } from './muscleGroups';
+import type { Area } from './muscleGroups';
 import { capital, kindText, listText, machineNamer, musclesText } from './names';
 
 export interface Query {
   text: string;
-  muscles: readonly Muscle[];
+  /** A group stands for any of its muscles. */
+  muscles: readonly Area[];
   /** Without a gym everything is listed. */
   gymId: string | null;
   onlyHere: boolean;
@@ -41,15 +43,6 @@ export interface Results {
   /** At Home with nothing added. Everything is listed then, as without `onlyHere`. */
   isHomeEmpty: boolean;
 }
-
-/** In the order of the buttons: as on the plates, then the rest. */
-export const MUSCLES: readonly Muscle[] = [
-  ...Object.values(GROUP_MUSCLES).flat(), 'abdominals', 'lower back', 'traps', 'forearms', 'abductors', 'adductors', 'neck',
-];
-
-/** Chooses a muscle, or takes it off again. */
-export const toggled = (muscles: Muscle[], muscle: Muscle): Muscle[] =>
-  (muscles.includes(muscle) ? muscles.filter((one) => one !== muscle) : [...muscles, muscle]);
 
 /** A name without what a search ignores: case, accents, spaces, hyphens and apostrophes. */
 export const searchKey = (text: string): string =>
@@ -91,12 +84,13 @@ export async function find(
   const matches = (name: string | null | undefined) => name != null && searchKey(name).includes(wanted);
   const chosen = [...new Set(muscles)];
   const isSeveral = chosen.length > 1;
+  const hasGroup = chosen.some((area) => musclesOf(area).length > 1);
   const rows: { found: Found; isElsewhere: boolean; isMain: boolean; works: number; mainly: number; last: LocalDate; common: number }[] = [];
   for (const { id: exerciseId, name, kind, common, ...own } of exercises) {
     const primary = JSON.parse(own.primary_muscles) as Muscle[];
     const secondary = JSON.parse(own.secondary_muscles) as Muscle[];
-    const mainly = chosen.filter((muscle) => primary.includes(muscle)).length;
-    const works = chosen.filter((muscle) => primary.includes(muscle) || secondary.includes(muscle)).length;
+    const mainly = chosen.filter((area) => musclesOf(area).some((muscle) => primary.includes(muscle))).length;
+    const works = chosen.filter((area) => musclesOf(area).some((muscle) => primary.includes(muscle) || secondary.includes(muscle))).length;
     if (chosen.length > 0 && works === 0) continue;
     const isMainly = mainly === chosen.length;
 
@@ -110,7 +104,8 @@ export async function find(
       rows.push({
         found: {
           exerciseId, machineId, title,
-          detail: isMainly ? what : capital([...(type ? [type] : []), `mostly ${listText(primary)}`].join(', ')),
+          // Of a group it is not known yet which muscle.
+          detail: isMainly && !hasGroup ? what : capital([...(type ? [type] : []), `mostly ${listText(primary)}`].join(', ')),
           // Travelling west can leave a workout dated after today, which counts as today.
           daysAgo: last === undefined ? null : Math.max(0, daysBetween(last, today)),
         },
@@ -140,11 +135,14 @@ export async function find(
   };
 }
 
+const namesOf = (areas: readonly Area[]): string[] => [...new Set(areas)].map((area) => area.toLowerCase());
+
 /** Over the main results and over the little ones. */
 export function headings({ text, muscles }: Pick<Query, 'text' | 'muscles'>, isFound: boolean): { main: string; little: string } {
-  const [first, ...others] = new Set(muscles);
+  const [first, ...others] = namesOf(muscles);
   if (!first) return { main: !searchKey(text) ? 'All exercises' : isFound ? 'Found' : 'Nothing found', little: '' };
-  if (others.length === 0) return { main: `Mostly ${first}`, little: `Also a little ${first}` };
+  // Which muscle of a group it mostly works is on each row.
+  if (others.length === 0) return { main: musclesOf(muscles[0]).length > 1 ? capital(first) : `Mostly ${first}`, little: `Also a little ${first}` };
   const all = [first, ...others];
   return { main: capital(listText(all)), little: capital(listText(all, 'or')) };
 }
@@ -163,7 +161,7 @@ export function nothingText(
   if (main.length > 0) return null;
   const gym = isHomeEmpty ? null : only;
   const isAll = little.length + elsewhere.length === 0;
-  const [muscle, ...others] = new Set(muscles);
+  const [muscle, ...others] = namesOf(muscles);
   if (others.length > 0) {
     const place = gym !== null && (elsewhere.length > 0 || !searchKey(text)) ? ` at ${gym}` : '';
     const works = `works ${isAll ? 'any of them' : others.length === 1 ? 'both' : 'all of them'}`;
