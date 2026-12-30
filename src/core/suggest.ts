@@ -21,6 +21,7 @@ export interface SuggestInput extends Training {
   minWeight?: number | null;                                             // with no plates on, if it takes them
   pair?: number | null;                                                  // `pairFor` the bar, if it has one
   help?: boolean;                                                        // `canHaveHelp`: a weight below 0 is help
+  mostReps?: number;                                                     // to go up to at body weight
 }
 export interface PlannedSet { weight: number; reps: number }
 /**
@@ -248,7 +249,8 @@ export function suggestSets(input: SuggestInput): Suggestion {
     // again gets the rep, or nothing would ever change. Less than a quarter more comes from converting.
     const isRaised = sets[topIndex].weight - top.weight >= SMALLEST;
     const isAgain = top.suggestedReps !== null && before !== undefined && Math.abs(topWeight(before) - top.weight) < SMALLEST;
-    sets[topIndex].reps = isRaised && !isAgain ? top.reps : top.reps + 1;
+    const most = top.weight === 0 ? input.mostReps ?? Infinity : Infinity;
+    sets[topIndex].reps = isRaised && !isAgain ? top.reps : Math.max(top.reps, Math.min(top.reps + 1, most));
   }
   return result;
 }

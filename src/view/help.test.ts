@@ -228,6 +228,86 @@ describe('a suggestion for each side', () => {
     expect(done.added).toEqual([[25, 11], [25, 12], [30, 8], [30, 9], [30, 10]]);
   });
 
+  /** Ends the workout, with the next one two days later. */
+  const nextDay = async () => {
+    await test.store.put('workouts', { id, ended_at: test.clock.now });
+    test.clock.now += 2 * 86_400_000;
+    id = await startWorkout(test.store, test.clock.now, ZONE);
+  };
+
+  it('collects reps at body weight with help in turn with belt days, which go on by themselves', async () => {
+    await earlier('2026-03-01', [[50, 8]]);
+    await earlier('2026-03-03', [[-5, 12]]);
+    const done: Record<Side, unknown[]> = { added: [], help: [] };
+    const starts: Side[] = [];
+    for (let day = 0; day < 20; day++) {
+      const side = day % 2 === 0 ? 'added' : 'help';
+      const view = await read();
+      starts.push(view.sides!.start);
+      const { weight, reps } = suggestedOn(view, side);
+      done[side].push([weight, reps]);
+      await press({ side });
+      await nextDay();
+    }
+    expect(done.added).toEqual([[50, 9], [50, 10], [50, 11], [50, 12], [55, 8], [55, 9], [55, 10], [55, 11], [55, 12], [60, 8]]);
+    expect(done.help).toEqual([[0, 8], [0, 9], [0, 10], [0, 11], [0, 12], [0, 13], [0, 14], [0, 15], [0, 16], [0, 17]]);
+    // As the day before it.
+    expect(starts).toEqual(Array.from({ length: 20 }, (_, day) => (day % 2 === 0 ? 'help' : 'added')));
+  });
+
+  it('stops at 20 reps at body weight once there was a belt day, and never asks for fewer than were done', async () => {
+    await earlier('2026-02-20', [[50, 8]]);
+    await earlier('2026-03-01', [[0, 19]]);
+    expect(await both()).toEqual({ added: [50, 9], help: [0, 20] });
+    await earlier('2026-03-02', [[0, 20]]);
+    expect(await both()).toEqual({ added: [50, 9], help: [0, 20] });
+    await earlier('2026-03-03', [[0, 23]]);
+    expect(await both()).toEqual({ added: [50, 9], help: [0, 23] });
+  });
+
+  it('starts with Help after a day with only body weight once there was a belt day', async () => {
+    await earlier('2026-03-01', [[50, 8]]);
+    await earlier('2026-03-03', [[0, 12]]);
+    expect(await read()).toMatchObject({ suggestion: { weight: 0, reps: 13 }, sides: { start: 'help', other: { weight: 50, reps: 9 } } });
+  });
+
+  it('still has the belt weight after sets at body weight today', async () => {
+    await earlier('2026-03-01', [[50, 8], [50, 7]]);
+    await earlier('2026-03-03', [[0, 12]]);
+    await press();
+    expect((await both()).added).toEqual([50, 9]);
+    await press({ side: 'added' });
+    expect((await both()).added).toEqual([50, 7]);
+    // An easier one at the end is part of the day.
+    await press({ side: 'added', weight: 0, reps: 6 });
+    expect((await both()).added).toEqual([0, 6]);
+  });
+
+  it('stays on the side of the last set today, unless last time changed there', async () => {
+    await earlier('2026-03-01', [[0, 8], [25, 6]]);
+    await earlier('2026-03-03', [[-20, 10], [-20, 10], [0, 12]]);
+    const start = async () => (await read()).sides!.start;
+    expect(await start()).toBe('help');
+    await press();
+    await press();
+    expect(await start()).toBe('help');
+    await press({ side: 'added', weight: 25, reps: 6 });
+    expect(await start()).toBe('added');
+  });
+
+  it('changes sides where last time did, also over body weight', async () => {
+    await earlier('2026-03-03', [[25, 5], [0, 8], [-50, 8], [-50, 8]]);
+    const starts: Side[] = [];
+    for (let i = 0; i < 5; i++) {
+      starts.push((await read()).sides!.start);
+      await press();
+    }
+    expect(starts).toEqual(['added', 'added', 'help', 'help', 'help']);
+    // Then the next one is where the last set was, whatever last time had before.
+    await press({ side: 'added', weight: 25, reps: 3 });
+    expect((await read()).sides!.start).toBe('added');
+  });
+
   it('comes from help over body weight to added weight, also behind an easier set', async () => {
     await earlier('2026-03-01', [[-20, 10], [-5, 12]]);
     await press();
