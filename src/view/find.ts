@@ -5,7 +5,7 @@ import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
 import { currentGym, listGyms } from './gyms';
 import type { Gym } from './gyms';
-import { KINDS, capital, listText, machineNamer, musclesText } from './names';
+import { byName, KINDS, capital, listText, machineNamer, musclesText } from './names';
 
 export interface Query {
   text: string;
@@ -111,7 +111,7 @@ export async function find(
 
   // What was done last comes first, then the most common.
   rows.sort((a, b) => (a.last === b.last ? 0 : a.last > b.last ? -1 : 1)
-    || a.common - b.common || a.found.title.localeCompare(b.found.title, 'en'));
+    || a.common - b.common || byName(a.found.title, b.found.title));
   const of = (part: keyof Results) => rows.filter((row) => row.part === part).map(({ found }) => found);
   return { main: of('main'), little: of('little'), elsewhere: of('elsewhere') };
 }

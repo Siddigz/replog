@@ -8,7 +8,7 @@ import { searchKey } from './find';
 import { listGyms } from './gyms';
 import { answerSame, askAbout, askSame, differentAt, differentId, isOld, placeAt, settingsOf } from './machines';
 import type { Of, SameQuestion } from './machines';
-import { capital, listText, plain } from './names';
+import { byName, capital, listText, plain } from './names';
 import { Refused } from './refused';
 import { settings } from './settings';
 
@@ -92,11 +92,11 @@ export async function readGym(
   }
 
   const wanted = searchKey(text);
-  const matches = (name: string | null) => name !== null && searchKey(name).includes(wanted);
+  const matches = (name: string | null) => name !== null && (wanted === '' || searchKey(name).includes(wanted));
   const muscles: readonly Muscle[] | null = group && PART_MUSCLES[group];
   const yours: GymRow[] = [];
   const others: GymRow[] = [];
-  for (const { id: exerciseId, name, kind, custom, primary_muscles } of exercises.sort((a, b) => a.common - b.common || a.name.localeCompare(b.name, 'en'))) {
+  for (const { id: exerciseId, name, kind, custom, primary_muscles } of exercises.sort((a, b) => a.common - b.common || byName(a.name, b.name))) {
     const primary = JSON.parse(primary_muscles) as Muscle[];
     if (muscles && !primary.some((muscle) => muscles.includes(muscle))) continue;
     const row = (machineId: string | null, more: Partial<GymRow>): GymRow => ({
@@ -117,7 +117,7 @@ export async function readGym(
     const isMarked = isShown.has(exerciseId) && !own.some((id) => here.has(id));
     if (usesMachines(kind) ? (own.length === 0 || isMarked) && matches(name) : wanted && matches(name)) others.push(row(null, {}));
   }
-  yours.sort((a, b) => a.title.localeCompare(b.title, 'en') || a.elsewhere.join().localeCompare(b.elsewhere.join(), 'en'));
+  yours.sort((a, b) => byName(a.title, b.title) || byName(a.elsewhere.join(), b.elsewhere.join()));
   return { name: gym.name, yours, others };
 }
 
@@ -203,7 +203,7 @@ export interface MachineType { id: string; name: string }
 /** The exercises that are done on a machine or at a cable, the most common first. */
 export async function machineTypes(store: Store): Promise<MachineType[]> {
   return (await store.list<ExerciseRow>('exercises')).filter(({ kind }) => usesMachines(kind))
-    .sort((a, b) => a.common - b.common || a.name.localeCompare(b.name, 'en')).map(({ id, name }) => ({ id, name }));
+    .sort((a, b) => a.common - b.common || byName(a.name, b.name)).map(({ id, name }) => ({ id, name }));
 }
 
 /** Those that a search finds, with the ones closest to the name on the machine first. */

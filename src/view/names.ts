@@ -5,6 +5,9 @@ import { MONTHS } from './charts';
 
 export const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
+/** For sorting by name. One for all, since a phone takes long to make one for each comparison. */
+export const byName = new Intl.Collator('en').compare;
+
 export const KINDS: { key: Kind; text: string }[] = [
   { key: 'barbell', text: 'Barbell' }, { key: 'dumbbell', text: 'Dumbbell' }, { key: 'machine', text: 'Machine' },
   { key: 'cable', text: 'Cable' }, { key: 'bodyweight', text: 'Body weight' }, { key: 'other', text: 'Other' },

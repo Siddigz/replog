@@ -6,7 +6,7 @@ import type { MachineName, Store } from '../data/store';
 import { addToSets, loadedSets, takeOffSets } from './emptyWeight';
 import type { AddedWeight } from './emptyWeight';
 import { isOld, lastOn } from './machines';
-import { capital, listText, plain } from './names';
+import { byName, capital, listText, plain } from './names';
 import { settings } from './settings';
 
 const WITHOUT_NAME = 'Without a name';
@@ -118,7 +118,7 @@ export async function joinable(store: Store, machineId: string): Promise<JoinOpt
   const others = machines.filter(({ id, exercise_id }) => exercise_id === exerciseId && id !== own.id && names.get(id)?.id === id)
     .map(({ id }) => names.get(id)!);
   const isAlike = ({ name }: MachineName) => name !== null && own.name !== null && plain(name) === plain(own.name);
-  others.sort((a, b) => Number(isAlike(b)) - Number(isAlike(a)) || (a.name ?? '').localeCompare(b.name ?? '', 'en'));
+  others.sort((a, b) => Number(isAlike(b)) - Number(isAlike(a)) || byName(a.name ?? '', b.name ?? ''));
   return Promise.all(others.map(async ({ id, name, gyms }) => {
     const last = await lastOn(store, { exerciseId, machineId: id }, unit);
     const place = gyms.length > 0 ? [`at ${listText(gyms)}`] : isOld({ id }) ? ['from FitNotes'] : [];
@@ -173,5 +173,5 @@ export async function deletedMachines(store: Store): Promise<JoinOption[]> {
     // One joined into another comes back with that one. One without a name or sets was only made by a mistake.
     if (!deleted || end !== id || !exercise || !usesMachines(exercise.kind) || (name === null && !used.has(id))) return [];
     return [{ id, name: name ?? WITHOUT_NAME, detail: capital([exercise.name, ...(gyms.length > 0 ? [`at ${listText(gyms)}`] : [])].join(', ')) }];
-  }).sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  }).sort((a, b) => byName(a.name, b.name));
 }
