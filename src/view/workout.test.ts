@@ -289,7 +289,7 @@ describe('ending', () => {
     expect(await saved()).toMatchObject({ ended_at: NOW + 5 * MINUTE });
   });
 
-  it('after 2 hours without a set it is no longer open, and its kind of day stays', async () => {
+  it('after 2 hours without a set it is no longer open, and its focus stays', async () => {
     await log('bench');
     const lastSet = test.clock.now;
     expect(await stillOpen(test.store, id, lastSet + 119 * MINUTE)).toMatchObject({ id, gym_id: gymA, last_set_at: lastSet });

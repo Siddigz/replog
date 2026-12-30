@@ -136,7 +136,7 @@ export function dayText({ focus, gymName }: Pick<Workout, 'focus' | 'gymName'>):
   return gymName === null ? day : `${day} at ${gymName}`;
 }
 
-/** Null is any kind of day. */
+/** Null is any. */
 export function setFocus(store: Store, workoutId: string, focus: Focus | null, now: number): Promise<void> {
   return store.transaction(async (inside) => {
     if (await stillOpen(inside, workoutId, now)) await inside.put('workouts', { id: workoutId, focus });

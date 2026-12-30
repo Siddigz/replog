@@ -133,7 +133,7 @@ export default function Pieces() {
             />
             <ExerciseRow exerciseId="Triceps_Pushdown" title="Triceps pushdown" lines={['Triceps', '4 days ago']} onPress={none} />
             <ExerciseRow exerciseId="Butterfly" title="Pec fly" lines={['Chest', '6 days ago']} onPress={none} />
-            <Button kind="find" icon="search" text="Find another exercise" onPress={none} />
+            <Button kind="tool" icon="search" text="Find another exercise" onPress={none} />
           </View>
           <Card>
             <Text kind="strong" size={19}>{called('Bench press')}</Text>

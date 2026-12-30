@@ -29,7 +29,7 @@ consistently and lifting heavier over time.
 | Parts of the screen | Written for this app | A ready-made set: it would have to be restyled piece by piece to match the design |
 | Tapping the body figure | Counts for the closest muscle | Only an exact hit: some muscles are smaller than a fingertip |
 | Muscle groups | Five on screen, tracked one by one underneath | Biceps and triceps apart: too much to read. Tracking only five: a triceps day would count for biceps |
-| Kind of day | Optional buttons such as Push, Pull and Legs | Saved routines: setup to keep up to date, and machines differ between gyms |
+| Today's focus | Optional buttons such as Push, Pull and Legs | Saved routines: setup to keep up to date, and machines differ between gyms |
 | Days on a suggestion | Since that exercise was done | Since its muscle was trained: the plates above already show that |
 | Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |
 | What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |
@@ -47,6 +47,7 @@ consistently and lifting heavier over time.
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
 | Weight and reps | Always at the same place, right above Log set; only the sets above them scroll | Scrolling with the rest: after many sets they would be out of sight |
 | Weight of a machine without plates | When older sets did not include it, it is added to those sets once, with Undo | Adding it each time they are read: it went wrong when machines were joined or a workout moved, and was missing from exports |
+| Weight of a bar | Always 45 lb (20 kg), or 20 lb for an EZ bar | A setting: it never differs, and it was one more line to read |
 | Settings entered before the first set | The machine from FitNotes is still offered after that set, and gets those settings | Making no offer: the old sets would stay apart |
 | Searching at a gym | What other gyms have comes last, under its own heading | Hiding it: a machine that is new at this gym would seem to be missing |
 | Opening an exercise without a workout | Asks to start one | Starting it at once: just looking would count as a workout |

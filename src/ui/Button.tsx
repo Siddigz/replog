@@ -23,11 +23,6 @@ const kinds = {
   other: { ink: 'text', size: 19, box: { minHeight: 62, borderRadius: 16, backgroundColor: colours.button } },
   add: { ink: 'onRed', icon: 22, box: { minHeight: 52, borderRadius: 14, backgroundColor: colours.red } },
   tool: { ink: 'text', icon: 20, box: { minHeight: 54, borderRadius: 14, paddingHorizontal: 8, backgroundColor: colours.card } },
-  /** Looks like the search box that it leads to. */
-  find: {
-    ink: 'text', icon: 22,
-    box: { minHeight: 52, borderRadius: 14, borderWidth: 2, borderColor: colours.line, justifyContent: 'flex-start', gap: 10 },
-  },
   pill: { ink: 'text', box: { minHeight: 48, borderRadius: 24, paddingHorizontal: 20, backgroundColor: colours.card } },
   small: { ink: 'text', box: { minHeight: 38, borderRadius: 19, paddingVertical: 4, backgroundColor: colours.card } },
   outline: { ink: 'text', box: { minHeight: 48, borderRadius: 24, borderWidth: 2, borderColor: colours.steel } },

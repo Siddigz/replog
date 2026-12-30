@@ -116,9 +116,9 @@ export default function WorkoutScreen() {
                 />
               );
             })}
-            {next.length === 0 && <Text colour="quiet">Nothing left to suggest for this kind of day.</Text>}
+            {next.length === 0 && <Text colour="quiet">Nothing left to suggest{focus && ' for today’s focus'}.</Text>}
             {gymId === null && <Text colour="quiet">{noGymText(hasGyms, 'get its machines here too')}</Text>}
-            <Button kind="find" icon="search" text="Find another exercise" onPress={() => { void go('/find'); }} />
+            <Button kind="tool" icon="search" text="Find another exercise" onPress={() => { void go('/find'); }} />
           </View>
         </View>
 

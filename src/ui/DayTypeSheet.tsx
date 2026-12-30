@@ -5,7 +5,7 @@ import { Row } from './Card';
 import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
-/** The kinds of day that have no button of their own. */
+/** Those that have no button of their own. */
 export const MORE_DAYS: { focus: Focus; text: string }[] = [
   { focus: 'upper', text: 'Upper' }, { focus: 'arms', text: 'Arms' }, { focus: 'core', text: 'Core' }, { focus: 'full', text: 'Full body' },
 ];
@@ -14,7 +14,7 @@ interface DayTypeSheetProps { open: boolean; chosen: Focus | null; onChoose(focu
 
 export function DayTypeSheet({ open, chosen, onChoose, onClose }: DayTypeSheetProps) {
   return (
-    <Sheet title="Kind of day" open={open} onClose={onClose}>
+    <Sheet title="Today’s focus" open={open} onClose={onClose}>
       <View>
         {MORE_DAYS.map(({ focus, text }) => (
           <Press key={focus} onPress={() => onChoose(focus)} accessibilityState={{ selected: focus === chosen }}>
