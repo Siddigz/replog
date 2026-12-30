@@ -114,7 +114,8 @@ const singular = (word: string): string => (/[^s]s$/.test(word) && word.length >
 const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '');
 const letters = (text: string): string => text.toLowerCase().replace(/0/g, 'o').replace(/[^\p{L}\p{N}]/gu, '');
 const plainWords = (text: string): string => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
-const terms = (text: string): Set<string> => new Set(plainWords(text).split(' ').filter(Boolean).map(singular).map((word) => SAME[word] ?? word));
+/** The words that count, with "pull-over" as "pullover". */
+const terms = (text: string): Set<string> => new Set(plainWords(text).replace(/\b(pull|push|chin|dead|kick) (over|down|up|lift|back)(?=s?\b)/g, '$1$2').split(' ').filter(Boolean).map(singular).map((word) => SAME[word] ?? word));
 
 /** Whether they are as long and differ in one letter at most. */
 function isNear(a: string, b: string): boolean {
@@ -179,8 +180,18 @@ function cleaned(text: string, known: Set<string>): string {
     .filter((word) => /^\d\d°$/.test(word) || !/\d/.test(word)).join(' ');
 }
 
-/** Words that were read apart but stand close together on one line, from the top down. */
+const endsWell = (text: string): boolean => isIn(EXERCISES, parts(text).at(-1) ?? '');
+const inOneColumn = (a: LabelLine, b: LabelLine): boolean => Math.min(a.right, b.right) > Math.max(a.left, b.left);
+const isMuscles = (text: string): boolean => parts(text).every((part) => isIn(MUSCLES, part) || part === 'and' || part === 'et');
+
+/** Words that were read apart but stand together on one line, from the top down. */
 function joined(lines: LabelLine[]): LabelLine[] {
+  const french = lines.filter(({ text }) => text.split(' ').some(isFrench));
+  // "Extension" can be French, when "des mollets" is under it and not under what stands beside it.
+  const goesOnInFrench = (one: LabelLine, other: LabelLine) => parts(one.text).every((part) => isIn(BOTH, part))
+    && french.some((line) => Math.abs(line.y - one.y) < one.height * 2 && inOneColumn(line, one) && !inOneColumn(line, other));
+  const isOneName = (last: LabelLine, line: LabelLine) => !endsWell(last.text) && (!isMuscles(last.text) || isIn(EXERCISES, parts(line.text)[0]))
+    && !goesOnInFrench(last, line) && !goesOnInFrench(line, last);
   const rows: LabelLine[][] = [];
   for (const line of [...lines].sort((a, b) => a.y - b.y)) {
     const row = rows.at(-1);
@@ -189,10 +200,12 @@ function joined(lines: LabelLine[]): LabelLine[] {
   }
   return rows.flatMap((row) => {
     const whole: LabelLine[] = [];
+    const isEnglish = !row.some((line) => french.includes(line));
     for (const line of row.sort((a, b) => a.left - b.left)) {
       const last = whole.at(-1);
-      // What stands further apart is another column.
-      if (!last || line.left - last.right > Math.min(line.height, last.height) * 0.7) whole.push({ ...line });
+      // What stands further apart is another column. French can stand closer to English than the words of one name do.
+      const most = last && isEnglish && isOneName(last, line) ? 1.2 : 0.7;
+      if (!last || line.left - last.right > Math.min(line.height, last.height) * most) whole.push({ ...line });
       else Object.assign(last, { text: `${last.text} ${line.text}`, right: Math.max(last.right, line.right), height: Math.max(last.height, line.height) });
     }
     return whole;
@@ -203,7 +216,6 @@ const isSame = (a: string, b: string): boolean => {
   const [one, other] = [terms(a), terms(b)];
   return one.size === other.size && [...one].every((word) => other.has(word));
 };
-const endsWell = (text: string): boolean => isIn(EXERCISES, parts(text).at(-1) ?? '');
 const JOINS = new Set(['a', 'au', 'aux', 'd', 'de', 'des', 'du', 'pour']);
 
 interface Row extends LabelLine { language: 'english' | 'french' | 'both' }
@@ -213,8 +225,9 @@ function languages(row: LabelLine, known: Set<string>): Row[] {
   const isEnglish = (word: string) => !isFrench(word) && parts(word).some((part) => isIn(known, part) && !isIn(BOTH, part));
   const cut = (words: string[]): { words: string[]; language: Row['language'] }[] => {
     if (words.length === 0) return [];
-    // "Hip abduction abduction des hanches".
-    const twice = words.findIndex((word, at) => at > 0 && parts(word).length > 0 && parts(word).join() === parts(words[at - 1]).join());
+    // "Hip abduction abduction des hanches", or "pullover pull-over".
+    const twice = words.findIndex((word, at) => at > 0 && parts(word).length > 0
+      && (parts(word).join() === parts(words[at - 1]).join() || isSame(words.slice(0, at).join(' '), words.slice(at).join(' '))));
     if (twice > 0) return [...cut(words.slice(0, twice)), ...cut(words.slice(twice))];
     const french = words.map(isFrench);
     const english = words.map(isEnglish);
@@ -260,7 +273,6 @@ function languages(row: LabelLine, known: Set<string>): Row[] {
   return found.filter(({ text }) => text.split(' ').filter((word) => /\p{L}/u.test(word)).length <= 6 && /\p{L}{2}/u.test(text));
 }
 
-const inOneColumn = (a: LabelLine, b: LabelLine): boolean => Math.min(a.right, b.right) > Math.max(a.left, b.left);
 const isAsLarge = (a: LabelLine, b: LabelLine): boolean => Math.min(a.height, b.height) / Math.max(a.height, b.height) >= 0.7;
 
 /** The rows of the language to take the name from, which is English where there is any. */
@@ -278,8 +290,6 @@ function inOneLanguage(rows: Row[], known: Set<string>): { rows: Row[]; isEnglis
     || rest.some((text) => !isMuscles(text) && parts(text).some((part) => isIn(known, part) && !isIn(BOTH, part)));
   return { rows: sorted.filter(({ language }) => language !== (isEnglish ? 'french' : 'english')), isEnglish };
 }
-
-const isMuscles = (text: string): boolean => parts(text).every((part) => isIn(MUSCLES, part) || part === 'and' || part === 'et');
 
 /** The rows as one name. A row in capitals gets them only at the start of its words, and French only at the start. */
 function written(rows: string[], isEnglish: boolean): string {
@@ -337,14 +347,20 @@ export function readLabel<T extends { name: string }>(lines: LabelLine[], types:
   const best = rows.filter((row) => !isList(row)).reduce<LabelLine | null>((most, row) => (most && weight(most) >= weight(row) ? most : row), null);
   if (!best) return null;
 
+  // One part of the body over what is no name yet, such as "supported row" or "ham raise".
+  const isRest = (row: LabelLine, next: LabelLine) => {
+    const [first] = parts(next.text);
+    return MUSCLES.has(parts(row.text).join(' ')) && (first === 'supported' || first === 'ham' || !isIn(known, first)) && rows.filter(isExercise).length === 1;
+  };
+
   // The lines around it that are about as large, but no brand that is not in the list.
   const name = [best];
   const belongs = (row: LabelLine | undefined, next: LabelLine, isAbove: boolean): row is LabelLine => {
     if (!row || !isAsLarge(row, best) || isKnown(row) !== isKnown(best)) return false;
     const between = all.filter((one) => !rows.some(({ y }) => y === one.y) && (one.y - row.y) * (one.y - next.y) < 0).length;
     if (Math.abs(row.y - next.y) >= best.height * (2 + between * 1.5)) return false;
-    // "Chest" over "press", or "jambes" under "presse à".
-    if (isList(row)) return isEnglish ? isAbove && isIn(NEEDS_MUSCLE, parts(next.text)[0]) : !isAbove && (JOINS.has(parts(next.text).at(-1)!) || parts(next.text).length === 1);
+    // "Chest" over "press" or "supported row", or "jambes" under "presse à".
+    if (isList(row)) return isEnglish ? isAbove && (isIn(NEEDS_MUSCLE, parts(next.text)[0]) || isRest(row, next)) : !isAbove && (JOINS.has(parts(next.text).at(-1)!) || parts(next.text).length === 1);
     const [more, sofar] = [terms(row.text), terms(name.map(({ text }) => text).join(' '))];
     return ![...more].every((word) => sofar.has(word));
   };

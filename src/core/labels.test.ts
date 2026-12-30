@@ -99,6 +99,57 @@ describe('the name on a label', () => {
   });
 });
 
+describe('the parts of a name', () => {
+  /** Beside each other, with this many times their height between them. */
+  const beside = (gap: number, y: number, ...texts: string[]): LabelLine[] => {
+    let left = 100;
+    return texts.map((text) => {
+      const line = at(text, left, y);
+      left = line.right + gap * 80;
+      return line;
+    });
+  };
+  const nameIn = (...lines: LabelLine[]) => readLabel(lines, types)?.name;
+
+  it('go together when they stand wide apart', () => {
+    for (const gap of [0.3, 0.8, 1, 1.1]) {
+      expect(nameIn(...beside(gap, 100, 'LEG', 'PRESS'))).toBe('Leg Press');
+      expect(nameIn(...beside(gap, 100, 'LAT', 'PULLDOWN'))).toBe('Lat Pulldown');
+      expect(nameIn(...beside(gap, 100, 'SEATED', 'CALF', 'RAISE'))).toBe('Seated Calf Raise');
+    }
+    expect(nameIn(...beside(1, 100, 'LEG', 'EXTENSION'), at('EXTENSION DES JAMBES', 100, 210))).toBe('Leg Extension');
+  });
+
+  it('do not when they are another name, a list of muscles, or French', () => {
+    expect(nameIn(...beside(1, 100, 'LEG PRESS', 'QUADS'))).toBe('Leg Press');
+    expect(nameIn(...beside(1, 100, 'QUADS', 'LEG PRESS'))).toBe('Leg Press');
+    expect(nameIn(...beside(1, 100, 'LEG PRESS', 'CALF RAISE'))).toBe('Leg Press');
+    expect(nameIn(...beside(1, 100, 'LEG PRESS', 'PRESSE À JAMBES'))).toBe('Leg Press');
+    expect(nameIn(...beside(1, 100, 'CALF', 'EXTENSION'), at('RAISE', 100, 210), at('DES MOLLETS', 380, 210))).toBe('Calf Raise');
+    expect(nameIn(...beside(1, 100, 'EXTENSION', 'CALF'), at('DES MOLLETS', 60, 210), at('RAISE', 576, 210))).toBe('Calf Raise');
+  });
+
+  it('have the part of the body above them, unless that is a list', () => {
+    expect(nameOf(['CHEST', 80], ['SUPPORTED ROW', 80])).toBe('Chest Supported Row');
+    expect(nameOf(['GLUTE', 80], ['HAM RAISE', 80])).toBe('Glute Ham Raise');
+    expect(nameOf(['CHEST', 80], ['SEATED ROW', 80])).toBe('Seated Row');
+    expect(nameOf(['BACK', 80], ['CHEST SUPPORTED ROW', 80])).toBe('Chest Supported Row');
+    expect(nameOf(['GLUTES', 80], ['SUPPORTED ROW', 80])).toBe('Supported Row');
+    expect(nameOf(['LEG PRESS', 80], ['CHEST', 80], ['SUPPORTED ROW', 60])).toBe('Leg Press');
+  });
+
+  it('are there once when one word is also written as two', () => {
+    for (const other of ['PULL-OVER', 'PULL OVER']) {
+      for (const [one, two] of [['PULLOVER', other], [other, 'PULLOVER']]) {
+        expect(nameOf([one, 80], [two, 80])).toMatch(/^Pull-?\s?over$/i);
+        expect(nameOf([`${one} / ${two}`, 80])).toBe('Pullover');
+        for (const gap of [0.3, 1, 5]) expect(nameIn(...beside(gap, 100, one, two))).toBe('Pullover');
+      }
+    }
+    expect(nameOf(['PULL-OVER', 80])).toBe('Pull-Over');
+  });
+});
+
 describe('the likely types', () => {
   it('finds the type first', () => {
     for (const [name, type] of [
