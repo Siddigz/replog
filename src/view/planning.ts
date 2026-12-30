@@ -10,9 +10,9 @@ const AFTER_MS = 1500;
  * Calls `plan` a while after opening and after the last of a burst of changes, or at once when the app is left before
  * that: timers stand still in the background. What changes in the background waits for `show(true)`, since nobody has
  * opened the app then, and planning would start the daily reminders again. A plan that is being made when the app is left
- * goes on without its pauses.
+ * goes on without its pauses. One that failed is made again after the next change or when the app is opened.
  */
-export function keepPlanning(changes: Changes, plan: (pause: Pause) => void, isOpen: boolean): { stop(): void; show(inFront: boolean): void } {
+export function keepPlanning(changes: Changes, plan: (pause: Pause) => Promise<void>, isOpen: boolean): { stop(): void; show(inFront: boolean): void } {
   let isInFront = isOpen;
   let isOld = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,7 +41,7 @@ export function keepPlanning(changes: Changes, plan: (pause: Pause) => void, isO
     clearTimeout(timer);
     if (!isOld) return;
     isOld = false;
-    plan(pause);
+    plan(pause).catch(() => { isOld = true; });
   };
   const planSoon = () => {
     clearTimeout(timer);
@@ -69,5 +69,30 @@ export function keepPlanning(changes: Changes, plan: (pause: Pause) => void, isO
       goOn();
       planNow();
     },
+  };
+}
+
+/**
+ * Makes a plan and sends it, unless a later one was begun meanwhile or it is what was sent last. Two are made at once when
+ * a set is logged during a pause of the first and the app is left at once.
+ */
+export function sendNewest<Plan>(
+  { read, send }: { read(pause: Pause): Promise<Plan>; send(plan: Plan): Promise<void> },
+): (pause: Pause) => Promise<void> {
+  let sent: string | null = null;
+  let turn = 0;
+  return async (pause) => {
+    const own = ++turn;
+    try {
+      const plan = await read(pause);
+      const text = JSON.stringify(plan);
+      if (own !== turn || text === sent) return;
+      sent = text;
+      await send(plan);
+    } catch (error) {
+      if (own !== turn) return;
+      sent = null;
+      throw error;
+    }
   };
 }

@@ -47,8 +47,8 @@ export function onSide<S extends { weight: number }>(
     .filter(({ sets }, i) => sets.some(isOwn) || first === -1 || i < first || (side === 'help' && !sets.some(isOther)))
     .map((session) => ({ ...session, sets: session.sets.filter((set) => !isOther(set)) }))
     .filter(({ sets }) => sets.length > 0);
-  // Of a warm-up today, only as many sets as the plan has are part of it. After added weight they are easier sets of it.
-  const isWarmUp = today.some(isOther) || (side === 'added' && first !== -1);
+  // Of a warm-up today, only as many sets as the plan has are part of it. The others, such as a first one at body weight, use up none of it.
+  const isWarmUp = today.some(isOther) || first !== -1;
   let planned = isWarmUp ? own.at(-1)?.sets.filter(({ weight }) => weight === 0).length ?? 0 : Infinity;
   return {
     history: own,

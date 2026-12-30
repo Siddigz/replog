@@ -83,6 +83,18 @@ describe('the plan of reminders', () => {
     expect(planned((await read()).days)[0]).toMatchObject({ minute: 1200, title: 'Gym tomorrow?', text: '7 days since your last workout. Chest is due.' });
   });
 
+  it('does not let workouts in another time zone set the usual time, but still knows when they began', async () => {
+    // In the evening far to the east, which was early on the day before here.
+    for (const day of ['23', '24', '25', '26', '27']) {
+      const time = at(`2026-02-${day} 04:00`) - 24 * 3_600_000;
+      const id = await test.store.put('workouts', { date: `2026-02-${day}`, started_at: time, ended_at: time });
+      await addSet(test.store, id, time);
+    }
+    const plan = await read();
+    expect(planned(plan.days)[0]).toMatchObject({ minute: 1200, title: 'Gym tomorrow?' });
+    expect(plan.busyAt).toBe(at('2026-02-26 04:00'));
+  });
+
   it('is silent today after a workout today', async () => {
     await pastWorkout(test, '2026-03-01');
     await settings(test.store).set('fixedMinute', 1200);

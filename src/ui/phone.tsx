@@ -4,8 +4,7 @@ import { AppState } from 'react-native';
 import { toLocal } from '../core/dates';
 import { askForNotifications, notificationsOn, remindersOn } from '../device/notifications';
 import { planReminders, quietUntil, remindAt } from '../device/reminders';
-import { keepPlanning } from '../view/planning';
-import type { Pause } from '../view/planning';
+import { keepPlanning, sendNewest } from '../view/planning';
 import { readOnce, readReminderPlan, setTold, timeText, wasTold } from '../view/reminders';
 import { useApp } from './app';
 import { Toast } from './Toast';
@@ -34,19 +33,11 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState<Message | null>(null);
 
   useEffect(() => {
-    let sent = '';
-    let turn = 0;
-    const plan = async (pause: Pause) => {
-      const own = ++turn;
-      const next = await readReminderPlan(app.store, app.now(), app.timeZone, quietUntil(), pause);
-      const text = JSON.stringify(next);
-      if (own !== turn || text === sent) return;
-      sent = text;
-      await planReminders(next);
-    };
+    const plan = sendNewest({
+      read: (pause) => readReminderPlan(app.store, app.now(), app.timeZone, quietUntil(), pause), send: planReminders,
+    });
     const isInFront = () => AppState.currentState === 'active';
-    // The next change or opening tries again.
-    const planning = keepPlanning(app.changes, (pause) => { plan(pause).catch(() => { sent = ''; }); }, isInFront());
+    const planning = keepPlanning(app.changes, plan, isInFront());
     const listener = AppState.addEventListener('change', () => planning.show(isInFront()));
     return () => {
       planning.stop();

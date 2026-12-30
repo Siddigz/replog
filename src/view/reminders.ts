@@ -89,7 +89,9 @@ export async function readReminderPlan(
   ]);
   // Imported ones have a made-up time, so only their days count.
   const own = starts.filter(({ imported }) => !imported).slice(-RECENT_STARTS);
-  const usual = usualTime(own.map((start) => toLocal(start.started_at, timeZone).minute));
+  // One from another time zone has another time here, as in the stats.
+  const usual = usualTime(own.map((start) => ({ date: start.date, local: toLocal(start.started_at, timeZone) }))
+    .filter(({ date, local }) => local.date === date).map(({ local }) => local.minute));
   // They come oldest first. Only the last one and those of this week matter.
   const dates = starts.map(({ date }) => date).filter((date, i) => i === starts.length - 1 || date >= mondayOf(today.date));
   const days = isOn

@@ -212,7 +212,7 @@ function nextSet({ exerciseId, side, canAdd, history, today, training, setup, pa
   return {
     suggestion: next && { weight: round(next.weight, 2), reps: next.reps },
     reason: isAsPlanned ? reasonText(plan, {
-      muscles, less, side: side === 'help' ? 'help' : 'added weight', target: target === null ? undefined : targetText(exerciseId, round(target, 1), unit),
+      muscles, less, target: target === null ? undefined : targetText(exerciseId, round(target, 1), unit),
       isRounded: done.some((set, i) => round(shown(set), 2) !== round(plan.sets[i].weight, 2)),
     }) : null,
     last: done.map(({ weight, reps, converted }) => ({
@@ -268,15 +268,17 @@ const UPPER_BACK: readonly Muscle[] = ['lats', 'middle back', 'traps'];
  */
 export function reasonText(
   { mode, daysAway, rested }: Reason<string>,
-  { less, muscles, side, target, isRounded = false }: { less: string | null; muscles: Muscle[]; side?: string; target?: string; isRounded?: boolean },
+  { less, muscles, target, isRounded = false }: { less: string | null; muscles: Muscle[]; target?: string; isRounded?: boolean },
 ): string | null {
   if (mode === 'guess') return 'A guess from another machine';
   if (mode === 'comeback') return `Building back up to ${target}`;
   if (mode !== 'lighter' && mode !== 'repeat') return null;
   const what = less === null ? `${isRounded ? 'About the same' : 'Same'} as last time` : `${less} today`;
   // Every break is longer than two weeks.
-  const weeks = `after ${Math.round(daysAway! / 7)} weeks`;
-  if (rested === 'side') return `${what}, ${weeks} without ${side}`;
+  const long = `${Math.round(daysAway! / 7)} weeks`;
+  const weeks = `after ${long}`;
+  // Short, since the boxes below have the name of the side.
+  if (rested === 'side') return less === null ? `${what}, ${long} ago` : `${what}, ${weeks}`;
   if (rested === 'exercise') return `${what}, ${weeks} without this exercise`;
   if (less === null || less === 'Fewer reps') return `${what}, ${weeks} off`;
   // Breaks count these as one muscle.

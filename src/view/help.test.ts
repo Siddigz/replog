@@ -194,7 +194,7 @@ describe('a suggestion for each side', () => {
     await earlier('2026-01-20', [[25, 6]]);
     for (const day of ['01-27', '02-03', '02-10', '02-17', '02-24', '03-03']) await earlier(`2026-${day}`, [[-50, 9]]);
     expect(await both()).toEqual({ added: [25, 6], help: [-50, 10] });
-    expect((await read()).sides).toMatchObject({ start: 'help', other: { reason: 'Same as last time, after 6 weeks without added weight' } });
+    expect((await read()).sides).toMatchObject({ start: 'help', other: { reason: 'Same as last time, 6 weeks ago' } });
   });
 
   it('still goes up on a side that was not done for exactly 4 weeks', async () => {
@@ -208,7 +208,7 @@ describe('a suggestion for each side', () => {
     await earlier('2026-01-01', [[50, 8]]);
     for (const day of weeks) await earlier(`2026-${day}`, [[-50, 9]]);
     const view = await read();
-    expect(view.sides!.other).toMatchObject({ weight: 40, reps: 8, reason: 'Lighter today, after 9 weeks without added weight' });
+    expect(view.sides!.other).toMatchObject({ weight: 40, reps: 8, reason: 'Lighter today, after 9 weeks' });
     await earlier('2026-03-04', [[40, 8]]);
     expect(await read()).toMatchObject({ suggestion: { weight: 45, reps: 8 }, reason: 'Building back up to +50 lb' });
   });
@@ -216,7 +216,7 @@ describe('a suggestion for each side', () => {
   it('is the same with help after weeks with a belt', async () => {
     await earlier('2026-01-01', [[-50, 9]]);
     for (const day of ['01-08', '01-20', '02-02', '02-14', '02-26', '03-03']) await earlier(`2026-${day}`, [[25, 6]]);
-    expect((await read()).sides!.other).toMatchObject({ weight: -60, reps: 9, reason: 'More help today, after 9 weeks without help' });
+    expect((await read()).sides!.other).toMatchObject({ weight: -60, reps: 9, reason: 'More help today, after 9 weeks' });
   });
 
   it('has all sets of the last day on that side, and gives no step for doing them again', async () => {
@@ -381,6 +381,22 @@ describe('a suggestion for each side', () => {
     expect((await both()).help).toEqual([-50, 11]);
     await press({ side: 'help' });
     expect((await both()).help).toEqual([-50, 9]);
+  });
+
+  it('does not use up the plan with help by a first set at body weight', async () => {
+    await earlier('2026-03-03', [[-50, 10], [-50, 9]]);
+    await press({ weight: 0, reps: 3 });
+    expect((await both()).help).toEqual([-50, 11]);
+    await press({ side: 'help' });
+    expect((await both()).help).toEqual([-50, 9]);
+  });
+
+  it('counts a first set at body weight when the last day with help began with one', async () => {
+    await earlier('2026-03-01', [[-50, 10]]);
+    await earlier('2026-03-03', [[0, 4], [-50, 10]]);
+    expect((await both()).help).toEqual([0, 5]);
+    await press({ weight: 0, reps: 4 });
+    expect((await both()).help).toEqual([-50, 10]);
   });
 
   it('stays on the side that was chosen after a set at body weight, such as a warm-up', async () => {
