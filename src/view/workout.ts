@@ -23,7 +23,7 @@ export interface NextExercise extends Title {
   reason: string;
   /** For something that nothing they do trains. */
   isNew: boolean;
-  /** Whether this place is known to have it. One that is New, or was done without saying where, can be not. */
+  /** Whether this place is known to have it. One that is New, or was done elsewhere or without saying where, can be not. */
   isHere: boolean;
 }
 
@@ -68,7 +68,7 @@ export async function readWorkout(
   const { started_at: startedAt, focus } = workout;
   const gymId = await store.gymOf(workoutId);
   const today = toLocal(now, timeZone).date;
-  const [gyms, all, available, { added, hidden, made }, { added: atHome }, places, before, starts, sets, machines, rows] = await Promise.all([
+  const [gyms, all, available, { added, hidden, made }, { added: atHome, imported: fromImport }, places, before, starts, sets, machines, rows] = await Promise.all([
     listGyms(store), store.candidates(), store.availableAt(gymId), store.listAt(gymId), store.listAt(HOME.id), store.placesOf(), store.done(BEGINNING, workoutId), store.workoutStarts(),
     store.setsOf(workoutId), store.machineNames(), store.list<{ id: string; kind: Kind }>('exercises'),
   ]);
@@ -98,14 +98,17 @@ export async function readWorkout(
   }
 
   const current = [...new Set(sets.map((set) => set.exercise_id))];
-  /** On the list of Home, and neither done at a gym nor put on the list of this one, so it is not suggested at a gym. */
-  const isOnlyHome = (id: string): boolean => atHome.has(id) && !added.has(id) && ![...places.get(id) ?? []].some((place) => place !== null && !isHome(place));
-  const elsewhere = isHome(gymId) ? [] : all.filter(({ id }) => !hidden.has(id) && !isOnlyHome(id));
+  /** Null is a workout without a gym, which can have been at one. */
+  const donePlaces = (id: string) => [...places.get(id) ?? []].filter((place) => !isHome(place));
+  /** On the list of Home as an import put it there, or never done anywhere else. Such a one is not suggested at a gym, unless it is on its list. */
+  const isKeptHome = (id: string): boolean => !isHome(gymId) && atHome.has(id) && !added.has(id) && (fromImport.has(id) || donePlaces(id).length === 0);
+  const kept = new Set(all.map(({ id }) => id).filter(isKeptHome));
+  const elsewhere = isHome(gymId) ? [] : all.filter(({ id }) => !hidden.has(id) && !kept.has(id));
   const picks = suggestNext({
-    all, available: isHome(gymId) ? available : available.filter(({ id }) => !isOnlyHome(id)),
-    unsure: elsewhere.filter(({ id }) => !here.has(id) && places.get(id)?.has(null)),
-    added: new Set([...made, ...added]), fresh: elsewhere,
-    done: before, current, workouts: starts.filter(({ id }) => id !== workoutId).length, started: workout.date, today, focus,
+    all, available: available.filter(({ id }) => !kept.has(id)),
+    unsure: elsewhere.filter(({ id }) => !here.has(id) && donePlaces(id).length > 0),
+    added: new Set([...made, ...added].filter((id) => !kept.has(id))), fresh: elsewhere,
+    done: before, away: new Set([...kept].filter((id) => donePlaces(id).every((place) => place === null))), current, workouts: starts.filter(({ id }) => id !== workoutId).length, started: workout.date, today, focus,
   });
   const cards = new Map<string, LoggedSet[]>();
   for (const set of sets) {
