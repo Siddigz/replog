@@ -16,6 +16,7 @@ import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
 import { useApp } from '../ui/app';
+import { useOpenDay } from '../ui/day';
 import { useGo } from '../ui/go';
 import { useLive } from '../ui/live';
 import { colours, fonts } from '../ui/theme';
@@ -25,6 +26,7 @@ import { readHome, sinceText, startWorkout } from '../view/home';
 export default function Home() {
   const app = useApp();
   const go = useGo();
+  const openDay = useOpenDay();
   const live = useLive(() => readHome(app.store, app.now(), app.timeZone));
   const [sheet, setSheet] = useState<'gym' | 'weight' | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
@@ -92,7 +94,7 @@ export default function Home() {
               <Heading>Last 12 weeks</Heading>
               <Button kind="small" text="All stats" onPress={() => { void go('/stats'); }} />
             </View>
-            <HeatMap weeks={weeks} />
+            <HeatMap weeks={weeks} onDay={(date) => { openDay(date).catch(failed); }} />
           </View>
         </View>
       </Screen>

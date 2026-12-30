@@ -12,6 +12,7 @@ import type { Amounts } from '../../ui/EditSetSheet';
 import { joinedWith, useDone } from '../../ui/done';
 import { ExerciseAbout } from '../../ui/ExerciseAbout';
 import { ExerciseSettingsSheet } from '../../ui/ExerciseSettingsSheet';
+import { useGo } from '../../ui/go';
 import { Header } from '../../ui/Header';
 import { HoldTimer } from '../../ui/HoldTimer';
 import { useKeyboardOpen } from '../../ui/keyboard';
@@ -61,6 +62,7 @@ export default function ExerciseScreen() {
   const { id, workoutId, machineId } = useLocalSearchParams<{ id: string; workoutId: string; machineId?: string }>();
   const app = useApp();
   const router = useRouter();
+  const go = useGo();
   const { leave } = useOpenWorkout(workoutId);
   const [picked, setPicked] = useState(machineId ?? null);
   // What was last on screen stays when the workout has ended, until this screen is left.
@@ -277,6 +279,9 @@ export default function ExerciseScreen() {
         <ExerciseAbout exerciseId={id} view={view} onNote={openSettings} onPicture={() => setSheet('picture')} />
         <SetTable
           rows={view.rows}
+          onEarlier={view.rows.some(({ last }) => last !== null) ? () => {
+            void go({ pathname: '/workouts', params: { exerciseId: id, ...(view.machineId !== null && { machineId: view.machineId }) } });
+          } : undefined}
           onPress={(set, number) => {
             setEdited({ set, number });
             setSheet('edit');

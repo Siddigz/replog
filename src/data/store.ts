@@ -10,6 +10,8 @@ import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
 import { lastSetTimes, machineGroups } from './machines';
 import type { Machine, MachineGroup } from './machines';
+import { isImported, readsPast } from './past';
+import type { Past } from './past';
 import { TABLES } from './schema';
 import { columnsOf, isValid, pairId, problemWith } from './values';
 
@@ -55,7 +57,7 @@ export interface HiddenRow {
 
 export interface WorkoutStart { id: string; date: LocalDate; started_at: number; imported: boolean }
 
-export interface Store {
+export interface Store extends Past {
   /** Inserts, or updates the given columns. A deleted row comes back unless `deleted` is given. */
   put(table: string, row: { id?: string } & Record<string, SqlValue>): Promise<string>;
   remove(table: string, id: string): Promise<void>;                                        // marks deleted
@@ -74,9 +76,12 @@ export interface Store {
    * machine stay on it. What the workout alone added to the old gym is taken back.
    */
   moveWorkout(workoutId: string, gymId: string): Promise<void>;
-  /** A machine or cable exercise needs a machine. Leave out the workout in progress to keep its plan. */
+  /**
+   * A machine or cable exercise needs a machine. Leave out the workout in progress to keep its plan. For what was known
+   * at an earlier workout, give that one as `beforeWorkoutId`.
+   */
   history(
-    of: { exerciseId: string; machineId: string | null; exceptWorkoutId?: string }, unit: Unit,
+    of: { exerciseId: string; machineId: string | null; exceptWorkoutId?: string; beforeWorkoutId?: string }, unit: Unit,
   ): Promise<PastSession[]>;
   /**
    * The last session of an exercise on the other machine used last, for a first guess. Null if there is none,
@@ -87,7 +92,7 @@ export interface Store {
   ): Promise<PastSession | null>;
   /** Takes what `history` takes. */
   holds(
-    of: { exerciseId: string; machineId: string | null; exceptWorkoutId?: string },
+    of: { exerciseId: string; machineId: string | null; exceptWorkoutId?: string; beforeWorkoutId?: string },
   ): Promise<{ date: LocalDate; seconds: number[] }[]>;
   /** The dates an exercise was done on, on any machine, oldest first. */
   exerciseDates(exerciseId: string, exceptWorkoutId?: string): Promise<LocalDate[]>;
@@ -353,15 +358,18 @@ function createSteps(db: Db, deps: Deps): Steps {
 
   /** The sets of an exercise, one group for each workout, oldest first. */
   async function workoutSets(
-    { exerciseId, exceptWorkoutId = null }: { exerciseId: string; exceptWorkoutId?: string | null },
+    { exerciseId, exceptWorkoutId = null, beforeWorkoutId = null }: {
+      exerciseId: string; exceptWorkoutId?: string | null; beforeWorkoutId?: string | null;
+    },
     condition: string, params: SqlValue[] = [],
   ): Promise<SetRow[][]> {
     const rows = await db.all<SetRow>(
       `SELECT s.workout_id, s.machine_id, w.date, s.weight, s.unit, s.reps, s.seconds, s.suggested_reps
        FROM sets s JOIN workouts w ON w.id = s.workout_id
        WHERE s.exercise_id = ? AND s.deleted = 0 AND w.deleted = 0 AND w.id IS NOT ? AND ${condition}
+         AND (? IS NULL OR (w.date, w.started_at, w.id) < (SELECT date, started_at, id FROM workouts WHERE id = ?))
        ORDER BY w.date, w.started_at, w.id, s.position, s.logged_at`,
-      [exerciseId, exceptWorkoutId, ...params]);
+      [exerciseId, exceptWorkoutId, ...params, beforeWorkoutId, beforeWorkoutId]);
     const groups: SetRow[][] = [];
     for (const row of rows) {
       const group = groups.at(-1);
@@ -397,7 +405,7 @@ function createSteps(db: Db, deps: Deps): Steps {
   }
 
   /** The sessions on one machine and those merged into it. */
-  async function setsOnMachine(of: { exerciseId: string; exceptWorkoutId?: string }, machineId: string, condition: string): Promise<SetRow[][]> {
+  async function setsOnMachine(of: Parameters<typeof workoutSets>[0], machineId: string, condition: string): Promise<SetRow[][]> {
     const group = (await machineGroups(db, of.exerciseId)).get(machineId);
     if (group?.end.deleted) return [];
     const machineIds = group?.machines.map(({ id }) => id) ?? [machineId];
@@ -581,6 +589,7 @@ function createSteps(db: Db, deps: Deps): Steps {
       });
     },
 
+    ...readsPast(db),
     history,
     machinesAt,
     unnamedAt,
@@ -747,7 +756,7 @@ function createSteps(db: Db, deps: Deps): Steps {
         `SELECT w.id, w.date, w.started_at FROM workouts w
          WHERE w.deleted = 0 AND EXISTS (SELECT 1 FROM sets s WHERE s.workout_id = w.id AND s.deleted = 0)
          ORDER BY w.date, w.started_at, w.id`);
-      return rows.map((row) => ({ ...row, imported: row.id.startsWith('fn-') }));
+      return rows.map((row) => ({ ...row, imported: isImported(row.id) }));
     },
 
     done(since) {
