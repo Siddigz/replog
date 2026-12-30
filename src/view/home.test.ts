@@ -100,12 +100,12 @@ describe('the time of a workout in progress', () => {
     await test.store.put('visits', { gym_id: gymId, arrived_at: NOW - 10 * 60_000 });
     await startWorkout(test.store, NOW, ZONE);
     const { openSince } = await home();
-    expect(openText(openSince!, gymId, NOW + 32 * 60_000)).toBe('42 min at the gym');
+    expect(openText(openSince!, gymId, NOW + 32 * 60_000)).toBe('At the gym: 42 min');
   });
 
   it('says where', () => {
-    expect(openText(NOW, 'home', NOW)).toBe('0 min at home');
-    expect(openText(NOW, null, NOW + 60_000)).toBe('1 min so far');
+    expect(openText(NOW, 'home', NOW)).toBe('At home: 0 min');
+    expect(openText(NOW, null, NOW + 60_000)).toBe('Workout: 1 min');
   });
 });
 

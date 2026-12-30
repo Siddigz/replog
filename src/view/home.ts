@@ -57,9 +57,9 @@ export async function readHome(store: Store, now: number, timeZone: string): Pro
   };
 }
 
-/** Such as "42 min at the gym". */
+/** Such as "At the gym: 42 min". */
 export function openText(since: number, gymId: string | null, now: number): string {
-  return `${minutesSince(since, now)} min ${gymId === null ? 'so far' : isHome(gymId) ? 'at home' : 'at the gym'}`;
+  return `${gymId === null ? 'Workout' : isHome(gymId) ? 'At home' : 'At the gym'}: ${minutesSince(since, now)} min`;
 }
 
 /** What stands beside the number of days, or alone when there is none. */

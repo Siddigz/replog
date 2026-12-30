@@ -78,4 +78,8 @@ consistently and lifting heavier over time.
 | Best lifts | Best weight at each number of reps | Only the heaviest: hides progress at higher reps |
 | Body weight | One a day, and saving again corrects it | Several a day: a typing mistake would stay |
 | Unit of body weight | Its own, chosen where it is entered | The unit of the app: gyms have plates in lb, and a scale at home can be in kg |
+| Importing from FitNotes | Every exercise is looked through first, and the whole import can be taken back | Importing at once and correcting later: wrong matches would hide among the right ones |
+| What an import lacks, such as the gym and the time | Left empty | A likely one: it would look like something that was recorded |
+| Taking an import back | Its rows are marked deleted, told by their ids and dates | Deleting them for good: another phone would bring them back. A list of what was imported: one more table to keep right |
+| Permissions in Settings | Says what is allowed, and opens Android's own page | Asking for all of them there: each is asked for when it is needed |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |
