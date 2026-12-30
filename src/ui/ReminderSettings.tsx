@@ -54,7 +54,7 @@ export function ReminderSettings({ onFailed }: { onFailed(): void }) {
               onLess={() => stepDays(-1)} onMore={() => stepDays(1)}
             />
             <Row
-              title="Time from my workouts" detail="2 hours before, or the evening before a morning"
+              title="Time from my workouts" detail="2 hours before you usually go"
               right={(
                 <Switch
                   label="Time from my workouts" on={fixedMinute === null}
