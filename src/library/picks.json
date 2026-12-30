@@ -58,6 +58,7 @@
   {"id":"Goblet_Squat","kind":"dumbbell"},
   {"id":"Dumbbell_Lunges","name":"Dumbbell Lunge"},
   {"id":"Hyperextensions_Back_Extensions","name":"Back Extension"},
+  {"id":"Machine_Back_Extension","name":"Back Extension Machine","kind":"machine","measure":"reps","primary_muscles":["lower back"],"secondary_muscles":["glutes","hamstrings"],"image":null},
   "Ab_Crunch_Machine",
   "Cable_Crunch",
   "Incline_Dumbbell_Curl",

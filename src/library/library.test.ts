@@ -72,6 +72,15 @@ describe('exercise library', () => {
     }
   });
 
+  it('has the back extension on a bench and on a machine', () => {
+    const of = (id: string) => library.find((e) => e.id === id);
+    expect(of('Hyperextensions_Back_Extensions')).toMatchObject({ name: 'Back Extension', kind: 'other' });
+    expect(of('Machine_Back_Extension')).toMatchObject({
+      name: 'Back Extension Machine', kind: 'machine', primary_muscles: ['lower back'], secondary_muscles: ['glutes', 'hamstrings'],
+      image: null, everywhere: false,
+    });
+  });
+
   it('times the holds, dead hang among them', () => {
     expect(library.find((e) => e.id === 'Dead_Hang')?.measure).toBe('time');
     expect(library.find((e) => e.id === 'Plank')?.measure).toBe('time');

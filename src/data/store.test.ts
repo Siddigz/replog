@@ -1288,6 +1288,15 @@ describe('seedLibrary', () => {
     expect(setupFor(trapBar, null, 'lb')).toMatchObject({ plates: true, emptyWeight: 45 });
   });
 
+  it('adds an exercise that is new in the library to a database that is there', async () => {
+    await store.seedLibrary();
+    await store.put('exercises', { id: 'Leg_Press', name: 'My press' });
+    await db.run('DELETE FROM exercises WHERE id = ?', ['Machine_Back_Extension']);
+    await store.seedLibrary();
+    expect(await store.get('exercises', 'Machine_Back_Extension')).toMatchObject({ name: 'Back Extension Machine', kind: 'machine' });
+    expect(await store.get('exercises', 'Leg_Press')).toMatchObject({ name: 'My press' });
+  });
+
   it('dates its rows before any edit, and leaves them to be backed up', async () => {
     await store.seedLibrary();
     const [row] = await db.all('SELECT updated_at, dirty FROM exercises WHERE id = ?', ['Leg_Press']);
