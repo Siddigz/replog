@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 import { addDays } from '../core/dates';
-import type { Muscle } from '../core/types';
+import type { Muscle, Unit } from '../core/types';
 import { Bar } from '../ui/Bar';
 import { Body } from '../ui/Body';
 import { Button, IconButton } from '../ui/Button';
@@ -13,6 +13,7 @@ import { Field } from '../ui/Field';
 import { Header } from '../ui/Header';
 import { HeatMap } from '../ui/HeatMap';
 import { Icon } from '../ui/Icon';
+import { MusclePicker } from '../ui/MusclePicker';
 import { Picture, Thumb } from '../ui/Picture';
 import { Plate } from '../ui/Plate';
 import { Screen } from '../ui/Screen';
@@ -25,6 +26,7 @@ import { Tick } from '../ui/Tick';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
 import { BarChart, ChartCard, Lengths, LineChart, Tile } from '../ui/charts';
+import { Units } from '../ui/Units';
 import { colours } from '../ui/theme';
 import { monthLabels } from '../view/charts';
 
@@ -57,7 +59,8 @@ export default function Pieces() {
   const [weight, setWeight] = useState<number | null>(185);
   const [reps, setReps] = useState<number | null>(7);
   const [empty, setEmpty] = useState<number | null>(null);
-  const [muscle, setMuscle] = useState<Muscle | null>('triceps');
+  const [muscles, setMuscles] = useState<Muscle[]>(['chest', 'triceps']);
+  const [bodyUnit, setBodyUnit] = useState<Unit>('lb');
   const [text, setText] = useState('');
   const [note, setNote] = useState('Seat 4, handles at 2');
   const [name, setName] = useState('Chest press 2');
@@ -142,10 +145,7 @@ export default function Pieces() {
           </Card>
 
           <Search value={text} onChange={setText} placeholder="Exercise or machine name" />
-          <View style={{ alignItems: 'center', gap: 8 }}>
-            <Body height={270} colours={muscle ? { [muscle]: colours.muscle } : {}} onPress={setMuscle} />
-            <Text>{muscle ?? 'None'}</Text>
-          </View>
+          <MusclePicker colour="card" chosen={muscles} onChange={setMuscles} />
           <View style={{ gap: 8 }}>
             <ExerciseRow
               exerciseId="Leverage_Chest_Press" title={called('Chest press 2')} lines={['Machine chest press']}
@@ -194,6 +194,7 @@ export default function Pieces() {
           <Heading size={23}>Workouts</Heading>
           <RowCard>
             <Row title="Weight unit" value="lb" onPress={none} />
+            <Row title="Body weight" right={<Units unit={bodyUnit} onChoose={setBodyUnit} />} />
             <Row title={called('Gym A')} value="28 machines" onPress={none} />
             <Row title="Backup" detail="Last backed up today, 6:42 pm" onPress={none} />
             <Row title="Remind me to go" right={<Switch label="Remind me to go" on={on} onChange={setOn} />} />

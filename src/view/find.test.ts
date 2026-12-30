@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Muscle } from '../core/types';
-import { find, nothingText, readPlace, searchKey } from './find';
+import { MUSCLES, find, headings, nothingText, readPlace, searchKey } from './find';
 import type { Found, Query } from './find';
 import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
@@ -14,7 +14,7 @@ let gymA: string;
 let gymB: string;
 
 const look = (query: Partial<Query> = {}) =>
-  find(test.store, { text: '', muscle: null, gymId: gymA, onlyHere: true, ...query }, test.clock.now, ZONE);
+  find(test.store, { text: '', muscles: [], gymId: gymA, onlyHere: true, ...query }, test.clock.now, ZONE);
 const titles = (found: Found[]) => found.map(({ title }) => title);
 
 const exercise = (id: string, name: string, kind: string, primary: Muscle[], secondary: Muscle[] = [], more = {}) =>
@@ -78,7 +78,7 @@ describe('searching', () => {
   });
 
   it('keeps to the muscle that is chosen', async () => {
-    const { main, little } = await look({ text: 'p', muscle: 'triceps' });
+    const { main, little } = await look({ text: 'p', muscles: ['triceps'] });
     expect(titles(main)).toEqual(['Dip']);
     expect(titles(little)).toEqual(['Barbell Bench Press']);
   });
@@ -91,7 +91,7 @@ describe('searching', () => {
 describe('a muscle', () => {
   it('lists what mostly works it, then what works it a little', async () => {
     await machine('iso', 'Iso Press', gymA);
-    const { main, little, elsewhere } = await look({ muscle: 'triceps', onlyHere: false });
+    const { main, little, elsewhere } = await look({ muscles: ['triceps'], onlyHere: false });
     expect(main.map(({ title, detail }) => [title, detail])).toEqual([['Dip', 'Body weight'], ['Triceps Pushdown', 'Cable']]);
     expect(little.map(({ title, detail }) => [title, detail])).toEqual([
       ['Barbell Bench Press', 'Mostly chest'], ['Iso Press', 'Chest Press, mostly chest'],
@@ -101,7 +101,7 @@ describe('a muscle', () => {
 
   it('is not listed twice when an exercise names it twice', async () => {
     await exercise('odd', 'Odd', 'dumbbell', ['neck'], ['neck']);
-    const { main, little } = await look({ muscle: 'neck' });
+    const { main, little } = await look({ muscles: ['neck'] });
     expect([titles(main), little]).toEqual([['Odd'], []]);
   });
 
@@ -110,20 +110,114 @@ describe('a muscle', () => {
     await machine('red', 'Red Press', gymA);
     await done('2026-03-01', 'press', 'iso');
     await done('2026-03-04', 'bench');
-    const { main } = await look({ muscle: 'chest' });
+    const { main } = await look({ muscles: ['chest'] });
     expect(main.map(({ title, daysAgo }) => [title, daysAgo])).toEqual([
       ['Barbell Bench Press', 1], ['Iso Press', 4], ['Red Press', null],
     ]);
   });
 });
 
+describe('several muscles', () => {
+  const both: Muscle[] = ['chest', 'triceps'];
+
+  beforeEach(async () => {
+    await exercise('close', 'Close-Grip Press', 'barbell', ['triceps', 'chest'], ['shoulders'], { common: 9 });
+    await exercise('raise', 'Lateral Raise', 'dumbbell', ['shoulders'], [], { common: 5 });
+    await exercise('throw', 'Throw', 'other', ['lats'], ['chest', 'triceps'], { common: 1 });
+  });
+
+  it('lists what works all of them, first what mainly works the most of them', async () => {
+    await done('2026-03-04', 'throw');
+    const { main, little, elsewhere } = await look({ muscles: both });
+    expect(main.map(({ title, detail }) => [title, detail])).toEqual([
+      ['Close-Grip Press', 'Barbell'], ['Barbell Bench Press', 'Mostly chest'], ['Dip', 'Mostly triceps'], ['Throw', 'Mostly lats'],
+    ]);
+    expect([little, elsewhere]).toEqual([[], []]);
+  });
+
+  it('that mainly work as many, the last done comes first', async () => {
+    await done('2026-03-04', 'dip');
+    expect(titles((await look({ muscles: both })).main).slice(0, 3)).toEqual(['Close-Grip Press', 'Dip', 'Barbell Bench Press']);
+  });
+
+  it('does the same in any order, and for one chosen twice', async () => {
+    const wanted = await look({ muscles: both });
+    expect(await look({ muscles: ['triceps', 'chest'] })).toEqual(wanted);
+    expect(await look({ muscles: ['chest', 'triceps', 'chest'] })).toEqual(wanted);
+    expect(await look({ muscles: ['triceps', 'triceps'] })).toEqual(await look({ muscles: ['triceps'] }));
+  });
+
+  it('one that names a muscle twice does not work two', async () => {
+    await exercise('odd', 'Odd', 'dumbbell', ['chest'], ['chest']);
+    expect(titles((await look({ muscles: both })).main)).not.toContain('Odd');
+  });
+
+  it('three', async () => {
+    const { main, little } = await look({ muscles: ['shoulders', 'chest', 'triceps'] });
+    expect([titles(main), little]).toEqual([['Close-Grip Press'], []]);
+  });
+
+  it('when nothing works all, lists what works some, the most first', async () => {
+    const { main, little, elsewhere } = await look({ muscles: ['chest', 'triceps', 'neck'] });
+    expect([main, elsewhere]).toEqual([[], []]);
+    // Then what mainly works more of them.
+    expect(titles(little)).toEqual(['Close-Grip Press', 'Barbell Bench Press', 'Dip', 'Throw']);
+    expect(titles((await look({ muscles: ['shoulders', 'neck'] })).little)).toEqual(['Lateral Raise', 'Close-Grip Press']);
+    expect(await look({ muscles: ['neck', 'calves'] })).toEqual({ main: [], little: [], elsewhere: [] });
+  });
+
+  it('go together with the switch', async () => {
+    await machine('iso', 'Iso Press', gymB);
+    expect(titles((await look({ muscles: both })).main)).not.toContain('Iso Press');
+    expect(titles((await look({ muscles: both, onlyHere: false })).main)).toContain('Iso Press');
+    // What works all of them at another gym only does not count here.
+    await exercise('neck', 'Neck Machine', 'machine', ['neck'], ['shoulders']);
+    await machine('n', 'Neck Thing', gymB, 'neck');
+    const here = await look({ muscles: ['shoulders', 'neck'] });
+    expect([here.main, titles(here.little)]).toEqual([[], ['Lateral Raise', 'Close-Grip Press']]);
+    const all = await look({ muscles: ['shoulders', 'neck'], onlyHere: false });
+    expect([titles(all.main), all.little]).toEqual([['Neck Machine', 'Neck Thing'], []]);
+  });
+
+  it('go together with a search, where other gyms come last', async () => {
+    await machine('iso', 'Iso Press', gymB);
+    await exercise('fly', 'Press Fly', 'dumbbell', ['chest']);
+    const { main, little, elsewhere } = await look({ text: 'press', muscles: both });
+    expect(titles(main)).toEqual(['Close-Grip Press', 'Barbell Bench Press']);
+    expect(little).toEqual([]);
+    expect(titles(elsewhere)).toEqual(['Chest Press', 'Iso Press']);
+    // Those that work only some are left out there too, unless nothing works all.
+    await machine('push', 'Push Machine', gymB, 'pushdown');
+    expect(titles((await look({ text: 'push', muscles: both })).elsewhere)).toEqual(['Push Machine', 'Triceps Pushdown']);
+    const some = await look({ text: 'fly', muscles: both });
+    expect([some.main, titles(some.little), some.elsewhere]).toEqual([[], ['Press Fly'], []]);
+  });
+
+  it('are named by the headings, in the order they were chosen', () => {
+    const say = (muscles: Muscle[], text = '', isFound = true) => headings({ text, muscles }, isFound);
+    expect(say([])).toEqual({ main: 'All exercises', little: '' });
+    expect(say([], 'dip').main).toBe('Found');
+    expect(say([], 'dip', false).main).toBe('Nothing found');
+    expect(say(['triceps'])).toEqual({ main: 'Mostly triceps', little: 'Also a little triceps' });
+    expect(say(both)).toEqual({ main: 'Chest and triceps', little: 'Chest or triceps' });
+    expect(say(['lats', 'neck', 'chest'], 'dip')).toEqual({ main: 'Lats, neck and chest', little: 'Lats, neck or chest' });
+  });
+});
+
+it('has all 17 muscles, in the order of the plates and then the rest', () => {
+  expect(MUSCLES).toEqual([
+    'quadriceps', 'hamstrings', 'glutes', 'calves', 'shoulders', 'biceps', 'triceps', 'lats', 'middle back', 'chest',
+    'abdominals', 'lower back', 'traps', 'forearms', 'abductors', 'adductors', 'neck',
+  ]);
+});
+
 describe('the switch', () => {
   it('the switch hides what is not here', async () => {
     await machine('iso', 'Iso Press', gymB);
-    expect(titles((await look({ muscle: 'chest' })).main)).toEqual(['Barbell Bench Press']);
-    expect((await look({ muscle: 'chest' })).elsewhere).toEqual([]);
+    expect(titles((await look({ muscles: ['chest'] })).main)).toEqual(['Barbell Bench Press']);
+    expect((await look({ muscles: ['chest'] })).elsewhere).toEqual([]);
     // One of another gym, and the exercise itself for a machine of this one.
-    expect(titles((await look({ muscle: 'chest', onlyHere: false })).main)).toEqual(['Barbell Bench Press', 'Chest Press', 'Iso Press']);
+    expect(titles((await look({ muscles: ['chest'], onlyHere: false })).main)).toEqual(['Barbell Bench Press', 'Chest Press', 'Iso Press']);
   });
 
   it('a search lists matches from elsewhere last', async () => {
@@ -136,8 +230,8 @@ describe('the switch', () => {
 
   it('a hidden exercise shows only with the switch off', async () => {
     await test.store.hideAt('bench', null, gymA);
-    expect(titles((await look({ muscle: 'chest' })).main)).toEqual([]);
-    expect(titles((await look({ muscle: 'chest', onlyHere: false })).main)).toContain('Barbell Bench Press');
+    expect(titles((await look({ muscles: ['chest'] })).main)).toEqual([]);
+    expect(titles((await look({ muscles: ['chest'], onlyHere: false })).main)).toContain('Barbell Bench Press');
     expect(titles((await look({ text: 'bench' })).elsewhere)).toEqual(['Barbell Bench Press']);
   });
 
@@ -184,7 +278,7 @@ describe('machines', () => {
     const { main, elsewhere } = await look({ text: 'iso' });
     expect(main).toMatchObject([{ machineId: 'a', detail: 'Chest Press, at Gym A' }]);
     expect(elsewhere).toMatchObject([{ machineId: 'b', detail: 'Chest Press, at Gym B' }]);
-    expect((await look({ text: 'iso', muscle: 'triceps' })).little).toMatchObject([
+    expect((await look({ text: 'iso', muscles: ['triceps'] })).little).toMatchObject([
       { detail: 'Chest Press, at Gym A, mostly chest' },
     ]);
   });
@@ -215,14 +309,25 @@ it('goes by the gym of the workout in progress, or else by the chosen one', asyn
 it('says what was not found', () => {
   const one: Found = { exerciseId: 'dip', machineId: null, title: 'Dip', detail: '', daysAgo: null };
   const none = { main: [], little: [], elsewhere: [] };
-  const say = (text: string, muscle: Muscle | null, here: string | null, found = {}) =>
-    nothingText({ text, muscle }, here, { ...none, ...found });
-  expect(say('', 'neck', 'Gym A', { main: [one] })).toBeNull();
-  expect(say('', 'neck', 'Gym A', { little: [one] })).toBe('Nothing at Gym A is mostly for neck yet.');
-  expect(say('', 'neck', 'Gym A')).toBe('Nothing at Gym A is for neck yet.');
-  expect(say('', null, 'Gym A')).toBe('Nothing at Gym A yet.');
-  expect(say(' squat ', 'neck', 'Gym A')).toBe('Nothing for neck is called “squat”.');
-  expect(say('squat', null, null)).toBe('Nothing is called “squat”.');
-  expect(say('squat', null, 'Gym A', { elsewhere: [one] })).toBe('Nothing at Gym A is called “squat” yet.');
-  expect(say('squat', 'neck', null, { little: [one] })).toBe('Nothing mostly for neck is called “squat”.');
+  const say = (text: string, muscles: Muscle[], here: string | null, found = {}) =>
+    nothingText({ text, muscles }, here, { ...none, ...found });
+  expect(say('', ['neck'], 'Gym A', { main: [one] })).toBeNull();
+  expect(say('', ['neck'], 'Gym A', { little: [one] })).toBe('Nothing at Gym A is mostly for neck yet.');
+  expect(say('', ['neck'], 'Gym A')).toBe('Nothing at Gym A is for neck yet.');
+  expect(say('', [], 'Gym A')).toBe('Nothing at Gym A yet.');
+  expect(say(' squat ', ['neck'], 'Gym A')).toBe('Nothing for neck is called “squat”.');
+  expect(say('squat', [], null)).toBe('Nothing is called “squat”.');
+  expect(say('squat', [], 'Gym A', { elsewhere: [one] })).toBe('Nothing at Gym A is called “squat” yet.');
+  expect(say('squat', ['neck'], null, { little: [one] })).toBe('Nothing mostly for neck is called “squat”.');
+
+  const two: Muscle[] = ['neck', 'chest'];
+  expect(say('', two, 'Gym A', { main: [one] })).toBeNull();
+  expect(say('', two, 'Gym A', { little: [one] })).toBe('Nothing at Gym A works both.');
+  expect(say('', [...two, 'lats'], null, { little: [one] })).toBe('Nothing works all of them.');
+  expect(say('', two, 'Gym A')).toBe('Nothing at Gym A works any of them.');
+  expect(say('dip', two, 'Gym A', { little: [one] })).toBe('Nothing that works both is called “dip”.');
+  expect(say('dip', two, 'Gym A', { little: [one], elsewhere: [one] })).toBe('Nothing at Gym A that works both is called “dip”.');
+  expect(say('dip', two, 'Gym A', { elsewhere: [one] })).toBe('Nothing at Gym A that works both is called “dip”.');
+  expect(say('dip', two, 'Gym A')).toBe('Nothing that works any of them is called “dip”.');
+  expect(say('dip', ['neck', 'neck'], null, { little: [one] })).toBe('Nothing mostly for neck is called “dip”.');
 });

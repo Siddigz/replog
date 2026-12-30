@@ -3,15 +3,14 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Muscle } from '../core/types';
 import { useApp } from '../ui/app';
-import { Body } from '../ui/Body';
 import { Button } from '../ui/Button';
-import { Chips } from '../ui/Chips';
 import { useDone } from '../ui/done';
 import { ExerciseRow } from '../ui/ExerciseRow';
 import { useGo } from '../ui/go';
 import { Header } from '../ui/Header';
 import { useKeyboardOpen } from '../ui/keyboard';
 import { useLive } from '../ui/live';
+import { MusclePicker } from '../ui/MusclePicker';
 import { NewExerciseSheet } from '../ui/NewExerciseSheet';
 import { readProblem } from '../ui/Problem';
 import { Screen } from '../ui/Screen';
@@ -20,14 +19,13 @@ import { Sheet } from '../ui/Sheet';
 import { Failure, Start } from '../ui/Start';
 import { Switch } from '../ui/Switch';
 import { Heading, Text } from '../ui/Text';
-import { colours } from '../ui/theme';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
-import { MUSCLES, find, nothingText, readPlace, searchKey } from '../view/find';
+import { find, headings, nothingText, readPlace, searchKey } from '../view/find';
 import type { Found } from '../view/find';
 import { noGymText } from '../view/gyms';
 import { startWorkout } from '../view/home';
-import { agoText, capital } from '../view/names';
+import { agoText } from '../view/names';
 import { currentWorkout } from '../view/openWorkout';
 
 type Target = Pick<Found, 'exerciseId' | 'machineId' | 'title' | 'detail'>;
@@ -41,13 +39,13 @@ export default function FindScreen() {
   const go = useGo();
   const router = useRouter();
   const [text, setText] = useState('');
-  const [muscle, setMuscle] = useState<Muscle | null>(null);
+  const [muscles, setMuscles] = useState<Muscle[]>([]);
   const [onlyHere, setOnlyHere] = useState(true);
   const live = useLive(async () => {
     const { gym, hasGyms } = await readPlace(app.store);
-    const query = { text, muscle, onlyHere, gymId: gym?.id ?? null };
+    const query = { text, muscles, onlyHere, gymId: gym?.id ?? null };
     return { gym, hasGyms, query, results: await find(app.store, query, app.now(), app.timeZone) };
-  }, JSON.stringify([text, muscle, onlyHere]));
+  }, JSON.stringify([text, muscles, onlyHere]));
   const [sheet, setSheet] = useState<'new' | 'start' | null>(null);
   // This stays while its sheet closes.
   const [target, setTarget] = useState<Target | null>(null);
@@ -64,15 +62,17 @@ export default function FindScreen() {
   const isSearch = searchKey(query.text) !== '';
   const nothing = nothingText(query, query.onlyHere ? gym?.name ?? null : null, results);
   const isEmpty = main.length + little.length + elsewhere.length === 0;
+  const heading = headings(query, main.length + little.length > 0);
+  // Several names need the room.
+  const headingSize = query.muscles.length > 1 ? { size: 22, lines: 3 } : {};
   const items: Item[] = [
     ...main,
-    ...(little.length > 0 ? [{ heading: `Also a little ${query.muscle}` }, ...little] : []),
+    ...(little.length > 0 ? [{ heading: heading.little }, ...little] : []),
     ...(elsewhere.length > 0 ? [{ heading: 'Not at this gym yet' }, ...elsewhere] : []),
   ];
 
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
   const close = () => setSheet(null);
-  const choose = (chosen: Muscle) => setMuscle(chosen === muscle ? null : chosen);
   const open = (chosen: Target) => {
     // Looking at an exercise never starts a workout, so without one this asks first.
     currentWorkout(app.store, app.now()).then((workout) => {
@@ -94,7 +94,7 @@ export default function FindScreen() {
         rows={{
           data: items,
           keyExtractor: (item) => ('heading' in item ? item.heading : `${item.exerciseId} ${item.machineId}`),
-          renderItem: ({ item }) => ('heading' in item ? <View style={styles.next}><Heading>{item.heading}</Heading></View> : (
+          renderItem: ({ item }) => ('heading' in item ? <View style={styles.next}><Heading {...headingSize}>{item.heading}</Heading></View> : (
             <View style={styles.row}>
               <ExerciseRow
                 exerciseId={item.exerciseId} title={item.title} lines={[item.detail]} onPress={() => open(item)}
@@ -104,7 +104,7 @@ export default function FindScreen() {
           )),
           ListFooterComponent: (
             <View style={styles.end}>
-              {isEmpty && isSearch && query.muscle && <Button kind="other" text="Search every muscle" onPress={() => setMuscle(null)} />}
+              {isEmpty && isSearch && query.muscles.length > 0 && <Button kind="other" text="Search every muscle" onPress={() => setMuscles([])} />}
               {isEmpty && !isSearch && query.onlyHere && gym && (
                 <Button kind="main" text="Show what other gyms have" onPress={() => setOnlyHere(false)} />
               )}
@@ -119,13 +119,10 @@ export default function FindScreen() {
         <Header title="Find an exercise" onBack={() => router.back()} />
         <View style={styles.search}><Search value={text} onChange={setText} placeholder="Exercise or machine name" /></View>
         {/* While searching, the results need the room. */}
-        {!isTyping && !searchKey(text) && (
-          <View style={styles.body}><Body height={270} colours={muscle ? { [muscle]: colours.muscle } : {}} onPress={choose} /></View>
-        )}
-        <Chips options={MUSCLES.map((one) => ({ key: one, text: capital(one) }))} chosen={muscle} onChoose={choose} />
+        <MusclePicker colour="card" chosen={muscles} onChange={setMuscles} hasBody={!isTyping && !searchKey(text)} onlyChosen={isTyping} />
         <View style={styles.heading}>
           <View style={styles.title}>
-            <Heading>{query.muscle ? `Mostly ${query.muscle}` : isSearch ? (main.length + little.length > 0 ? 'Found' : 'Nothing found') : 'All exercises'}</Heading>
+            <Heading {...headingSize}>{heading.main}</Heading>
           </View>
           {gym && (
             <>
@@ -139,7 +136,7 @@ export default function FindScreen() {
       </Screen>
 
       <NewExerciseSheet
-        start={{ name: text.trim(), muscle }} gymId={gym?.id ?? null} open={sheet === 'new'} onClose={close}
+        start={{ name: text.trim(), muscles }} gymId={gym?.id ?? null} open={sheet === 'new'} onClose={close}
         onAdded={({ id, name }) => open({ exerciseId: id, machineId: null, title: name, detail: '' })}
         onFailedLate={(name) => setMessage({ text: `${name} was not saved. Try again.` })}
       />
@@ -155,8 +152,7 @@ export default function FindScreen() {
 
 const styles = StyleSheet.create({
   search: { flexDirection: 'row', marginTop: 12, marginBottom: 18 },
-  body: { alignItems: 'center', marginBottom: 14 },
-  heading: { minHeight: 48, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 10 },
+  heading: { minHeight: 48, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 14 },
   title: { flex: 1 },
   only: { maxWidth: '50%', textAlign: 'right' },
   nothing: { marginBottom: 12 },

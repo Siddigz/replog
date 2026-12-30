@@ -15,7 +15,7 @@ let test: TestStore;
 let sled: string;
 let gymA: string;
 
-const titles = async () => (await find(test.store, { text: '', muscle: null, gymId: gymA, onlyHere: true }, NOW, ZONE))
+const titles = async () => (await find(test.store, { text: '', muscles: [], gymId: gymA, onlyHere: true }, NOW, ZONE))
   .main.map(({ title }) => title);
 const settings = (exerciseId: string) => readExerciseSettings(test.store, { exerciseId, machineId: null, gymId: gymA });
 

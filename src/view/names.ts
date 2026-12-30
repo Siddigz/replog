@@ -11,8 +11,8 @@ export const KINDS: { key: Kind; text: string }[] = [
 ];
 
 /** "a, b and c" */
-export function listText(words: readonly string[]): string {
-  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+export function listText(words: readonly string[], last: 'and' | 'or' = 'and'): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} ${last} ${words.at(-1)}`;
 }
 
 /** Such as "Chest, also shoulders and triceps". */

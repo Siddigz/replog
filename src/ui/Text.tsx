@@ -41,12 +41,12 @@ const title = (size: number): TextStyle => ({ lineHeight: Math.round(size * 1.2)
 const ROOM_FOR_DOTS: TextStyle = { paddingRight: 4 };
 
 /** The title of a part of a screen. One line takes as much room as its size, as in the design. */
-export function Heading({ children, size = 26 }: { children: string; size?: number }) {
+export function Heading({ children, size = 26, lines = 2 }: { children: string; size?: number; lines?: number }) {
   return (
     <NativeText
       accessibilityRole="header"
       maxFontSizeMultiplier={MAX_SCALE}
-      numberOfLines={2}
+      numberOfLines={lines}
       style={[{
         flexShrink: 1, fontFamily: fonts.title, fontSize: size, color: colours.text, includeFontPadding: false,
       }, title(size), { marginVertical: size * -0.1 }]}

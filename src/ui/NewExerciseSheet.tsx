@@ -14,8 +14,8 @@ import { Sheet } from './Sheet';
 import { Text } from './Text';
 
 interface NewExerciseSheetProps {
-  /** What was typed in the search, and the muscle that was chosen. */
-  start: { name: string; muscle: Muscle | null };
+  /** What was typed in the search, and the muscles that were chosen. */
+  start: { name: string; muscles: Muscle[] };
   gymId: string | null;
   /** For a type of machine, which has fewer kinds. */
   isType?: boolean;
@@ -35,7 +35,7 @@ export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, 
     if (!open) return;
     setName(start.name);
     setKind(null);
-    setMuscles(start.muscle ? [start.muscle] : []);
+    setMuscles(start.muscles);
   }, [open]);
 
   const wanted = name.trim();
@@ -54,6 +54,7 @@ export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, 
       <Field label="Name" value={name} onChange={setName} focus={open && !start.name} />
       <Text size={15} colour="quiet" style={styles.label}>Kind</Text>
       <Chips colour="button" options={isType ? KINDS.filter(({ key }) => usesMachines(key)) : KINDS} chosen={kind} onChoose={(key) => setKind(key)} />
+      <Text size={15} colour="quiet" style={styles.muscles}>Main muscles</Text>
       <MusclePicker chosen={muscles} onChange={setMuscles} />
       {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
       {!isReady && <Text colour="quiet" style={styles.failed}>It needs a name, a kind and at least one muscle.</Text>}
@@ -64,6 +65,7 @@ export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, 
 
 const styles = StyleSheet.create({
   label: { marginBottom: 6 },
+  muscles: { marginTop: 16, marginBottom: 10 },
   failed: { marginTop: 14 },
   save: { marginTop: 18 },
 });

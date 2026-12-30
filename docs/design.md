@@ -50,6 +50,8 @@ consistently and lifting heavier over time.
 | Weight of a bar | Always 45 lb (20 kg), or 20 lb for an EZ bar | A setting: it never differs, and it was one more line to read |
 | Settings entered before the first set | The machine from FitNotes is still offered after that set, and gets those settings | Making no offer: the old sets would stay apart |
 | Searching at a gym | What other gyms have comes last, under its own heading | Hiding it: a machine that is new at this gym would seem to be missing |
+| Several muscles chosen in Find | Exercises that work all of them, mostly or a little. If none do, those that work some | Any of them at once: a longer list than for one muscle |
+| Muscle buttons | All 17 in sight, in the order of the plates | One row to scroll: most of them went unnoticed |
 | Opening an exercise without a workout | Asks to start one | Starting it at once: just looking would count as a workout |
 | Exercise settings | Each change is saved at once | A Save button: one more tap, and changes lost when it is forgotten |
 | Kind of an exercise | Fixed after its first set | Always free: machines have their own history and barbells do not, so sets would be out of sight |

@@ -92,7 +92,7 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
   if (isNewType) {
     return (
       <NewExerciseSheet
-        isType start={{ name: text.trim() || wanted, muscle: null }} gymId={gymId} open={open} onClose={() => setNewType(false)}
+        isType start={{ name: text.trim() || wanted, muscles: [] }} gymId={gymId} open={open} onClose={() => setNewType(false)}
         onAdded={(added) => {
           setType(added);
           read();

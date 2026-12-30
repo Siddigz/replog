@@ -62,6 +62,7 @@ export function OwnExerciseSheet({ exerciseId, start, sets, open, onClose, onSav
   return (
     <Sheet title="Your exercise" subtitle={start.name} open={open} onClose={close}>
       <Field label="Name" value={name} onChange={setName} />
+      <Text size={15} colour="quiet" style={styles.muscles}>Main muscles</Text>
       <MusclePicker chosen={muscles} onChange={setMuscles} />
       {failed && <Text style={styles.problem}>{refusal ?? 'That was not saved. Try again.'}</Text>}
       <View style={styles.answers}>
@@ -80,6 +81,7 @@ export function OwnExerciseSheet({ exerciseId, start, sets, open, onClose, onSav
 }
 
 const styles = StyleSheet.create({
+  muscles: { marginBottom: 10 },
   problem: { marginTop: 14 },
   answers: { gap: 10, marginTop: 20, marginBottom: 14 },
 });

@@ -1,5 +1,6 @@
 // Finding an exercise by its name, by the name on a machine, or by a muscle.
 import { daysBetween, toLocal } from '../core/dates';
+import { GROUP_MUSCLES } from '../core/groups';
 import { byName } from '../core/names';
 import type { Kind, LocalDate, Muscle } from '../core/types';
 import { usesMachines } from '../data/store';
@@ -10,7 +11,7 @@ import { KINDS, capital, listText, machineNamer, musclesText } from './names';
 
 export interface Query {
   text: string;
-  muscle: Muscle | null;
+  muscles: readonly Muscle[];
   /** Without a gym everything is listed. */
   gymId: string | null;
   onlyHere: boolean;
@@ -27,17 +28,20 @@ export interface Found {
 }
 
 export interface Results {
-  /** What mostly works the muscle, or everything found when there is none. */
+  /**
+   * What mostly works the muscle. With several, what works all of them, mostly or a little. Everything found when none is
+   * chosen.
+   */
   main: Found[];
+  /** What works the muscle a little. With several, what works some of them, and only when nothing works all. */
   little: Found[];
   /** With `onlyHere`, what else a search matches. */
   elsewhere: Found[];
 }
 
-/** In the order of the buttons. */
+/** In the order of the buttons: as on the plates, then the rest. */
 export const MUSCLES: readonly Muscle[] = [
-  'triceps', 'biceps', 'chest', 'shoulders', 'lats', 'middle back', 'quadriceps', 'hamstrings', 'glutes', 'calves', 'abdominals',
-  'lower back', 'traps', 'forearms', 'abductors', 'adductors', 'neck',
+  ...Object.values(GROUP_MUSCLES).flat(), 'abdominals', 'lower back', 'traps', 'forearms', 'abductors', 'adductors', 'neck',
 ];
 
 /** A name without what a search ignores: case, accents, spaces, hyphens and apostrophes. */
@@ -49,7 +53,7 @@ interface ExerciseRow {
 }
 
 export async function find(
-  store: Store, { text, muscle, gymId, onlyHere }: Query, now: number, timeZone: string,
+  store: Store, { text, muscles, gymId, onlyHere }: Query, now: number, timeZone: string,
 ): Promise<Results> {
   const today = toLocal(now, timeZone).date;
   const [exercises, available, names, machines, links, done] = await Promise.all([
@@ -77,27 +81,32 @@ export async function find(
 
   const wanted = searchKey(text);
   const matches = (name: string | null | undefined) => name != null && searchKey(name).includes(wanted);
-  const rows: { found: Found; part: keyof Results; last: LocalDate; common: number }[] = [];
+  const chosen = [...new Set(muscles)];
+  const isSeveral = chosen.length > 1;
+  const rows: { found: Found; isElsewhere: boolean; isMain: boolean; works: number; mainly: number; last: LocalDate; common: number }[] = [];
   for (const { id: exerciseId, name, kind, common, ...own } of exercises) {
     const primary = JSON.parse(own.primary_muscles) as Muscle[];
-    const isMain = muscle === null || primary.includes(muscle);
-    if (!isMain && !(JSON.parse(own.secondary_muscles) as Muscle[]).includes(muscle)) continue;
+    const secondary = JSON.parse(own.secondary_muscles) as Muscle[];
+    const mainly = chosen.filter((muscle) => primary.includes(muscle)).length;
+    const works = chosen.filter((muscle) => primary.includes(muscle) || secondary.includes(muscle)).length;
+    if (chosen.length > 0 && works === 0) continue;
+    const isMainly = mainly === chosen.length;
 
     const add = (machineId: string | null, here: boolean) => {
       if (!matches(name) && !(machineId !== null && matches(names.get(machineId)?.name))) return;
       const isElsewhere = onlyHere && gymId !== null && !here;
       if (isElsewhere && !wanted) return;
       const { title, type } = nameOf(name, machineId);
-      const what = type ?? (muscle === null ? musclesText({ primary, secondary: [] }) : KINDS.find(({ key }) => key === kind)!.text);
+      const what = type ?? (chosen.length === 0 ? musclesText({ primary, secondary: [] }) : KINDS.find(({ key }) => key === kind)!.text);
       const last = lastDone.get(machineId ?? exerciseId);
       rows.push({
         found: {
           exerciseId, machineId, title,
-          detail: isMain ? what : capital([...(type ? [type] : []), `mostly ${listText(primary)}`].join(', ')),
+          detail: isMainly ? what : capital([...(type ? [type] : []), `mostly ${listText(primary)}`].join(', ')),
           // Travelling west can leave a workout dated after today, which counts as today.
           daysAgo: last === undefined ? null : Math.max(0, daysBetween(last, today)),
         },
-        part: isElsewhere ? 'elsewhere' : isMain ? 'main' : 'little', last: last ?? '', common,
+        isElsewhere, isMain: isSeveral ? works === chosen.length : isMainly, works, mainly, last: last ?? '', common,
       });
     };
 
@@ -110,11 +119,26 @@ export async function find(
     if (gymId === null ? others.length === 0 : here.length === 0) add(null, isHere.has(exerciseId));
   }
 
-  // What was done last comes first, then the most common.
-  rows.sort((a, b) => (a.last === b.last ? 0 : a.last > b.last ? -1 : 1)
+  // Of several muscles, what works the most comes first. Then what was done last, and then the most common.
+  rows.sort((a, b) => (isSeveral ? b.works - a.works || b.mainly - a.mainly : 0)
+    || (a.last === b.last ? 0 : a.last > b.last ? -1 : 1)
     || a.common - b.common || byName(a.found.title, b.found.title));
-  const of = (part: keyof Results) => rows.filter((row) => row.part === part).map(({ found }) => found);
-  return { main: of('main'), little: of('little'), elsewhere: of('elsewhere') };
+  const hasAll = rows.some(({ isMain }) => isMain);
+  const of = (here: boolean, main: boolean) => rows.filter((row) => row.isElsewhere !== here && row.isMain === main).map(({ found }) => found);
+  const main = of(true, true);
+  return {
+    main, little: isSeveral && main.length > 0 ? [] : of(true, false),
+    elsewhere: rows.filter((row) => row.isElsewhere && (!isSeveral || !hasAll || row.isMain)).map(({ found }) => found),
+  };
+}
+
+/** Over the main results and over the little ones. */
+export function headings({ text, muscles }: Pick<Query, 'text' | 'muscles'>, isFound: boolean): { main: string; little: string } {
+  const [first, ...others] = new Set(muscles);
+  if (!first) return { main: !searchKey(text) ? 'All exercises' : isFound ? 'Found' : 'Nothing found', little: '' };
+  if (others.length === 0) return { main: `Mostly ${first}`, little: `Also a little ${first}` };
+  const all = [first, ...others];
+  return { main: capital(listText(all)), little: capital(listText(all, 'or')) };
 }
 
 /** The gym of the workout in progress, or else the one that is chosen. */
@@ -126,10 +150,16 @@ export async function readPlace(store: Store): Promise<{ gym: Gym | null; hasGym
 
 /** What to say in place of the main results when there are none. `gym` is given only when just that one counts. */
 export function nothingText(
-  { text, muscle }: Pick<Query, 'text' | 'muscle'>, gym: string | null, { main, little, elsewhere }: Results,
+  { text, muscles }: Pick<Query, 'text' | 'muscles'>, gym: string | null, { main, little, elsewhere }: Results,
 ): string | null {
   if (main.length > 0) return null;
   const isAll = little.length + elsewhere.length === 0;
+  const [muscle, ...others] = new Set(muscles);
+  if (others.length > 0) {
+    const place = gym !== null && (elsewhere.length > 0 || !searchKey(text)) ? ` at ${gym}` : '';
+    const works = `works ${isAll ? 'any of them' : others.length === 1 ? 'both' : 'all of them'}`;
+    return `Nothing${place} ${searchKey(text) ? `that ${works} is called “${text.trim()}”` : works}.`;
+  }
   if (searchKey(text)) {
     const what = `${little.length > 0 ? ' mostly' : ''}${muscle ? ` for ${muscle}` : ''}`;
     const called = `is called “${text.trim()}”`;
