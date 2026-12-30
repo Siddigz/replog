@@ -13,7 +13,7 @@ import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
 import { amountText, inUnit, round, shown } from './amounts';
-import { loadOf, onSide, sidesIn } from './help';
+import { loadOf, nextSide, onSide, sidesIn } from './help';
 import type { NextSides, Side, Sides } from './help';
 import { askSame, chooseMachine, readMachines, setsOn } from './machines';
 import type { MachineOption, Of, SameQuestion } from './machines';
@@ -129,12 +129,13 @@ export async function readExercise(
   /** With a side, from what was done on it alone, and staying on it. */
   const nextOn = (side?: Side): Next => nextSet({
     ...(side ? onSide(side, { history, today }) : { history, today }), exerciseId, training, setup, elsewhere,
-    canAdd: hasHelp && side !== 'help', pair: exercise.kind === 'barbell' ? pairFor(setup.unit, setup.step) : null,
+    side, canAdd: hasHelp && side !== 'help', pair: exercise.kind === 'barbell' ? pairFor(setup.unit, setup.step) : null,
     muscles: muscles.primary, repMin: exercise.rep_min, repMax: exercise.rep_max,
   });
   const whole = exercise.measure === 'time' ? nextHold(holds, today, training, muscles.primary) : nextOn();
   // What was done last, whichever side it was on, only says which side comes next.
-  const start = hasHelp ? sidesOf(weightOf(whole) ?? 0, unit)!.start : null;
+  const start = hasHelp
+    ? nextSide(history.map(withReps).filter(({ sets: done }) => done.length > 0), today.filter(({ reps }) => reps !== null)) ?? sidesOf(weightOf(whole) ?? 0, unit)!.start : null;
   const { suggestion, reason } = start ? nextOn(start) : whole;
   const { last } = whole;
 
@@ -167,21 +168,28 @@ interface LastSet { text: string; weight: number | null; reps: number; seconds: 
 
 interface Next { suggestion: PlannedSet | { seconds: number } | null; reason: string | null; last: LastSet[] }
 
+const withReps = (session: PastSession): PastSession => ({ ...session, sets: session.sets.filter(({ reps }) => reps > 0) });
+
 const weightOf = ({ suggestion }: Next): number | null => (suggestion && 'weight' in suggestion ? suggestion.weight : null);
 
 /** Without anything done on the other side it is body weight, for the reps that are in the box. */
 const onOther = (next: Next): NextSides['other'] => (next.suggestion && 'weight' in next.suggestion
   ? { ...next.suggestion, reason: next.reason } : { weight: 0, reps: null, reason: null });
 
-function nextSet({ exerciseId, canAdd, history, today, training, setup, pair, muscles, repMin, repMax, elsewhere }: {
+/** At body weight with Help chosen, which has no weight to go on to. */
+const MOST_REPS = 20;
+
+function nextSet({ exerciseId, side, canAdd, history, today, training, setup, pair, muscles, repMin, repMax, elsewhere }: {
   exerciseId: string;
+  /** When the sets are those of one side. */
+  side?: Side;
   /** Whether weight is added after body weight. */
   canAdd: boolean;
   history: PastSession[]; today: TodaySet[]; training: Training; setup: Setup; pair: number | null; muscles: Muscle[];
   repMin: number; repMax: number; elsewhere: PastSession | null;
 }): Next {
   const { unit, step, emptyWeight: minWeight } = setup;
-  const input = { ...training, history, elsewhere, repMin, repMax, step, minWeight, pair, help: canAdd };
+  const input = { ...training, history, elsewhere, repMin, repMax, step, minWeight, pair, help: canAdd, isSide: side !== undefined, ...(side === 'help' && { mostReps: MOST_REPS }) };
   const plan = suggestSets(input);
   const logged = today.filter(({ reps }) => reps !== null)
     // As earlier workouts are, since the unit can be changed in between.
@@ -204,7 +212,7 @@ function nextSet({ exerciseId, canAdd, history, today, training, setup, pair, mu
   return {
     suggestion: next && { weight: round(next.weight, 2), reps: next.reps },
     reason: isAsPlanned ? reasonText(plan, {
-      muscles, less, target: target === null ? undefined : targetText(exerciseId, round(target, 1), unit),
+      muscles, less, side: side === 'help' ? 'help' : 'added weight', target: target === null ? undefined : targetText(exerciseId, round(target, 1), unit),
       isRounded: done.some((set, i) => round(shown(set), 2) !== round(plan.sets[i].weight, 2)),
     }) : null,
     last: done.map(({ weight, reps, converted }) => ({
@@ -260,7 +268,7 @@ const UPPER_BACK: readonly Muscle[] = ['lats', 'middle back', 'traps'];
  */
 export function reasonText(
   { mode, daysAway, rested }: Reason<string>,
-  { less, muscles, target, isRounded = false }: { less: string | null; muscles: Muscle[]; target?: string; isRounded?: boolean },
+  { less, muscles, side, target, isRounded = false }: { less: string | null; muscles: Muscle[]; side?: string; target?: string; isRounded?: boolean },
 ): string | null {
   if (mode === 'guess') return 'A guess from another machine';
   if (mode === 'comeback') return `Building back up to ${target}`;
@@ -268,6 +276,7 @@ export function reasonText(
   const what = less === null ? `${isRounded ? 'About the same' : 'Same'} as last time` : `${less} today`;
   // Every break is longer than two weeks.
   const weeks = `after ${Math.round(daysAway! / 7)} weeks`;
+  if (rested === 'side') return `${what}, ${weeks} without ${side}`;
   if (rested === 'exercise') return `${what}, ${weeks} without this exercise`;
   if (less === null || less === 'Fewer reps') return `${what}, ${weeks} off`;
   // Breaks count these as one muscle.

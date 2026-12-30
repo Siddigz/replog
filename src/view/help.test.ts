@@ -190,10 +190,33 @@ describe('a suggestion for each side', () => {
     expect(await both()).toEqual({ added: [45, 12], help: [-50, 12] });
   });
 
-  it('is no break when only the other side was done for weeks', async () => {
+  it('repeats a side that was not done for over 4 weeks while the other was', async () => {
     await earlier('2026-01-20', [[25, 6]]);
     for (const day of ['01-27', '02-03', '02-10', '02-17', '02-24', '03-03']) await earlier(`2026-${day}`, [[-50, 9]]);
-    expect(await both()).toEqual({ added: [25, 7], help: [-50, 10] });
+    expect(await both()).toEqual({ added: [25, 6], help: [-50, 10] });
+    expect((await read()).sides).toMatchObject({ start: 'help', other: { reason: 'Same as last time, after 6 weeks without added weight' } });
+  });
+
+  it('still goes up on a side that was not done for exactly 4 weeks', async () => {
+    await earlier('2026-02-05', [[25, 6]]);
+    for (const day of ['02-12', '02-19', '02-26', '03-03']) await earlier(`2026-${day}`, [[-50, 9]]);
+    expect((await both()).added).toEqual([25, 7]);
+  });
+
+  it('is lighter from 8 weeks on, as after any break of that length, and builds back up', async () => {
+    const weeks = ['01-08', '01-15', '01-22', '01-29', '02-05', '02-12', '02-19', '02-26', '03-03'];
+    await earlier('2026-01-01', [[50, 8]]);
+    for (const day of weeks) await earlier(`2026-${day}`, [[-50, 9]]);
+    const view = await read();
+    expect(view.sides!.other).toMatchObject({ weight: 40, reps: 8, reason: 'Lighter today, after 9 weeks without added weight' });
+    await earlier('2026-03-04', [[40, 8]]);
+    expect(await read()).toMatchObject({ suggestion: { weight: 45, reps: 8 }, reason: 'Building back up to +50 lb' });
+  });
+
+  it('is the same with help after weeks with a belt', async () => {
+    await earlier('2026-01-01', [[-50, 9]]);
+    for (const day of ['01-08', '01-20', '02-02', '02-14', '02-26', '03-03']) await earlier(`2026-${day}`, [[25, 6]]);
+    expect((await read()).sides!.other).toMatchObject({ weight: -60, reps: 9, reason: 'More help today, after 9 weeks without help' });
   });
 
   it('has all sets of the last day on that side, and gives no step for doing them again', async () => {
@@ -226,6 +249,86 @@ describe('a suggestion for each side', () => {
     }
     expect(done.help).toEqual([[-50, 11], [-50, 12], [-45, 8], [-45, 9], [-45, 10]]);
     expect(done.added).toEqual([[25, 11], [25, 12], [30, 8], [30, 9], [30, 10]]);
+  });
+
+  /** Ends the workout, with the next one two days later. */
+  const nextDay = async () => {
+    await test.store.put('workouts', { id, ended_at: test.clock.now });
+    test.clock.now += 2 * 86_400_000;
+    id = await startWorkout(test.store, test.clock.now, ZONE);
+  };
+
+  it('collects reps at body weight with help in turn with belt days, which go on by themselves', async () => {
+    await earlier('2026-03-01', [[50, 8]]);
+    await earlier('2026-03-03', [[-5, 12]]);
+    const done: Record<Side, unknown[]> = { added: [], help: [] };
+    const starts: Side[] = [];
+    for (let day = 0; day < 20; day++) {
+      const side = day % 2 === 0 ? 'added' : 'help';
+      const view = await read();
+      starts.push(view.sides!.start);
+      const { weight, reps } = suggestedOn(view, side);
+      done[side].push([weight, reps]);
+      await press({ side });
+      await nextDay();
+    }
+    expect(done.added).toEqual([[50, 9], [50, 10], [50, 11], [50, 12], [55, 8], [55, 9], [55, 10], [55, 11], [55, 12], [60, 8]]);
+    expect(done.help).toEqual([[0, 8], [0, 9], [0, 10], [0, 11], [0, 12], [0, 13], [0, 14], [0, 15], [0, 16], [0, 17]]);
+    // As the day before it.
+    expect(starts).toEqual(Array.from({ length: 20 }, (_, day) => (day % 2 === 0 ? 'help' : 'added')));
+  });
+
+  it('stops at 20 reps at body weight once there was a belt day, and never asks for fewer than were done', async () => {
+    await earlier('2026-02-20', [[50, 8]]);
+    await earlier('2026-03-01', [[0, 19]]);
+    expect(await both()).toEqual({ added: [50, 9], help: [0, 20] });
+    await earlier('2026-03-02', [[0, 20]]);
+    expect(await both()).toEqual({ added: [50, 9], help: [0, 20] });
+    await earlier('2026-03-03', [[0, 23]]);
+    expect(await both()).toEqual({ added: [50, 9], help: [0, 23] });
+  });
+
+  it('starts with Help after a day with only body weight once there was a belt day', async () => {
+    await earlier('2026-03-01', [[50, 8]]);
+    await earlier('2026-03-03', [[0, 12]]);
+    expect(await read()).toMatchObject({ suggestion: { weight: 0, reps: 13 }, sides: { start: 'help', other: { weight: 50, reps: 9 } } });
+  });
+
+  it('still has the belt weight after sets at body weight today', async () => {
+    await earlier('2026-03-01', [[50, 8], [50, 7]]);
+    await earlier('2026-03-03', [[0, 12]]);
+    await press();
+    expect((await both()).added).toEqual([50, 9]);
+    await press({ side: 'added' });
+    expect((await both()).added).toEqual([50, 7]);
+    // An easier one at the end is part of the day.
+    await press({ side: 'added', weight: 0, reps: 6 });
+    expect((await both()).added).toEqual([0, 6]);
+  });
+
+  it('stays on the side of the last set today, unless last time changed there', async () => {
+    await earlier('2026-03-01', [[0, 8], [25, 6]]);
+    await earlier('2026-03-03', [[-20, 10], [-20, 10], [0, 12]]);
+    const start = async () => (await read()).sides!.start;
+    expect(await start()).toBe('help');
+    await press();
+    await press();
+    expect(await start()).toBe('help');
+    await press({ side: 'added', weight: 25, reps: 6 });
+    expect(await start()).toBe('added');
+  });
+
+  it('changes sides where last time did, also over body weight', async () => {
+    await earlier('2026-03-03', [[25, 5], [0, 8], [-50, 8], [-50, 8]]);
+    const starts: Side[] = [];
+    for (let i = 0; i < 5; i++) {
+      starts.push((await read()).sides!.start);
+      await press();
+    }
+    expect(starts).toEqual(['added', 'added', 'help', 'help', 'help']);
+    // Then the next one is where the last set was, whatever last time had before.
+    await press({ side: 'added', weight: 25, reps: 3 });
+    expect((await read()).sides!.start).toBe('added');
   });
 
   it('comes from help over body weight to added weight, also behind an easier set', async () => {

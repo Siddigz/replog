@@ -21,6 +21,8 @@ export interface SuggestInput extends Training {
   minWeight?: number | null;                                             // with no plates on, if it takes them
   pair?: number | null;                                                  // `pairFor` the bar, if it has one
   help?: boolean;                                                        // `canHaveHelp`: a weight below 0 is help
+  isSide?: boolean;                                                      // the history has only the sets with help, or without
+  mostReps?: number;                                                     // to go up to at body weight
 }
 export interface PlannedSet { weight: number; reps: number }
 /**
@@ -31,7 +33,7 @@ export interface PlannedSet { weight: number; reps: number }
 export interface Reason<Mode> {
   mode: Mode;
   daysAway: number | null;                                               // null with no history
-  rested: 'muscle' | 'exercise' | null;
+  rested: 'muscle' | 'exercise' | 'side' | null;
 }
 /** A 'guess' is one set taken from another machine. Its `daysAway` may have made it lighter as well. */
 export interface Suggestion extends Reason<'none' | 'guess' | 'progress' | 'repeat' | 'lighter' | 'comeback'> {
@@ -49,6 +51,8 @@ const SHORT_BREAK_DAYS = 14;
 const LONG_BREAK_DAYS = 28;
 // The part of the weight on another machine that a first time on this one starts at.
 const GUESS_FACTOR = 0.8;
+// The same for help or added weight that long, while the other was done.
+const LONG_SIDE_DAYS = 56;
 const HOLD_STEP = 5;                      // seconds
 
 /** The first of the heaviest sets. */
@@ -181,6 +185,20 @@ function breakSince(
   return { mode: 'progress', daysAway: muscleGap, rested: null };
 }
 
+/** The days between two sessions of one side when the other was done between them, or else 0. */
+function sideGap(from: LocalDate, to: LocalDate, { isSide, exerciseDates }: Pick<SuggestInput, 'isSide' | 'exerciseDates'>): number {
+  return isSide && exerciseDates.some((date) => date > from && date < to) ? daysBetween(from, to) : 0;
+}
+
+/** `breakSince`, or the break of the side alone when that asks for less. */
+function breakOf(last: LocalDate, input: SuggestInput): ReturnType<typeof breakSince> {
+  const reason = breakSince(last, input);
+  const days = sideGap(last, input.today, input);
+  const mode = days >= LONG_SIDE_DAYS ? 'lighter' : 'repeat';
+  if (days <= LONG_BREAK_DAYS || (reason.mode === 'lighter' && (mode === 'repeat' || days <= reason.daysAway!))) return reason;
+  return { mode, daysAway: days, rested: 'side' };
+}
+
 /** One set for a machine with no history, from the last session on another one. */
 function firstGuess({ elsewhere, repMax, step, minWeight, ...training }: SuggestInput): Suggestion | null {
   const done = elsewhere?.sets.filter((set) => set.reps > 0) ?? [];
@@ -204,7 +222,7 @@ export function suggestSets(input: SuggestInput): Suggestion {
     return firstGuess(input) ?? { sets: [], topIndex: -1, mode: 'none', daysAway: null, rested: null };
   }
 
-  const reason = breakSince(last.date, input);
+  const reason = breakOf(last.date, input);
   const topIndex = topIndexOf(last.sets);
   const top = last.sets[topIndex];
   const isLighter = reason.mode === 'lighter';
@@ -248,7 +266,8 @@ export function suggestSets(input: SuggestInput): Suggestion {
     // again gets the rep, or nothing would ever change. Less than a quarter more comes from converting.
     const isRaised = sets[topIndex].weight - top.weight >= SMALLEST;
     const isAgain = top.suggestedReps !== null && before !== undefined && Math.abs(topWeight(before) - top.weight) < SMALLEST;
-    sets[topIndex].reps = isRaised && !isAgain ? top.reps : top.reps + 1;
+    const most = top.weight === 0 ? input.mostReps ?? Infinity : Infinity;
+    sets[topIndex].reps = isRaised && !isAgain ? top.reps : Math.max(top.reps, Math.min(top.reps + 1, most));
   }
   return result;
 }
@@ -258,7 +277,7 @@ export function suggestSets(input: SuggestInput): Suggestion {
  * last session had help and that weight was added, or the other way round.
  */
 export function comebackTarget(
-  { exerciseDates, muscleDates, ...past }: Omit<SuggestInput, 'elsewhere' | 'today' | 'repMin' | 'repMax'>,
+  { exerciseDates, muscleDates, isSide, ...past }: Omit<SuggestInput, 'elsewhere' | 'today' | 'repMin' | 'repMax'>,
 ): number | null {
   let target: number | null = null;
   const done = counted(past);
@@ -266,7 +285,8 @@ export function comebackTarget(
     const previous = sessions[i - 1];
     // Asked first, because looking for the gaps takes a while with years of training.
     const mayBeBreak = previous && daysBetween(previous.date, session.date) > LONG_BREAK_DAYS;
-    if (mayBeBreak && longest(gapsBetween(previous.date, session.date, muscleDates ?? exerciseDates)) > LONG_BREAK_DAYS) {
+    if (mayBeBreak && (sideGap(previous.date, session.date, { isSide, exerciseDates }) >= LONG_SIDE_DAYS
+      || longest(gapsBetween(previous.date, session.date, muscleDates ?? exerciseDates)) > LONG_BREAK_DAYS)) {
       const before = onBar(topWeight(previous), past);
       target = target === null ? before : Math.max(target, before);
     }

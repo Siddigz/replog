@@ -33,8 +33,9 @@ const sideOf = (weight: number): Side | null => (weight < 0 ? 'help' : weight > 
 const isOn = (side: Side) => ({ weight }: { weight: number }): boolean => sideOf(weight) === side;
 
 /**
- * What was done on a side, to suggest from: its own sets and those at body weight. On a day that was otherwise on the other
- * side the latter are only a warm-up, unless this side was not done before and starts from them.
+ * What was done on a side, to suggest from: its own sets, and those at body weight that belong to it. With a day of the
+ * other side they are only a warm-up. A day with nothing else is one of help, or of both while no weight was ever added.
+ * What was done before the first day of a side is what it starts from.
  */
 export function onSide<S extends { weight: number }>(
   side: Side, { history, today }: { history: PastSession[]; today: S[] },
@@ -43,12 +44,38 @@ export function onSide<S extends { weight: number }>(
   const isOther = isOn(side === 'help' ? 'added' : 'help');
   const first = history.findIndex(({ sets }) => sets.some(isOwn));
   const own = history
-    .filter(({ sets }, i) => sets.some(isOwn) || !sets.some(isOther) || first === -1 || i < first)
+    .filter(({ sets }, i) => sets.some(isOwn) || first === -1 || i < first || (side === 'help' && !sets.some(isOther)))
     .map((session) => ({ ...session, sets: session.sets.filter((set) => !isOther(set)) }))
     .filter(({ sets }) => sets.length > 0);
-  // With both sides today, as many sets at body weight as the plan has are part of it.
-  let planned = today.some(isOther) ? own.at(-1)?.sets.filter(({ weight }) => weight === 0).length ?? 0 : Infinity;
-  return { history: own, today: today.filter((set) => isOwn(set) || (!isOther(set) && planned-- > 0)) };
+  // Of a warm-up today, only as many sets as the plan has are part of it. After added weight they are easier sets of it.
+  const isWarmUp = today.some(isOther) || (side === 'added' && first !== -1);
+  let planned = isWarmUp ? own.at(-1)?.sets.filter(({ weight }) => weight === 0).length ?? 0 : Infinity;
+  return {
+    history: own,
+    today: today.filter((set) => {
+      if (isOwn(set) && !today.some(isOther)) planned = Infinity;
+      return isOwn(set) || (!isOther(set) && planned-- > 0);
+    }),
+  };
+}
+
+/** The side of each set of a day. One at body weight is on that of the set before it, or else of the first that is on one. */
+function sidesOver(sets: { weight: number }[]): Side[] {
+  let side = sideOf(sets.find(({ weight }) => weight !== 0)?.weight ?? 0) ?? 'help';
+  return sets.map(({ weight }) => (side = sideOf(weight) ?? side));
+}
+
+/**
+ * The side of the next set: that of the last one today, or of last time, unless last time changed sides there. Null while
+ * no weight was ever added, when the next weight itself decides. The sets are those with reps.
+ */
+export function nextSide(history: PastSession[], today: { weight: number }[]): Side | null {
+  const isAdded = isOn('added');
+  if (!history.some(({ sets }) => sets.some(isAdded)) && !today.some(isAdded)) return null;
+  const last = sidesOver(history.at(-1)?.sets ?? []);
+  const n = today.length;
+  if (last[n] && last[n] !== last[n - 1]) return last[n];
+  return sideOf(today.findLast(({ weight }) => weight !== 0)?.weight ?? 0) ?? last[Math.min(n, last.length) - 1] ?? 'added';
 }
 
 /** Body weight alone is on the side of the last set that was on one. `sets` are all that were done, oldest first. */
