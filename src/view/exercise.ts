@@ -39,8 +39,10 @@ export type Bests =
 export interface ExerciseView extends Title {
   gymId: string | null;
   measure: Measure;
-  /** The usual set has no weight, so the box starts at 0. */
+  /** The usual set has no weight. */
   noWeight: boolean;
+  /** What the box starts with: the suggested weight, or else the bar of a barbell. Null leaves it empty. */
+  startWeight: number | null;
   /** Null when the exercise uses none, or when the first set makes it. */
   machineId: string | null;
   machines: MachineOption[];
@@ -92,8 +94,9 @@ export async function readExercise(
   const options = onMachine ? await readMachines(store, { exerciseId, gymId }, names, unit) : null;
   const own = setsOn(sets, of, onMachine, names);
   // A new machine has no history yet, but it can start from another one.
-  const history = onMachine && machineId === null ? [] : await store.history(of, unit);
-  const holds = exercise.measure === 'time' || own.some(({ seconds }) => seconds !== null) ? await store.holds({ exerciseId, exceptWorkoutId: workoutId }) : [];
+  const isNew = onMachine && machineId === null;
+  const history = isNew ? [] : await store.history(of, unit);
+  const holds = !isNew && (exercise.measure === 'time' || own.some(({ seconds }) => seconds !== null)) ? await store.holds(of) : [];
   const today: TodaySet[] = withRecords(own, history, holds, unit)
     .map((set) => ({ ...set, text: amountText({ ...set, weight: inUnit(set.weight, set.unit, unit) }) }));
 
@@ -112,11 +115,13 @@ export async function readExercise(
       elsewhere: history.length === 0 && onMachine ? await store.lastElsewhere(of, unit) : null,
     });
 
+  const noWeight = exercise.kind === 'bodyweight' || exercise.kind === 'other';
   const next = today.length + 1;
   const count = Math.max(last.length, today.length, 1);
   return {
     ...machineNamer(names)(exercise.name, machineId),
-    gymId, measure: exercise.measure, noWeight: exercise.kind === 'bodyweight' || exercise.kind === 'other',
+    gymId, measure: exercise.measure, noWeight,
+    startWeight: suggestion && 'weight' in suggestion ? suggestion.weight : noWeight ? 0 : exercise.kind === 'barbell' ? setup.emptyWeight : null,
     machineId, machines: options?.all ?? [], canPick: options !== null && options.known + Number(machineId === null) > 1, mustPick,
     same: machineId === null || own.length > 0 ? null : await askSame(store, { exerciseId, machineId }, gymId, names, unit),
     muscles, note: machine?.note ?? exercise.note, setup,

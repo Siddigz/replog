@@ -225,10 +225,14 @@ describe('done today', () => {
     await earlier('2026-03-01', () => log('raise', { weight: 20 }));
     await log('raise', { weight: 30 });
     await log('bench');
-    await test.store.put('exercises', { id: 'raise', kind: 'machine' });
+    await test.store.put('exercises', { id: 'hang', name: 'hang', kind: 'other', measure: 'time', primary_muscles: '["forearms"]' });
+    await earlier('2026-03-01', () => log('hang', { weight: 0, reps: null, seconds: 30 }));
+    await log('hang', { weight: 0, reps: null, seconds: 40 });
+    for (const exercise of ['raise', 'hang']) await test.store.put('exercises', { id: exercise, kind: 'machine' });
     const { done } = await read();
-    expect(done.map(({ exerciseId }) => exerciseId)).toEqual(['raise', 'bench']);
+    expect(done.map(({ exerciseId }) => exerciseId)).toEqual(['raise', 'bench', 'hang']);
     expect(done[0].sets).toMatchObject([{ weight: 30, record: false }]);
+    expect(done[2].sets).toMatchObject([{ seconds: 40, record: false }]);
     await endWorkout(test.store, id, test.clock.now + MINUTE);
     expect(await readWorkout(test.store, id, test.clock.now, ZONE)).toBeNull();
   });

@@ -122,7 +122,7 @@ async function markRecords(store: Store, workoutId: string, sets: LoggedSet[]): 
   const isLost = of.machineId === null
     && usesMachines((await store.get<{ kind: Kind }>('exercises', of.exerciseId))?.kind);
   const lifted = !isLost && sets.some((set) => set.reps !== null) ? await store.history(of, unit) : [];
-  const held = sets.some((set) => set.seconds !== null) ? await store.holds(of) : [];
+  const held = !isLost && sets.some((set) => set.seconds !== null) ? await store.holds(of) : [];
   return withRecords(sets, lifted, held, unit);
 }
 

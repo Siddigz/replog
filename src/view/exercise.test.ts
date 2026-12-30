@@ -13,6 +13,7 @@ import { UNNAMED, answerSame } from './machines';
 import { isJustOver, readRest, restLeft } from './rest';
 import { settings } from './settings';
 import { at, openTestStore, ZONE } from './testStore';
+import { readWorkout } from './workout';
 import type { TestStore } from './testStore';
 
 const NOW = at('2026-03-05 18:00');
@@ -474,6 +475,62 @@ describe('the plates', () => {
     expect(platesFor(setup, null)).toEqual({ plates: [], makes: null });
     expect(platesFor(setup, 20)).toEqual({ plates: [], makes: null });
     expect(platesFor((await read('fly')).setup, 50)).toBeNull();
+  });
+});
+
+describe('a barbell', () => {
+  it('starts with its bar in the box, until there is a suggestion', async () => {
+    await test.store.put('exercises', { id: 'EZ-Bar_Curl', name: 'curl', kind: 'barbell', everywhere: 1, primary_muscles: '["biceps"]' });
+    expect(await read('bench')).toMatchObject({ suggestion: null, startWeight: 45 });
+    expect((await read('EZ-Bar_Curl')).startWeight).toBe(20);
+    await settings(test.store).set('unit', 'kg');
+    expect((await read('bench')).startWeight).toBe(20);
+    await settings(test.store).set('unit', 'lb');
+    await earlier('2026-03-02', 'bench', [[135, 8]]);
+    expect(await read('bench')).toMatchObject({ suggestion: { weight: 135 }, startWeight: 135 });
+  });
+
+  it('others start empty, or at 0 with only the body', async () => {
+    await machine('m', 'Red Press');
+    expect([(await read('fly')).startWeight, (await read('press', 'm')).startWeight, (await read('dip')).startWeight]).toEqual([null, null, 0]);
+  });
+
+  it('is never suggested below the bar, also without plates to show', async () => {
+    await test.store.put('exercises', { id: 'bench', plates: 0 });
+    await earlier('2025-10-01', 'bench', [[55, 8]]);
+    const { setup, suggestion } = await read('bench');
+    expect(setup).toMatchObject({ plates: false, emptyWeight: 45 });
+    expect(suggestion).toMatchObject({ weight: 45 });
+    expect(platesFor(setup, 135)).toBeNull();
+  });
+});
+
+describe('holds on machines', () => {
+  const hold = { reps: null, weight: 0 };
+
+  it('have their own records, suggestions and bests, and the Workout screen agrees', async () => {
+    await test.store.put('exercises', { id: 'press', measure: 'time' });
+    await machine('m', 'Red Press');
+    await machine('n', 'Blue Press');
+    await earlier('2026-03-01', 'press', [[0, 0]], { ...hold, seconds: 30, machineId: 'm' });
+    await earlier('2026-03-02', 'press', [[0, 0]], { ...hold, seconds: 60, machineId: 'n' });
+    expect((await read('press', 'm')).suggestion).toEqual({ seconds: 35 });
+    await press('press', { ...hold, machineId: 'm', seconds: 40 });
+    await press('press', { ...hold, machineId: 'n', seconds: 50 });
+    const { done } = (await readWorkout(test.store, id, test.clock.now, ZONE))!;
+    const records = done.map(({ machineId, sets }) => [machineId, sets.map(({ record }) => record)]);
+    expect(records).toEqual([['m', [true]], ['n', [false]]]);
+    for (const [machineId, marks] of records) {
+      expect((await read('press', machineId as string)).today.map(({ record }) => record)).toEqual(marks);
+    }
+    expect((await read('press', 'm')).bests).toMatchObject({ rows: [{ amount: 40 }, { amount: 30 }] });
+  });
+
+  it('start empty on a machine that is not added yet', async () => {
+    await test.store.put('exercises', { id: 'press', measure: 'time' });
+    await machine('n', 'Blue Press');
+    await earlier('2026-03-02', 'press', [[0, 0]], { ...hold, seconds: 60, machineId: 'n' });
+    expect(await read('press', UNNAMED)).toMatchObject({ suggestion: null, rows: [{ last: null }] });
   });
 });
 

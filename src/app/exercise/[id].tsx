@@ -132,7 +132,7 @@ export default function ExerciseScreen() {
   const openSettings = () => setSheet(view.mustPick ? 'machine' : 'settings');
   const isHold = view.measure === 'time';
   const suggested = {
-    weight: suggestion && 'weight' in suggestion ? suggestion.weight : view.noWeight ? 0 : null,
+    weight: view.startWeight,
     reps: suggestion && 'reps' in suggestion ? suggestion.reps : null,
     seconds: suggestion && 'seconds' in suggestion ? suggestion.seconds : null,
   };
