@@ -55,24 +55,24 @@ await migrate(target);
 let ids = 0;
 const store = createStore(target, { now: () => Date.now(), newId: () => `id-${++ids}` });
 await store.seedLibrary();
-const library = await store.candidates();
+const library = await store.list<Parameters<typeof matchExercises>[1][number]>('exercises');
 const names = new Map(library.map(({ id, name }) => [id, name]));
 
 const matches = matchExercises(data, library);
 // Only sure matches are taken; the rest come in as new exercises.
-const choices = new Map(matches.map((m) => [m.fitnotesId, m.sure ? m.exerciseId! : 'new']));
+const choices = new Map(matches.map((m) => [m.fitnotesId, m.leftOut ? 'skip' : m.sure ? m.exerciseId! : 'new']));
 const added = await importFitnotes(target, data, choices, Intl.DateTimeFormat().resolvedOptions().timeZone);
 
 const sure = matches.filter((m) => m.sure).length;
-const unmatched = matches.filter((m) => m.exerciseId === null).length;
+const unmatched = matches.filter((m) => m.exerciseId === null && !m.leftOut).length;
 console.log(`Sets: ${added.sets}`);
 console.log(`Body weights: ${added.bodyWeights}`);
 console.log(`Exercises: ${matches.length}`);
 console.log(`Sure: ${sure}, unsure: ${matches.length - sure - unmatched}, unmatched: ${unmatched}`);
 console.log('\nFitNotes name | sets | library name | match');
 const sets = new Map(data.exercises.map((e) => [e.id, e.sets]));
-for (const { fitnotesId, name, exerciseId, sure: certain } of matches) {
-  const found = exerciseId === null ? 'none' : names.get(exerciseId);
+for (const { fitnotesId, name, exerciseId, sure: certain, leftOut } of matches) {
+  const found = leftOut ? 'left out' : exerciseId === null ? 'none' : names.get(exerciseId);
   const how = exerciseId === null ? '-' : certain ? 'sure' : 'unsure';
   console.log(`${name} | ${sets.get(fitnotesId)} | ${found} | ${how}`);
 }

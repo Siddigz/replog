@@ -7,7 +7,7 @@ import { openNodeDb } from './nodeDb';
 import { migrate, TABLES } from './schema';
 import { createStore } from './store';
 import type { Store } from './store';
-import { BadBackupError, exportCsv, exportJson, importJson, mergeRows } from './transfer';
+import { BadBackupError, exportCsv, exportJson, importJson, mergeRows, previewJson } from './transfer';
 import type { Row } from './transfer';
 import { watchDb } from './watchDb';
 import type { Statement } from './watchDb';
@@ -173,6 +173,61 @@ describe('importJson', () => {
     const other = await emptyDb();
     await importJson(other, text);
     expect(await exportJson(other)).toBe(text);
+  });
+
+  /** What a phone holds after a while, with everything the owner can enter. */
+  async function used(): Promise<void> {
+    await store.seedLibrary();
+    await fill(store);
+    await store.put('gyms', { id: 'home', name: 'Home' });
+    await store.put('gyms', { id: 'gymB', name: 'Gym B', lat: 10.512345678, lon: 20.512345678 });
+    await store.addAt('Pushups', 'home');
+    await store.hideAt('Barbell_Squat', null, 'gymB');
+    await store.put('machines', { id: 'm3', exercise_id: 'Leg_Press', name: 'Sled', plates: 1, empty_weight: 75, empty_unit: 'lb', note: 'seat 4\n“low”' });
+    await store.put('settings', { id: 'includes-empty|s1', value: '125.5' });
+    await store.put('settings', { id: 'unit', value: '"kg"' });
+    await store.put('settings', { id: 'fixedMinute', value: 'null' });
+    await store.put('visits', { id: 'v2', gym_id: 'gymB', arrived_at: 700 });
+    await store.remove('gyms', 'gymA');
+    await importFitnotes(db, {
+      exercises: [{ id: 1, name: 'Made-up Press', measure: 'reps', sets: 1 }],
+      sets: [{ id: 1, exerciseId: 1, date: '2026-03-02', weightLb: 22.5, reps: 10, seconds: null }],
+      bodyWeights: [{ id: 1, date: '2026-03-02', time: '07:15:00', value: 150.5, unit: 'lb' }],
+    }, new Map([[1, 'Leg_Press']]), 'UTC', { home: new Set([1]) });
+  }
+
+  /** Every column of every row by its id. */
+  const contents = async (of: Db): Promise<Record<string, unknown[]>> => Object.fromEntries(
+    await Promise.all(TABLES.map(async (table) => [table, await of.all(`SELECT * FROM "${table}" ORDER BY id`)] as const)));
+
+  it('an export restored into an empty app is equal', async () => {
+    await used();
+    const before = await contents(db);
+    for (const table of TABLES) expect(before[table].length, table).toBeGreaterThan(0);
+
+    // As the app is after it was installed.
+    const other = await emptyDb();
+    await newStore(other).seedLibrary();
+    await importJson(other, await exportJson(db));
+    expect(await contents(other)).toEqual(before);
+  });
+
+  it('shows what a file adds and changes, and changes nothing yet', async () => {
+    await used();
+    const text = await exportJson(db);
+    const other = await emptyDb();
+    await newStore(other).seedLibrary();
+    const before = await contents(other);
+    const preview = await previewJson(other, text);
+    expect(preview).toMatchObject({ added: { workouts: 2, sets: 2, body_weights: 2, gyms: 2, machines: 3 }, isNews: true });
+    expect(await contents(other)).toEqual(before);
+
+    await importJson(other, text);
+    expect(await previewJson(other, text)).toEqual({ added: {}, updated: 0, isNews: false });
+  });
+
+  it('refuses a damaged file before showing anything', async () => {
+    await expect(previewJson(db, '{"app":"replog","version":1,"tables":{}}')).rejects.toThrow(BadBackupError);
   });
 
   it('accepts a file that starts with a byte-order mark', async () => {
@@ -531,7 +586,7 @@ describe('mergeRows', () => {
     const failing = watchDb(db, ({ call }) => {
       if (call === 'run' && ++inserts > 1) throw new Error('disk full');
     });
-    await expect(mergeRows(failing, 'gyms', [gym('a'), gym('b')])).rejects.toThrow('disk full');
+    await expect(mergeRows(failing, 'gyms', Array.from({ length: 200 }, (_, i) => gym(`g${i}`)))).rejects.toThrow('disk full');
     expect((await everything()).gyms).toEqual([]);
   });
 

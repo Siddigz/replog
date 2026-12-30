@@ -1,5 +1,6 @@
 // Writes everything the app stores to a file, reads such a file back, and merges rows from elsewhere.
 import { gymName } from '../core/home';
+import { insertRows } from './bulk';
 import type { Db, SqlValue } from './db';
 import { machineGroups } from './machines';
 import { reviveUsed } from './revive';
@@ -82,8 +83,6 @@ export async function writeRows(
 ): Promise<Counts> {
   // Only names that the database itself gave go into the SQL text.
   const names = columns.map(({ name }) => `"${name}"`);
-  const insert = `INSERT INTO "${table}" (${names.join(', ')}, dirty)
-    VALUES (${names.map(() => '?').join(', ')}, ${dirty})`;
   const update = `UPDATE "${table}" SET ${names.map((name) => `${name} = ?`).join(', ')}, dirty = ${dirty} WHERE id = ?`;
 
   const counts = { added: 0, updated: 0 };
@@ -93,12 +92,12 @@ export async function writeRows(
       `SELECT * FROM "${table}" WHERE id IN (${batch.map(() => '?').join(', ')})`, batch.map((row) => row.id));
     const held = new Map(found.map((row) => [row.id, row]));
     const sent: string[] = [];
+    const fresh: Row[] = [];
     for (const row of batch) {
       const old = held.get(row.id);
       const values = columns.map(({ name }) => row[name]);
       if (!old) {
-        await db.run(insert, values);
-        counts.added++;
+        fresh.push({ ...row, dirty });
         continue;
       }
       const order = compare(row, old, columns);
@@ -109,6 +108,8 @@ export async function writeRows(
         sent.push(row.id);
       }
     }
+    await insertRows(db, table, [...columns.map(({ name }) => name), 'dirty'], fresh);
+    counts.added += fresh.length;
     if (sent.length > 0) {
       await db.run(`UPDATE "${table}" SET dirty = 0 WHERE id IN (${sent.map(() => '?').join(', ')})`, sent);
     }
@@ -176,6 +177,31 @@ export async function importJson(db: Db, text: string): Promise<Counts> {
     await reviveUsed(tx);
     return total;
   });
+}
+
+export interface Preview {
+  /** How many rows there would be more, by table and without those with none. */
+  added: Partial<Record<string, number>>;
+  /** How many rows here would change to what the file has. */
+  updated: number;
+  /** Whether the file has anything that is not here. */
+  isNews: boolean;
+}
+
+/** What `importJson` would do with this file. It does it and takes all of it back, so that nothing can turn out differently. */
+export async function previewJson(db: Db, text: string): Promise<Preview> {
+  let preview: Preview | undefined;
+  const undo = new Error('This was only to see what it would do');
+  await db.transaction(async (tx) => {
+    const count = async (): Promise<number[]> => Promise.all(TABLES.map(async (table) => (
+      (await tx.all<{ count: number }>(`SELECT COUNT(*) AS count FROM "${table}" WHERE deleted = 0`))[0].count)));
+    const before = await count();
+    const { added, updated } = await importJson(tx, text);
+    const more = (await count()).map((now, i) => [TABLES[i], now - before[i]] as const).filter(([, by]) => by > 0);
+    preview = { added: Object.fromEntries(more), updated, isNews: added + updated > 0 };
+    throw undo;
+  }).catch((error: unknown) => { if (error !== undo) throw error; });
+  return preview!;
 }
 
 // A spreadsheet runs a field that starts like this as a formula.

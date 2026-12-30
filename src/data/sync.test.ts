@@ -361,7 +361,7 @@ describe('syncNow', () => {
 
   it('stores nothing of a page, nor its number, when writing fails part way', async () => {
     const online = fakeOnline();
-    online.accept([gym('a'), gym('b')]);
+    online.accept(Array.from({ length: 200 }, (_, i) => gym(`g${i}`)));
     let inserts = 0;
     const failing = watchDb(db, ({ sql }) => {
       if (sql.includes('INTO "gyms"') && ++inserts > 1) throw new Error('disk full');
