@@ -1,0 +1,37 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- The countdown on the lock screen, and the reminders. The only one that the owner is asked for -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- The rest: a service that goes on with the screen off, and keeps the processor awake to beep on time -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <!-- The countdown as a live update, from Android 16 -->
+  <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+  <!-- Reminders on time, and an alarm behind the rest in case Android stops the service -->
+  <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+  <!-- A restart of the phone clears all alarms -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+  <application>
+    <service
+      android:name=".RestService"
+      android:exported="false"
+      android:foregroundServiceType="specialUse">
+      <property
+        android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="Rest timer between gym sets, started by the user, that beeps when the rest is over" />
+    </service>
+
+    <receiver android:name=".RestAlarmReceiver" android:exported="false" />
+    <receiver android:name=".ReminderReceiver" android:exported="false" />
+    <receiver android:name=".SystemReceiver" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

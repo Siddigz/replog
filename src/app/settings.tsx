@@ -10,6 +10,7 @@ import { Header } from '../ui/Header';
 import { useLive } from '../ui/live';
 import { NewGymSheet } from '../ui/NewGymSheet';
 import { readProblem } from '../ui/Problem';
+import { ReminderSettings } from '../ui/ReminderSettings';
 import { Screen } from '../ui/Screen';
 import { Failure, Start } from '../ui/Start';
 import { Heading, Text } from '../ui/Text';
@@ -17,7 +18,7 @@ import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
 import { listGyms } from '../view/gyms';
 
-/** Only the gyms so far. */
+/** Only the gyms and the reminders so far. */
 export default function Settings() {
   const app = useApp();
   const go = useGo();
@@ -40,6 +41,7 @@ export default function Settings() {
           ))}
           <Row title="Add a gym" onPress={() => setAdding(true)} />
         </RowCard>
+        <ReminderSettings onFailed={() => setMessage({ text: 'That was not saved. Try again.' })} />
         <Text colour="quiet" style={styles.later}>The other settings are not ready yet.</Text>
       </Screen>
       <NewGymSheet

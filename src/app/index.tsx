@@ -2,15 +2,17 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, Text as NativeText, View } from 'react-native';
 import { HOME } from '../core/home';
-import { remindInOneHour } from '../device/reminders';
 import { Bar } from '../ui/Bar';
 import { BodyWeightSheet } from '../ui/BodyWeightSheet';
 import { Button, IconButton } from '../ui/Button';
 import { Chips } from '../ui/Chips';
 import { HeatMap } from '../ui/HeatMap';
 import { NewGymSheet } from '../ui/NewGymSheet';
+import { NotificationsSheet } from '../ui/NotificationsSheet';
+import { usePhone } from '../ui/phone';
 import { readProblem } from '../ui/Problem';
 import { Screen } from '../ui/Screen';
+import { SleepCard } from '../ui/SleepCard';
 import { Failure, Start } from '../ui/Start';
 import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
@@ -25,8 +27,9 @@ import { readHome, sinceText, startWorkout } from '../view/home';
 export default function Home() {
   const app = useApp();
   const go = useGo();
+  const phone = usePhone();
   const live = useLive(() => readHome(app.store, app.now(), app.timeZone));
-  const [sheet, setSheet] = useState<'gym' | 'weight' | null>(null);
+  const [sheet, setSheet] = useState<'gym' | 'weight' | 'notifications' | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
 
   useFocusEffect(useCallback(() => {
@@ -47,12 +50,13 @@ export default function Home() {
     go(async () => {
       const id = await startWorkout(app.store, app.now(), app.timeZone);
       return { pathname: '/workout', params: { id } };
-    }).catch(failed);
+    }).then(() => { phone.askOnce().catch(() => {}); }, failed);
   };
   const failedLate = (what: string) => setMessage({ text: `${what} was not saved. Try again.` });
   const remind = () => {
-    remindInOneHour().then((answer) => {
-      if (answer === 'unavailable') setMessage({ text: 'Reminders come with the next update', icon: 'bell' });
+    phone.remindInOneHour().then((time) => {
+      if (time === null) setSheet('notifications');
+      else setMessage({ text: `Reminder set for ${time}`, icon: 'bell' });
     }).catch(failed);
   };
 
@@ -85,6 +89,7 @@ export default function Home() {
             <IconButton icon="settings" label="Settings" onPress={() => { void go('/settings'); }} />
           </View>
 
+          <SleepCard />
           <Bar week={{ done: week.days, goal: week.goal }} />
 
           <View>
@@ -97,6 +102,7 @@ export default function Home() {
         </View>
       </Screen>
       <NewGymSheet open={sheet === 'gym'} onClose={close} onFailedLate={failedLate} />
+      <NotificationsSheet open={sheet === 'notifications'} onClose={close} />
       <BodyWeightSheet
         open={sheet === 'weight'} onClose={close} onFailedLate={failedLate}
         onSaved={(weight) => setMessage({ text: `Saved ${weight}`, icon: 'scale' })}

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { StatusBar } from 'react-native';
 import { AppContext, startApp } from '../ui/app';
 import type { App } from '../ui/app';
+import { PhoneProvider } from '../ui/phone';
 import { AppProblem } from '../ui/Problem';
 import { RestProvider } from '../ui/rest';
 import { Failure, Start } from '../ui/Start';
@@ -37,7 +38,9 @@ export default function Layout() {
         <AppContext value={app}>
           <AppProblem value={problem}>
             <RestProvider>
-              <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colours.background } }} />
+              <PhoneProvider>
+                <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colours.background } }} />
+              </PhoneProvider>
             </RestProvider>
           </AppProblem>
         </AppContext>
