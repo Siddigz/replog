@@ -118,6 +118,7 @@ export default function FindScreen() {
       >
         <Header title="Find an exercise" onBack={() => router.back()} />
         <View style={styles.search}><Search value={text} onChange={setText} placeholder="Exercise or machine name" /></View>
+        {results.isHomeEmpty && <Text colour="quiet" style={styles.nothing}>Home is empty. Log an exercise to add it.</Text>}
         {/* While searching, the results need the room. */}
         <MusclePicker colour="card" chosen={muscles} onChange={setMuscles} hasBody={!isTyping && !searchKey(text)} onlyChosen={isTyping} />
         <View style={styles.heading}>
@@ -131,7 +132,6 @@ export default function FindScreen() {
             </>
           )}
         </View>
-        {results.isHomeEmpty && <Text colour="quiet" style={styles.nothing}>Home is empty. Log an exercise to add it.</Text>}
         {nothing && <Text colour="quiet" style={styles.nothing}>{nothing}</Text>}
         {!gym && <Text colour="quiet" style={styles.nothing}>{noGymText(hasGyms, 'see only what it has')}</Text>}
       </Screen>

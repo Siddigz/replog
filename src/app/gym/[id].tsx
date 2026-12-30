@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { isHome } from '../../core/home';
 import { AddMachineSheet } from '../../ui/AddMachineSheet';
 import { useApp } from '../../ui/app';
 import { Button, IconButton } from '../../ui/Button';
@@ -11,6 +12,7 @@ import { ExerciseSettingsSheet } from '../../ui/ExerciseSettingsSheet';
 import { GymSettingsSheet } from '../../ui/GymSettingsSheet';
 import { Header } from '../../ui/Header';
 import { useLive } from '../../ui/live';
+import { NewExerciseSheet } from '../../ui/NewExerciseSheet';
 import { useOnce } from '../../ui/once';
 import { readProblem } from '../../ui/Problem';
 import { SameMachineSheet } from '../../ui/SameMachineSheet';
@@ -49,7 +51,7 @@ export default function GymScreen() {
     const { rows, order } = inOrder(list.yours, held, gymId);
     return { list: { ...list, yours: rows }, order, filter, isSearch: searchKey(text) !== '' };
   }, filter);
-  const [sheet, setSheet] = useState<'add' | 'gym' | 'row' | 'same' | null>(null);
+  const [sheet, setSheet] = useState<'add' | 'new' | 'gym' | 'row' | 'same' | null>(null);
   // These stay while their sheet closes.
   const [row, setRow] = useState<GymRow | null>(null);
   const [question, setQuestion] = useState<SameQuestion | null>(null);
@@ -128,8 +130,12 @@ export default function GymScreen() {
         {items.length === 0 && (
           <Text colour="quiet" style={styles.nothing}>
             {!isSearch ? 'No machines for this part of the body.'
-              : group ? 'Nothing found for this part of the body.' : 'Nothing found. Add it as a machine if it’s here.'}
+              : group ? 'Nothing found for this part of the body.'
+                : isHome(gymId) ? 'Nothing found.' : 'Nothing found. Add it as a machine if it’s here.'}
           </Text>
+        )}
+        {items.length === 0 && isSearch && isHome(gymId) && (
+          <Button kind="main" icon="plus" text={`Add “${text.trim()}”`} style={styles.addOwn} onPress={() => setSheet('new')} />
         )}
       </Screen>
 
@@ -139,6 +145,15 @@ export default function GymScreen() {
           setSheet(null);
           setText('');
           say(`${added} added`);
+        }}
+        onFailedLate={(added) => say(`${added} was not saved. Try again.`)}
+      />
+      <NewExerciseSheet
+        start={{ name: text.trim(), muscles: [] }} gymId={gymId} open={sheet === 'new'} onClose={close}
+        onAdded={(added) => {
+          setText('');
+          setGroup(null);
+          say(`${added.name} added`);
         }}
         onFailedLate={(added) => say(`${added} was not saved. Try again.`)}
       />
@@ -184,4 +199,5 @@ const styles = StyleSheet.create({
   row: { marginBottom: 8 },
   noHeading: { marginBottom: 14 },
   nothing: { marginTop: 20 },
+  addOwn: { marginTop: 14 },
 });

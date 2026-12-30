@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Focus, Group } from '../core/groups';
-import { HOME } from '../core/home';
+import { HOME, isHome } from '../core/home';
 import { useApp } from '../ui/app';
 import { Button } from '../ui/Button';
 import { Chips } from '../ui/Chips';
@@ -119,10 +119,10 @@ export default function WorkoutScreen() {
                 />
               );
             })}
-            {isHomeEmpty && (
+            {next.length === 0 && !isHomeEmpty && <Text colour="quiet">Nothing left to suggest{focus && ' for today’s focus'}.</Text>}
+            {next.length === 0 && isHome(gymId) && (
               <Button kind="main" text="Choose what you do at home" onPress={() => { void go({ pathname: '/gym/[id]', params: { id: HOME.id } }); }} />
             )}
-            {next.length === 0 && !isHomeEmpty && <Text colour="quiet">Nothing left to suggest{focus && ' for today’s focus'}.</Text>}
             {gymId === null && <Text colour="quiet">{noGymText(hasGyms, 'get its machines here too')}</Text>}
             <Button kind="tool" icon="search" text="Find another exercise" onPress={() => { void go('/find'); }} />
           </View>

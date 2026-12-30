@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { isHome } from '../core/home';
 import { useApp } from '../ui/app';
 import { Row, RowCard } from '../ui/Card';
 import { useDone } from '../ui/done';
@@ -32,7 +33,7 @@ export default function Settings() {
     <>
       <Screen problem={readProblem(live)}>
         <Header title="Settings" onBack={() => router.back()} />
-        <View style={styles.heading}><Heading>Gyms</Heading></View>
+        <View style={styles.heading}><Heading>{gyms.some(({ id }) => isHome(id)) ? 'Gyms and home' : 'Gyms'}</Heading></View>
         <RowCard>
           {gyms.map(({ id, name }) => (
             <Row key={id} title={name} onPress={() => { void go({ pathname: '/gym/[id]', params: { id } }); }} />
