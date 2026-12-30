@@ -61,6 +61,7 @@ consistently and lifting heavier over time.
 | Body weight | One a day, and saving again corrects it | Several a day: a typing mistake would stay |
 | Unit of body weight | Its own, chosen where it is entered | The unit of the app: gyms have plates in lb, and a scale at home can be in kg |
 | Looking back | The days of the 12 weeks can be tapped, and Stats has a list of every workout | A month calendar: one more screen for what the list already does |
+| Height of a line chart | At least 15 % of the highest value, 5 % for body weight | From the lowest to the highest value: 5 lb more would look like a leap |
 | Tapping a small day | Opens the closest workout within a fingertip | Only an exact hit: the squares are smaller than a fingertip. Larger squares: another look |
 | Correcting an earlier workout | In the same way as today's, and it keeps its times | Opening it again: the timer and the length would be wrong |
 | Trophies on earlier workouts | What was a record at the time | What still is one: they would disappear as you get stronger |
