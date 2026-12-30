@@ -100,8 +100,12 @@ export async function readWorkout(
   const current = [...new Set(sets.map((set) => set.exercise_id))];
   /** Null is a workout without a gym, which can have been at one. */
   const donePlaces = (id: string) => [...places.get(id) ?? []].filter((place) => !isHome(place));
-  /** On the list of Home as an import put it there, or never done anywhere else. Such a one is not suggested at a gym, unless it is on its list. */
-  const isKeptHome = (id: string): boolean => !isHome(gymId) && atHome.has(id) && !added.has(id) && (fromImport.has(id) || donePlaces(id).length === 0);
+  /**
+   * On the list of Home as an import put it there, or never done anywhere else. Such a one is not suggested at a gym, unless it is on
+   * the list of that gym or was done there.
+   */
+  const isKeptHome = (id: string): boolean => !isHome(gymId) && atHome.has(id) && !added.has(id)
+    && !(gymId !== null && places.get(id)?.has(gymId)) && (fromImport.has(id) || donePlaces(id).length === 0);
   const kept = new Set(all.map(({ id }) => id).filter(isKeptHome));
   const elsewhere = isHome(gymId) ? [] : all.filter(({ id }) => !hidden.has(id) && !kept.has(id));
   const picks = suggestNext({

@@ -279,18 +279,39 @@ describe('what to do next', () => {
       }
     });
 
-    it('is when it was imported as one, also after a set at a gym, until its row is changed', async () => {
+    it('is not when it was imported as one, until its row is changed', async () => {
       await withoutGym('dip', 'fn-1');
       // As the import writes it.
       const row = { id: `eg|dip|${HOME.id}`, exercise_id: 'dip', gym_id: HOME.id, available: 1 };
       await createStore(test.db, { now: () => 0, newId: () => 'none' }).put('exercise_gyms', row);
       expect(await nextIds()).not.toContain('dip');
-      await earlier('2026-02-20', () => log('dip'));
       await earlier('2026-02-21', () => log('dip'), HOME.id);
       expect(await nextIds()).not.toContain('dip');
       await test.store.put('exercise_gyms', row);
       expect(await nextIds()).toContain('dip');
     });
+
+    it.each([['Dead Hang', 'forearms', 'pull'], ['Push-Up', 'chest', 'push']] as const)(
+      'is at the gym where they logged it, and only there, until it is marked as not there: an imported %s', async (name, muscle, focus) => {
+        await test.store.put('exercises', { id: 'one', name, kind: 'bodyweight', everywhere: 1, primary_muscles: JSON.stringify([muscle]) });
+        await withoutGym('one', 'fn-1');
+        await createStore(test.db, { now: () => 0, newId: () => 'none' }).put('exercise_gyms', { exercise_id: 'one', gym_id: HOME.id, available: 1 });
+        const offered = async (gymId: string | null) => {
+          const [workoutId] = await test.db.all<{ id: string }>('SELECT id FROM workouts WHERE ended_at IS NULL');
+          await test.store.put('workouts', { id: workoutId.id, gym_id: gymId, focus });
+          const { next } = await read();
+          return next.find(({ exerciseId }) => exerciseId === 'one');
+        };
+        const gymB = await addGym(test.store, 'Gym B', NOW);
+        await chooseGym(test.store, gymA, NOW);
+        expect(await offered(gymA)).toBeUndefined();
+        await earlier('2026-02-21', () => log('one'));
+        expect(await offered(gymA)).toMatchObject({ isHere: true, isNew: false });
+        expect(await offered(gymB)).toBeUndefined();
+        expect(await offered(null)).toBeUndefined();
+        await test.store.hideAt('one', null, gymA);
+        expect(await offered(gymA)).toBeUndefined();
+      });
 
     it('is not one that was done in a workout without a gym, then ticked or logged at Home', async () => {
       for (const [i, one] of ['dip', 'raise'].entries()) await withoutGym(one, `fn-${i}`);
