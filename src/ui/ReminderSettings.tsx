@@ -72,9 +72,9 @@ export function ReminderSettings({ onFailed }: { onFailed(): void }) {
                 onLess={() => change('fixedMinute', stepMinute(time, -1))} onMore={() => change('fixedMinute', stepMinute(time, 1))}
               />
             )}
-            <Row title="Let reminders through" detail="Add RepLog to the apps that never sleep" onPress={openSleepSettings} />
           </>
         )}
+        {value.problem && <Row title="Keep RepLog awake" detail="Add it to the apps that never sleep" onPress={openSleepSettings} />}
       </RowCard>
       {value.problem && <Text colour="quiet" style={styles.problem}>{value.problem}</Text>}
     </>
