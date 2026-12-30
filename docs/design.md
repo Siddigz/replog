@@ -18,7 +18,7 @@ consistently and lifting heavier over time.
 | First time on a machine | A guess at 80% of the weight on a similar machine, then its own history | Empty boxes: no help. The full weight: it may be far too heavy on another model |
 | Merged machines | One points at the other, and both count as one | Moving the sets: another phone may still be logging on the old machine, and it can't be undone |
 | Reminders | Weekly goal plus days since the last workout, timed from habits | Fixed gym days: they don't suit an irregular schedule |
-| Time at the gym | From arrival to End workout, shown live | Detecting when you leave: needs background tracking |
+| Time at the gym | From arrival to End workout, shown live, and the same afterwards in Stats and earlier workouts | Detecting when you leave: needs background tracking |
 | Widget | One on the Android home screen | Several: the lock screen already shows the rest timer |
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
 | Overlapping saves | One at a time, in a queue | Letting them mix: a double tap could make two machines, and a failed sync could undo a logged set |

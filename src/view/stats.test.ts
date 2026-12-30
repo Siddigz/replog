@@ -315,6 +315,7 @@ it('reads 6,000 sets quickly', async () => {
       const start = NOW - w * 2 * DAY;
       await tx.run('INSERT INTO workouts (id, updated_at, gym_id, date, started_at, ended_at) VALUES (?, 1, ?, ?, ?, ?)',
         [`w-${w}`, 'gymA', new Date(start).toISOString().slice(0, 10), start, start + 1]);
+      await tx.run('INSERT INTO visits (id, updated_at, gym_id, arrived_at) VALUES (?, 1, ?, ?)', [`v-${w}`, 'gymA', start - 600_000]);
       for (let s = 0; s < 15; s++) {
         await tx.run(
           "INSERT INTO sets (id, updated_at, workout_id, exercise_id, position, weight, unit, reps, logged_at) VALUES (?, 1, ?, ?, ?, 100, 'lb', 8, ?)",

@@ -8,7 +8,6 @@ import type { Candidate, NextPick } from '../core/next';
 import type { Kind, LocalDate } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { LoggedSet, MachineName, Store } from '../data/store';
-import { atGymSince } from './arrival';
 import { listGyms, withoutHome } from './gyms';
 import { agoText, capital, machineNamer, musclesText } from './names';
 import type { Title } from './names';
@@ -69,7 +68,7 @@ export async function readWorkout(
   if (!workout || workout.ended_at !== null) return null;
   const { focus } = workout;
   const gymId = await store.gymOf(workoutId);
-  const startedAt = await atGymSince(store, workoutId, gymId, workout.started_at);
+  const startedAt = await store.atGymSince(workoutId) ?? workout.started_at;
   const today = toLocal(now, timeZone).date;
   const [gyms, all, available, { added, hidden, made }, { added: atHome }, places, before, starts, sets, machines, rows] = await Promise.all([
     listGyms(store), store.candidates(), store.availableAt(gymId), store.listAt(gymId), store.listAt(HOME.id), store.placesOf(), store.done(BEGINNING, workoutId), store.workoutStarts(),

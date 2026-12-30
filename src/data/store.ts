@@ -10,7 +10,7 @@ import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
 import { lastSetTimes, machineGroups } from './machines';
 import type { Machine, MachineGroup } from './machines';
-import { isImported, readsPast } from './past';
+import { SINCE, isImported, readsPast } from './past';
 import type { Past } from './past';
 import { TABLES } from './schema';
 import { columnsOf, isValid, pairId, problemWith } from './values';
@@ -124,11 +124,8 @@ export interface Store extends Past {
   undoHide(hidden: HiddenRow[]): Promise<void>;
   /** Puts an exercise at a gym without a set. With the workout in progress there too, `moveWorkout` takes it along, and back. */
   addAt(exerciseId: string, gymId: string): Promise<void>;
-  /**
-   * The last arrival at a gym after one moment and until another, for a workout that started then. Null when there is
-   * none, or when another workout that started before was still going on at it.
-   */
-  arrivalFor(workoutId: string, gymId: string, time: { after: number; until: number }): Promise<number | null>;
+  /** When the time at the gym began: the arrival there within 3 hours before Start, if no other workout had it, or else Start. */
+  atGymSince(workoutId: string): Promise<number | null>;
   /** Whether a workout ended by itself, after 2 hours without a set. An empty one was then removed. */
   wasLeftOpen(workoutId: string): Promise<boolean>;
   setsOf(workoutId: string): Promise<LoggedSet[]>;                                         // in the order logged
@@ -757,14 +754,9 @@ function createSteps(db: Db, deps: Deps): Steps {
       });
     },
 
-    async arrivalFor(workoutId, gymId, { after, until }) {
-      const [{ arrived_at: arrivedAt }] = await db.all<{ arrived_at: number | null }>(
-        `SELECT MAX(arrived_at) AS arrived_at FROM visits v
-         WHERE deleted = 0 AND gym_id = ? AND arrived_at > ? AND arrived_at <= ? AND NOT EXISTS (
-           SELECT 1 FROM workouts w WHERE w.deleted = 0 AND w.id <> ? AND w.started_at <= ?
-             AND (w.ended_at IS NULL OR w.ended_at >= v.arrived_at))`,
-        [gymId, after, until, workoutId, until]);
-      return arrivedAt;
+    async atGymSince(workoutId) {
+      const [row] = await db.all<{ since: number }>(`SELECT ${SINCE} AS since FROM workouts w WHERE w.id = ?`, [workoutId]);
+      return row?.since ?? null;
     },
 
     async wasLeftOpen(workoutId) {

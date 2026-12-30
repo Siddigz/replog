@@ -26,9 +26,9 @@ import type { DoneExercise } from './workout';
 /** Such as "Mon, Mar 2". */
 const longDate = (date: LocalDate, today: LocalDate): string => `${DAY_NAMES[daysBetween(mondayOf(date), date)]}, ${dateText(date, today)}`;
 
-/** Null when its times are made up. */
-export const lengthOf = ({ imported, started_at: start, ended_at: end }: PastWorkout): number | null =>
-  (imported ? null : minutesSince(start, end));
+/** From the arrival at the gym, as while it goes on, or else from Start. Null when its times are made up. */
+export const lengthOf = ({ imported, since, ended_at: end }: PastWorkout): number | null =>
+  (imported ? null : minutesSince(since, end));
 
 /** Such as "Push day at Gym A". */
 function placeText({ gym_id: gymId, focus, imported }: PastWorkout, gyms: Gym[]): string {

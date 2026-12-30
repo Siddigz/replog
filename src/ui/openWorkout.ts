@@ -1,7 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { atGymSince } from '../view/arrival';
 import { stillOpen } from '../view/openWorkout';
 import { useApp } from './app';
 import type { App } from './app';
@@ -49,7 +48,7 @@ export function useOpenWorkout(workoutId: string): { now: number; leave(work: ()
         await goHome(app, router, workoutId);
         return;
       }
-      const since = open && await atGymSince(app.store, workoutId, open.gym_id, open.started_at).catch(() => open.started_at);
+      const since = open && (await app.store.atGymSince(workoutId).catch(() => null) ?? open.started_at);
       if (own !== turn || leaving.current) return;
       const past = since ? Math.max(0, app.now() - since) % MINUTE : 0;
       timer = setTimeout(() => { void check(); }, MINUTE - past);

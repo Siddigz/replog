@@ -1,6 +1,7 @@
 // Reading earlier workouts. A part of the store.
 import type { Focus } from '../core/groups';
 import type { LocalDate } from '../core/types';
+import { BEFORE_START } from '../core/visits';
 import type { Db, SqlValue } from './db';
 import type { LoggedSet } from './store';
 
@@ -11,6 +12,8 @@ export interface PastWorkout {
   date: LocalDate;
   started_at: number;
   ended_at: number;
+  /** When the time at the gym began: the arrival there, or else Start. */
+  since: number;
   focus: Focus | null;
   /** Its times are made up. */
   imported: boolean;
@@ -28,6 +31,19 @@ export interface Past {
   setsIn(which: { workoutIds: string[]; exerciseId: string }): Promise<(LoggedSet & { workout_id: string })[]>;
 }
 
+/**
+ * When the time at the gym began, for the workout `w`: the last arrival at that gym within 3 hours before Start, or else
+ * Start. An arrival counts for one workout only, so not when another that started before was still going on at it. A gym
+ * that was deleted still counts, or the length would change with it.
+ */
+export const SINCE = `COALESCE((
+  SELECT MAX(v.arrived_at) FROM visits v
+  WHERE v.deleted = 0 AND v.gym_id = w.gym_id AND v.arrived_at > w.started_at - ${BEFORE_START} AND v.arrived_at <= w.started_at
+    AND NOT EXISTS (
+      SELECT 1 FROM workouts o WHERE o.deleted = 0 AND o.id <> w.id AND o.started_at <= w.started_at
+        AND (o.ended_at IS NULL OR o.ended_at >= v.arrived_at))
+), w.started_at)`;
+
 export const isImported = (workoutId: string): boolean => workoutId.startsWith('fn-');
 
 /** Joins what is asked for with AND. What is not given asks for nothing. */
@@ -42,10 +58,13 @@ export const readsPast = (db: Db): Past => ({
       ['w.id IN (SELECT value FROM json_each(?))', ids && JSON.stringify(ids)], ['w.date >= ?', from], ['w.date <= ?', to],
     ]);
     const rows = await db.all<Omit<PastWorkout, 'imported'>>(
-      `SELECT w.id, w.gym_id, w.date, w.started_at, w.ended_at, w.focus FROM workouts w
-       WHERE w.deleted = 0 AND w.ended_at IS NOT NULL
-         AND EXISTS (SELECT 1 FROM sets s WHERE s.workout_id = w.id AND s.deleted = 0)${sql}
-       ORDER BY w.date DESC, w.started_at DESC, w.id DESC LIMIT ?`, [...params, limit]);
+      // The arrivals are only looked up for the workouts asked for.
+      `SELECT w.*, ${SINCE} AS since FROM (
+         SELECT w.id, w.gym_id, w.date, w.started_at, w.ended_at, w.focus FROM workouts w
+         WHERE w.deleted = 0 AND w.ended_at IS NOT NULL
+           AND EXISTS (SELECT 1 FROM sets s WHERE s.workout_id = w.id AND s.deleted = 0)${sql}
+         ORDER BY w.date DESC, w.started_at DESC, w.id DESC LIMIT ?
+       ) w ORDER BY w.date DESC, w.started_at DESC, w.id DESC`, [...params, limit]);
     return rows.map((row) => ({ ...row, imported: isImported(row.id) }));
   },
 
