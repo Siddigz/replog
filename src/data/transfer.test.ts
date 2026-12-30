@@ -7,8 +7,8 @@ import { openNodeDb } from './nodeDb';
 import { migrate, TABLES } from './schema';
 import { createStore } from './store';
 import type { Store } from './store';
-import { BadBackupError, exportCsv, exportJson, importJson, mergeRows } from './transfer';
-import type { Row } from './transfer';
+import { BadBackupError, exportCsv, exportJson, importJson, mergeRows, previewJson } from './transfer';
+import type { Preview, Row } from './transfer';
 import { watchDb } from './watchDb';
 import type { Statement } from './watchDb';
 
@@ -95,6 +95,8 @@ function watched(on: Db) {
   return { db: watchDb(on, (statement) => { seen.push(statement); }), seen };
 }
 
+const NO_CHANGE: Preview = { added: {}, deleted: {}, updated: {}, stayDeleted: {} };
+
 const gym = (id: string, more: Partial<Record<string, SqlValue>> = {}): Row =>
   ({ id, updated_at: 5000, deleted: 0, name: id, lat: null, lon: null, ...more }) as Row;
 
@@ -173,6 +175,118 @@ describe('importJson', () => {
     const other = await emptyDb();
     await importJson(other, text);
     expect(await exportJson(other)).toBe(text);
+  });
+
+  /** What a phone holds after a while, with everything the owner can enter. */
+  async function used(): Promise<void> {
+    await store.seedLibrary();
+    await fill(store);
+    await store.put('gyms', { id: 'home', name: 'Home' });
+    await store.put('gyms', { id: 'gymB', name: 'Gym B', lat: 10.512345678, lon: 20.512345678 });
+    await store.addAt('Pushups', 'home');
+    await store.hideAt('Barbell_Squat', null, 'gymB');
+    await store.put('machines', { id: 'm3', exercise_id: 'Leg_Press', name: 'Sled', plates: 1, empty_weight: 75, empty_unit: 'lb', note: 'seat 4\n“low”' });
+    await store.put('settings', { id: 'includes-empty|s1', value: '125.5' });
+    await store.put('settings', { id: 'unit', value: '"kg"' });
+    await store.put('settings', { id: 'fixedMinute', value: 'null' });
+    await store.put('visits', { id: 'v2', gym_id: 'gymB', arrived_at: 700 });
+    await store.remove('gyms', 'gymA');
+    await importFitnotes(db, {
+      exercises: [{ id: 1, name: 'Made-up Press', measure: 'reps', sets: 1 }],
+      sets: [{ id: 1, exerciseId: 1, date: '2026-03-02', weightLb: 22.5, reps: 10, seconds: null }],
+      bodyWeights: [{ id: 1, date: '2026-03-02', time: '07:15:00', value: 150.5, unit: 'lb' }],
+    }, new Map([[1, 'Leg_Press']]), 'UTC', { home: new Set([1]) });
+  }
+
+  /** Every column of every row by its id. */
+  const contents = async (of: Db): Promise<Record<string, unknown[]>> => Object.fromEntries(
+    await Promise.all(TABLES.map(async (table) => [table, await of.all(`SELECT * FROM "${table}" ORDER BY id`)] as const)));
+
+  it('an export restored into an empty app is equal', async () => {
+    await used();
+    const before = await contents(db);
+    for (const table of TABLES) expect(before[table].length, table).toBeGreaterThan(0);
+
+    // As the app is after it was installed.
+    const other = await emptyDb();
+    await newStore(other).seedLibrary();
+    await importJson(other, await exportJson(db));
+    expect(await contents(other)).toEqual(before);
+  });
+
+  it('shows what a file adds and changes, and changes nothing yet', async () => {
+    await used();
+    const text = await exportJson(db);
+    const other = await emptyDb();
+    await newStore(other).seedLibrary();
+    const before = await contents(other);
+    const preview = await previewJson(other, text);
+    expect(preview).toMatchObject({ added: { workouts: 2, sets: 2, body_weights: 2, gyms: 2, machines: 3 }, deleted: {}, stayDeleted: {} });
+    expect(await contents(other)).toEqual(before);
+
+    await importJson(other, text);
+    expect(await previewJson(other, text)).toEqual(NO_CHANGE);
+  });
+
+  describe('a file and what was deleted', () => {
+    const others = async (): Promise<{ other: Db; there: Store }> => {
+      await fill(store);
+      await store.put('sets', { id: 's2', workout_id: 'w1', exercise_id: 'press', position: 1, weight: 90, unit: 'lb', reps: 8 });
+      const other = await emptyDb();
+      await importJson(other, await exportJson(db));
+      clock = 2000;
+      return { other, there: newStore(other) };
+    };
+
+    it('counts what was deleted here later, and leaves it deleted', async () => {
+      const { other } = await others();
+      const text = await exportJson(other);
+      await store.remove('sets', 's1');
+      await store.remove('sets', 's2');
+      expect(await previewJson(db, text)).toEqual({ ...NO_CHANGE, stayDeleted: { sets: 2 } });
+      await importJson(db, text);
+      expect(await one('sets', 's1')).toMatchObject({ deleted: 1 });
+    });
+
+    it('names what it would delete here, and nothing that is not here', async () => {
+      const { other, there } = await others();
+      await there.remove('sets', 's1');
+      await there.put('body_weights', { id: 'b9', date: '2026-03-01', value: 70, unit: 'kg' });
+      await there.remove('body_weights', 'b9');
+      expect(await previewJson(db, await exportJson(other))).toEqual({ ...NO_CHANGE, deleted: { sets: 1 } });
+    });
+
+    it('counts what it adds, and not what is left of it', async () => {
+      const { other, there } = await others();
+      await there.remove('sets', 's1');
+      await there.remove('sets', 's2');
+      await there.put('sets', { id: 's3', workout_id: 'w1', exercise_id: 'press', position: 2, weight: 80, unit: 'lb', reps: 8 });
+      await there.put('gyms', { id: 'gymA', name: 'Renamed' });
+      expect(await previewJson(db, await exportJson(other))).toEqual({ added: { sets: 1 }, deleted: { sets: 2 }, updated: { gyms: 1 }, stayDeleted: {} });
+    });
+
+    it('adds what was deleted here and brought back there', async () => {
+      const { other, there } = await others();
+      await store.remove('sets', 's1');
+      clock = 3000;
+      await there.put('sets', { id: 's1' });
+      expect(await previewJson(db, await exportJson(other))).toEqual({ ...NO_CHANGE, added: { sets: 1 } });
+    });
+
+    it('counts a change that has the same time', async () => {
+      const { other } = await others();
+      await db.run("UPDATE gyms SET name = 'Aaa'");
+      expect(await previewJson(db, await exportJson(other))).toEqual({ ...NO_CHANGE, updated: { gyms: 1 } });
+    });
+  });
+
+  it('says in plain words that a file is damaged', async () => {
+    const text = await spoiled((backup) => { backup.tables.gyms[0].name = 5 as never; });
+    await expect(importJson(db, text)).rejects.toThrow(/^This backup is damaged\.$/);
+  });
+
+  it('refuses a damaged file before showing anything', async () => {
+    await expect(previewJson(db, '{"app":"replog","version":1,"tables":{}}')).rejects.toThrow(BadBackupError);
   });
 
   it('accepts a file that starts with a byte-order mark', async () => {
@@ -531,7 +645,7 @@ describe('mergeRows', () => {
     const failing = watchDb(db, ({ call }) => {
       if (call === 'run' && ++inserts > 1) throw new Error('disk full');
     });
-    await expect(mergeRows(failing, 'gyms', [gym('a'), gym('b')])).rejects.toThrow('disk full');
+    await expect(mergeRows(failing, 'gyms', Array.from({ length: 200 }, (_, i) => gym(`g${i}`)))).rejects.toThrow('disk full');
     expect((await everything()).gyms).toEqual([]);
   });
 

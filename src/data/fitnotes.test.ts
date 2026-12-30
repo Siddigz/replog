@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Candidate } from '../core/next';
+import type { Measure } from '../core/types';
 import type { Db, SqlValue } from './db';
-import { importFitnotes, matchExercises, NotFitnotesError, readFitnotes } from './fitnotes';
-import type { FitnotesData } from './fitnotes';
+import { ChoiceError, importFitnotes, matchExercises, NotFitnotesError, readFitnotes, readImported, removeFitnotes } from './fitnotes';
+import type { FitnotesData, ImportMore, ImportResult } from './fitnotes';
 import { openNodeDb } from './nodeDb';
 import { migrate } from './schema';
 import { createStore } from './store';
@@ -13,7 +14,7 @@ import { watchDb } from './watchDb';
 const FITNOTES_TABLES: Record<string, string> = {
   exercise: '_id INTEGER PRIMARY KEY, name TEXT, exercise_type_id INTEGER',
   training_log: `_id INTEGER PRIMARY KEY, exercise_id INTEGER, date TEXT, metric_weight REAL, reps INTEGER,
-    duration_seconds INTEGER`,
+    duration_seconds INTEGER, distance REAL`,
   Measurement: '_id INTEGER PRIMARY KEY, name TEXT, unit_id INTEGER',
   MeasurementUnit: '_id INTEGER PRIMARY KEY, short_name TEXT',
   MeasurementRecord: '_id INTEGER PRIMARY KEY, measurement_id INTEGER, date TEXT, time TEXT, value REAL',
@@ -80,8 +81,8 @@ const snapshot = () => Promise.all(IMPORTED_TABLES.map(rows));
 
 const map = (choices: Choices) => new Map(Object.entries(choices).map(([id, choice]) => [Number(id), choice]));
 
-const run = async (choices: Choices, timeZone = 'UTC') =>
-  importFitnotes(target, await readFitnotes(source), map(choices), timeZone);
+const run = async (choices: Choices, timeZone = 'UTC', more: ImportMore = {}) =>
+  importFitnotes(target, await readFitnotes(source), map(choices), timeZone, more);
 
 /** One made-up exercise, with the given set ids on one day. */
 async function benchSets(...setIds: number[]): Promise<void> {
@@ -102,6 +103,41 @@ describe('readFitnotes', () => {
     await benchSets();
     await sourceSet(1, { metric_weight: 10.1 });          // 22.27 lb
     expect((await firstSet()).weightLb).toBe(22.5);
+  });
+
+  it('keeps no distance, says so for one counted in reps, and is quiet about a hold', async () => {
+    await sourceExercise(1, 'Wall Hold', 1);
+    await sourceSet(1, { reps: 0, duration_seconds: 30, distance: 5 });
+    await sourceExercise(2, 'Sled Push');
+    await sourceSet(2, { exercise_id: 2, distance: 20 });
+    const { exercises, sets } = await readFitnotes(source);
+    expect(exercises[0]).not.toHaveProperty('notKept');
+    expect(exercises[1].notKept).toEqual({ sets: 0, distances: 1 });
+    expect(sets).toMatchObject([{ seconds: 30, reps: null }, { reps: 10, seconds: null }]);
+  });
+
+  it.each([
+    ['only a distance', { reps: 0, distance: 500 }],
+    ['only seconds', { reps: 0, duration_seconds: 60 }],
+    ['seconds and no rep count', { reps: null, duration_seconds: 60 }],
+  ])('says that a set with %s is not kept, and never makes it one of 0 reps', async (_, more) => {
+    await benchSets(1);
+    await sourceSet(2, more);
+    const { exercises, sets } = await readFitnotes(source);
+    expect(exercises).toEqual([{ id: 1, name: 'Flat Press', measure: 'reps', sets: 2, notKept: { sets: 1, distances: 0 } }]);
+    expect(sets[1]).toMatchObject({ id: 2, reps: null, seconds: null });
+  });
+
+  it('reads a set of 0 reps as it is', async () => {
+    await benchSets();
+    await sourceSet(1, { reps: 0 });
+    expect(await firstSet()).toMatchObject({ reps: 0 });
+  });
+
+  it('reads a backup from before there were distances', async () => {
+    source = await fitnotes({ ...FITNOTES_TABLES, training_log: FITNOTES_TABLES.training_log.replace(', distance REAL', '') });
+    await benchSets(1);
+    expect(await firstSet()).toMatchObject({ reps: 10 });
   });
 
   it('reads a missing weight as 0', async () => {
@@ -142,7 +178,38 @@ describe('readFitnotes', () => {
     expect((await readFitnotes(source)).bodyWeights[0].unit).toBe('kg');
   });
 
+  it.each([['Home Old', true], ['At home', true], ['HOME', true], ['Chest', undefined], [null, undefined]])(
+    'reads an exercise of the category %j as done at home: %j', async (category, home) => {
+      source = await fitnotes({
+        ...FITNOTES_TABLES, exercise: `${FITNOTES_TABLES.exercise}, category_id INTEGER`, Category: '_id INTEGER PRIMARY KEY, name TEXT',
+      });
+      await insert('Category', { _id: 4, name: category });
+      await insert('exercise', { _id: 1, name: 'Flat Press', exercise_type_id: 0, category_id: 4 });
+      await sourceSet(1);
+      expect((await readFitnotes(source)).exercises[0].home).toBe(home);
+    });
+
   const refused = () => expect(readFitnotes(source)).rejects.toThrow(NotFitnotesError);
+  const reason = () => readFitnotes(source).then(() => null, (error: Error) => error.message);
+
+  it('says in plain words why it refuses a file', async () => {
+    await benchSets();
+    await sourceSet(1, { date: '2026-13-01' });
+    expect(await reason()).toBe('This FitNotes backup is damaged: 1 row has a bad date.');
+    await source.run('DELETE FROM training_log');
+    await sourceSet(2, { reps: -1, date: '2026-03-05' });
+    expect(await reason()).toBe('This FitNotes backup is damaged: 1 row has a bad rep count, on 2026-03-05.');
+    await sourceSet(3, { metric_weight: -1, date: '2026-03-03' });
+    await sourceSet(4);
+    await sourceWeight(1, { value: 0, date: '2026-03-04' });
+    expect(await reason()).toBe('This FitNotes backup is damaged: 3 rows are bad, the first on 2026-03-03 with a bad weight.');
+    source = openNodeDb();
+    expect(await reason()).toBe('This file is not a FitNotes backup.');
+    const answersWrong: Db = { ...source, all: async (sql, params) => (sql.includes('quick_check') ? [{ quick_check: 'row 3 missing' }] as never[] : source.all(sql, params)) };
+    await expect(readFitnotes(answersWrong)).rejects.toThrow('This file is damaged and cannot be read.');
+    const broken = watchDb(source, () => { throw new Error('Error code 11: database disk image is malformed'); });
+    await expect(readFitnotes(broken)).rejects.toThrow('This file is damaged and cannot be read.');
+  });
 
   it.each(Object.keys(FITNOTES_TABLES))('refuses a database without %s', async (missing) => {
     const { [missing]: _, ...others } = FITNOTES_TABLES;
@@ -228,7 +295,7 @@ describe('readFitnotes', () => {
 describe('matchExercises', () => {
   const candidate = (name: string, common = 1): Candidate =>
     ({ id: name, name, primary: [], secondary: [], common });
-  const match = (name: string, ...library: Candidate[]) => matchExercises(
+  const match = (name: string, ...library: (Candidate & { measure?: Measure })[]) => matchExercises(
     { exercises: [{ id: 7, name, measure: 'reps', sets: 1 }], sets: [], bodyWeights: [] }, library)[0];
 
   it('is sure across spelling, case and plurals', () => {
@@ -250,6 +317,37 @@ describe('matchExercises', () => {
     ['Dumbells Row', 'Dumbbell Rows'],
   ])('takes %s for %s', (name, other) => {
     expect(match(name, candidate(other)).sure).toBe(true);
+  });
+
+  const HINTED = ['Hip Thrust Machine', 'Barbell Hip Thrust', 'Back Extension Machine', 'Back Extension', 'Dumbbell Wrist Curl', 'Lat Pulldown', 'Pull-Up'];
+  const IDS: Record<string, string> = {
+    'Hip Thrust Machine': 'Machine_Hip_Thrust', 'Back Extension Machine': 'Machine_Back_Extension',
+    'Dumbbell Wrist Curl': 'Palms-Up_Dumbbell_Wrist_Curl_Over_A_Bench', 'Lat Pulldown': 'Wide-Grip_Lat_Pulldown',
+  };
+  const hinted = (name: string) => match(name, ...HINTED.map((one) => ({ ...candidate(one), id: IDS[one] ?? one })));
+
+  it.each([
+    ['Hip Thrusts', 'Machine_Hip_Thrust', true],
+    ['hip thrust', 'Machine_Hip_Thrust', true],
+    ['Back Extension', 'Machine_Back_Extension', true],
+    ['Front Pull Down', 'Wide-Grip_Lat_Pulldown', true],
+    ['Squeeze', 'Palms-Up_Dumbbell_Wrist_Curl_Over_A_Bench', false],
+  ])('knows what %s is', (name, exerciseId, sure) => {
+    expect(hinted(name)).toMatchObject({ exerciseId, sure });
+  });
+
+  it('leaves out Forearm Pull-ups', () => {
+    expect(hinted('Forearm Pull-ups')).toEqual({ fitnotesId: 7, name: 'Forearm Pull-ups', exerciseId: null, sure: true, leftOut: true });
+  });
+
+  it('goes by the name when the library lacks what a hint says', () => {
+    expect(match('Back Extension', candidate('Back Extension'))).toMatchObject({ exerciseId: 'Back Extension', sure: true });
+  });
+
+  it('matches only what is measured the same way', () => {
+    const timed = { ...candidate('Plank'), measure: 'time' as const };
+    expect(match('Plank', timed).exerciseId).toBeNull();
+    expect(match('Plank', timed, { ...candidate('High Plank', 2), measure: 'reps' as const })).toMatchObject({ exerciseId: 'High Plank', sure: false });
   });
 
   it('gives no match for an unrelated name', () => {
@@ -278,13 +376,46 @@ describe('matchExercises', () => {
   });
 });
 
+const NOTHING: ImportResult = { workouts: 0, sets: 0, bodyWeights: 0, leftOut: new Map(), there: 0, onDeletedDay: 0, differing: 0 };
+
 describe('importFitnotes', () => {
+  it('counts every set of the file once', async () => {
+    await benchSets(1, 2, 3, 4);
+    await sourceSet(5, { date: '2026-03-04' });
+    await sourceExercise(2, 'Odd Thing');
+    await sourceSet(6, { exercise_id: 2 });
+    await run({ 1: 'bench', 2: 'skip' });
+    await store.put('sets', { id: 'fn-set-1', reps: 3 });
+    await store.remove('sets', 'fn-set-2');
+    await store.remove('workouts', 'fn-w-2026-03-04');
+    await sourceSet(7);
+    expect(await run({ 1: 'bench', 2: 'skip' }))
+      .toEqual({ ...NOTHING, sets: 1, leftOut: new Map([[2, 1]]), there: 2, differing: 2, onDeletedDay: 1 });
+  });
+
+  it('counts a set that is here on another exercise than now chosen as different', async () => {
+    await benchSets(1);
+    await run({ 1: 'bench' });
+    expect(await run({ 1: 'legPress' })).toEqual({ ...NOTHING, differing: 1 });
+    expect(await run({ 1: 'skip' })).toEqual({ ...NOTHING, differing: 1 });
+  });
+
+  it('never saves a set without reps or seconds, and puts nothing at Home for one', async () => {
+    await sourceExercise(1, 'Rower');
+    await sourceSet(1, { reps: 0, distance: 500 });
+    await sourceSet(2, { reps: null, duration_seconds: 60, date: '2026-03-04' });
+    expect(await run({ 1: 'legPress' }, 'UTC', { home: new Set([1]) })).toEqual({ ...NOTHING, leftOut: new Map([[1, 2]]) });
+    expect(await rows('sets')).toEqual([]);
+    expect(await rows('workouts')).toEqual([]);
+    expect(await rows('exercise_gyms')).toEqual([]);
+  });
+
   it('counts the sets and body weights it adds, and the sets it skips', async () => {
     await benchSets(1, 2);
     await sourceExercise(2, 'Odd Thing');
     await sourceSet(3, { exercise_id: 2 });
     await sourceWeight(1);
-    expect(await run({ 1: 'bench', 2: 'skip' })).toEqual({ sets: 2, bodyWeights: 1, skipped: 1 });
+    expect(await run({ 1: 'bench', 2: 'skip' })).toEqual({ ...NOTHING, workouts: 1, sets: 2, bodyWeights: 1, leftOut: new Map([[2, 1]]) });
     expect(await ids('sets')).toEqual(['fn-set-1', 'fn-set-2']);
     expect(await ids('body_weights')).toEqual(['fn-bw-1']);
   });
@@ -556,7 +687,7 @@ describe('importFitnotes', () => {
     await sourceWeight(1);
     await run({ 1: 'legPress' });
     const before = await snapshot();
-    expect(await run({ 1: 'legPress' })).toEqual({ sets: 0, bodyWeights: 0, skipped: 0 });
+    expect(await run({ 1: 'legPress' })).toEqual({ ...NOTHING, there: 2 });
     expect(await snapshot()).toEqual(before);
   });
 
@@ -630,7 +761,7 @@ describe('importFitnotes', () => {
     await store.remove('workouts', 'fn-w-2026-03-02');
     await sourceSet(2);
     await sourceSet(3, { date: '2026-03-04' });
-    expect(await run({ 1: 'bench' })).toEqual({ sets: 1, bodyWeights: 0, skipped: 1 });
+    expect(await run({ 1: 'bench' })).toEqual({ ...NOTHING, workouts: 1, sets: 1, onDeletedDay: 2 });
     expect(await ids('sets')).toEqual(['fn-set-1', 'fn-set-3']);
   });
 
@@ -640,7 +771,7 @@ describe('importFitnotes', () => {
     await store.remove('workouts', 'fn-w-2026-03-02');
     await sourceSet(2);
     const before = await snapshot();
-    expect(await run({ 1: choice })).toEqual({ sets: 0, bodyWeights: 0, skipped: 1 });
+    expect(await run({ 1: choice })).toEqual({ ...NOTHING, onDeletedDay: 2 });
     expect(await snapshot()).toEqual(before);
   });
 
@@ -701,5 +832,282 @@ describe('importFitnotes', () => {
     const before = await snapshot();
     await expect(run({})).rejects.toThrow(NotFitnotesError);
     expect(await snapshot()).toEqual(before);
+  });
+});
+
+describe('importFitnotes with what the owner said', () => {
+  const OWN = { name: 'My Sled', kind: 'machine' as const, muscles: ['quadriceps' as const] };
+  const homeList = async () => [...(await store.listAt('home')).added];
+
+  it('adds an own exercise with its kind and muscles', async () => {
+    await benchSets(1);
+    await run({ 1: 'new' }, 'UTC', { own: new Map([[1, OWN]]) });
+    expect(await row('exercises', 'fn-ex-1'))
+      .toMatchObject({ name: 'My Sled', kind: 'machine', primary_muscles: '["quadriceps"]', everywhere: 0, custom: 1, measure: 'reps', plates: 0 });
+    expect(await rows('machines')).toMatchObject([{ id: 'fn-m-1', exercise_id: 'fn-ex-1', name: 'Flat Press' }]);
+  });
+
+  it('puts what was done at home on the list of Home, and leaves its workouts without a gym', async () => {
+    await benchSets(1);
+    await run({ 1: 'bench' }, 'UTC', { home: new Set([1]) });
+    expect(await homeList()).toEqual(['bench']);
+    expect((await row('workouts', 'fn-w-2026-03-02')).gym_id).toBeNull();
+  });
+
+  it('does not put it there when something done at a gym became the same exercise', async () => {
+    await benchSets(1);
+    await sourceExercise(2, 'Gym Press');
+    await sourceSet(2, { exercise_id: 2 });
+    await run({ 1: 'bench', 2: 'bench' }, 'UTC', { home: new Set([1]) });
+    expect(await homeList()).toEqual([]);
+  });
+
+  it('counts one that is left out as neither', async () => {
+    await benchSets(1);
+    await sourceExercise(2, 'Gym Press');
+    await sourceSet(2, { exercise_id: 2 });
+    await run({ 1: 'bench', 2: 'skip' }, 'UTC', { home: new Set([1, 2]) });
+    expect(await homeList()).toEqual(['bench']);
+  });
+
+  it('leaves what the owner took off the list of Home', async () => {
+    await benchSets(1);
+    await run({ 1: 'bench' }, 'UTC', { home: new Set([1]) });
+    await store.hideAt('bench', null, 'home');
+    await sourceSet(2);
+    await run({ 1: 'bench' }, 'UTC', { home: new Set([1]) });
+    expect(await homeList()).toEqual([]);
+  });
+
+  it('tells how far it is, up to all of it', async () => {
+    await benchSets(...Array.from({ length: 1200 }, (_, i) => i + 1));
+    const shares: number[] = [];
+    await run({ 1: 'bench' }, 'UTC', { onShare: (share) => shares.push(share) });
+    expect(shares.length).toBeGreaterThan(2);
+    expect([...shares].sort((a, b) => a - b)).toEqual(shares);
+    expect(shares.at(-1)).toBe(1);
+  });
+
+  it('says which choice cannot be used', async () => {
+    await benchSets(1);
+    await expect(run({ 1: 'nope' })).rejects.toThrow(ChoiceError);
+  });
+
+  it('imports a weight as added weight', async () => {
+    await store.put('exercises', { id: 'Pullups', name: 'Pull-Up', kind: 'bodyweight' });
+    await benchSets(1);
+    await run({ 1: 'Pullups' });
+    expect((await row('sets', 'fn-set-1')).weight).toBe(44);
+  });
+});
+
+describe('removeFitnotes', () => {
+  const TABLES = [...IMPORTED_TABLES, 'exercise_gyms', 'machine_gyms', 'gyms', 'settings'];
+  /** What the app sees, without when it was written. */
+  const live = async () => Object.fromEntries(await Promise.all(TABLES.map(async (table) => (
+    [table, (await rows(table)).filter((r) => r.deleted === 0).map(({ updated_at, dirty, ...r }) => r)] as const))));
+  const CHOICES = { 1: 'legPress', 2: 'new', 3: 'bench', 4: 'skip' };
+  const MORE: ImportMore = {
+    own: new Map([[2, { name: 'Mine', kind: 'barbell', muscles: ['chest'] }]]), home: new Set([3]),
+  };
+  const importAll = () => run(CHOICES, 'UTC', MORE);
+
+  beforeEach(async () => {
+    for (const [id, name] of [[1, 'Blue Press'], [2, 'Odd Thing'], [3, 'Floor Press'], [4, 'Junk']] as const) {
+      await sourceExercise(id, name);
+      await sourceSet(id * 10, { exercise_id: id });
+      await sourceSet(id * 10 + 1, { exercise_id: id, date: '2026-03-04', reps: id });
+    }
+    await sourceWeight(1);
+  });
+
+  /** The tables of a new database after this import, with every column. */
+  async function firstImport(choices: Choices, more: ImportMore): Promise<Record<string, Row[]>> {
+    const kept = [target, store] as const;
+    target = openNodeDb();
+    await migrate(target);
+    store = createStore(target, { now: () => 5000, newId: () => 'none' });
+    await exercise('bench', 'barbell');
+    await exercise('legPress', 'machine');
+    await exercise('pulldown', 'cable');
+    await run(choices, 'UTC', more);
+    const tables = await everything();
+    [target, store] = kept;
+    return tables;
+  }
+  const everything = async () => Object.fromEntries(await Promise.all(TABLES.map(async (table) => [table, await rows(table)] as const)));
+  const OTHER = { 1: 'pulldown', 2: 'new', 3: 'legPress', 4: 'bench' };
+  const OTHER_MORE: ImportMore = { own: new Map([[2, { name: 'Yours', kind: 'cable', muscles: ['lats'] }]]), home: new Set([4]) };
+  const importOther = () => run(OTHER, 'UTC', OTHER_MORE);
+  const log = (workoutId: string, exerciseId: string, machineId: string | null = null) => store.logSet({
+    workoutId, exerciseId, machineId, weight: 50, unit: 'lb', reps: 5, seconds: null, suggestedReps: null,
+  });
+  const workoutAt = (gymId: string) => store.put('workouts', { id: 'w1', gym_id: gymId, date: '2026-04-01', started_at: 6000 });
+
+  it('knows whether there is an import, how much, and what was changed since', async () => {
+    expect(await readImported(target)).toBeNull();
+    await importAll();
+    expect(await readImported(target)).toEqual({ workouts: 2, sets: 6, bodyWeights: 1, changed: 0, isSent: false });
+    await store.put('sets', { id: 'fn-set-20', reps: 3 });
+    expect(await readImported(target)).toEqual({ workouts: 2, sets: 6, bodyWeights: 1, changed: 1, isSent: false });
+    await removeFitnotes(target);
+    expect(await readImported(target)).toBeNull();
+  });
+
+  it('takes back all that the import wrote, and leaves no trace', async () => {
+    const before = await everything();
+    await importAll();
+    expect(await everything()).not.toEqual(before);
+    await removeFitnotes(target);
+    expect(await everything()).toEqual(before);
+  });
+
+  it('removing and importing again gives the same as importing once', async () => {
+    await importAll();
+    const once = await everything();
+    for (let i = 0; i < 2; i++) {
+      await removeFitnotes(target);
+      expect(await importAll()).toEqual({ ...NOTHING, workouts: 2, sets: 6, bodyWeights: 1, leftOut: new Map([[4, 2]]) });
+      expect(await everything()).toEqual(once);
+    }
+    expect(once).toEqual(await firstImport(CHOICES, MORE));
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ['nothing', async () => {}],
+    ['an empty weight', async () => {
+      await store.put('machines', { id: 'fn-m-1', empty_weight: 50, empty_unit: 'lb' });
+      for (const id of ['fn-set-10', 'fn-set-11']) await store.put('sets', { id, weight: 94 });
+    }],
+    ['a note about an empty weight', () => store.put('settings', { id: 'includes-empty|fn-set-10', value: '44' })],
+    ['corrected sets', async () => {
+      await store.put('sets', { id: 'fn-set-20', reps: 3 });
+      await store.remove('sets', 'fn-set-10');
+      await store.put('body_weights', { id: 'fn-bw-1', value: 160 });
+    }],
+    ['a deleted day', () => store.remove('workouts', 'fn-w-2026-03-04')],
+    ['a machine put in a gym', () => store.put('machine_gyms', { machine_id: 'fn-m-1', gym_id: 'gymA' })],
+    ['a deleted machine', () => store.remove('machines', 'fn-m-1')],
+    ['an own exercise that got another name', () => store.put('exercises', { id: 'fn-ex-2', name: 'Changed', note: 'Slow' })],
+    ['an own exercise that was deleted, and one put on the list of a gym', async () => {
+      await store.addAt('fn-ex-2', 'gymA');
+      await store.remove('exercises', 'fn-ex-2');
+    }],
+    ['one taken off the list of Home', () => store.hideAt('bench', null, 'home')],
+  ])('after %s, removing and importing with other answers is like a first import', async (_, change) => {
+    await importAll();
+    await change();
+    await removeFitnotes(target);
+    await importOther();
+    expect(await everything()).toEqual(await firstImport(OTHER, OTHER_MORE));
+  });
+
+  it('removes machines that were joined, and parts one that was added by hand', async () => {
+    await sourceExercise(5, 'Red Press');
+    await sourceSet(50, { exercise_id: 5 });
+    await run({ ...CHOICES, 5: 'legPress' }, 'UTC', MORE);
+    await store.put('machines', { id: 'mine', exercise_id: 'legPress', name: 'Mine' });
+    await store.mergeMachines('fn-m-1', 'fn-m-5');
+    await store.mergeMachines('mine', 'fn-m-5');
+    await removeFitnotes(target);
+    expect(await rows('machines')).toMatchObject([{ id: 'mine', name: 'Mine', merged_into: null, deleted: 0 }]);
+    await run({ ...CHOICES, 5: 'legPress' }, 'UTC', MORE);
+    expect((await store.machineNames()).get('mine')?.id).toBe('mine');
+  });
+
+  it('keeps the machine that one with own sets was joined with', async () => {
+    await importAll();
+    await workoutAt('gymA');
+    await store.put('machines', { id: 'mine', exercise_id: 'legPress', name: 'Mine' });
+    const own = await log('w1', 'legPress', 'mine');
+    await store.mergeMachines('mine', 'fn-m-1');
+    await removeFitnotes(target);
+    expect(await rows('sets')).toMatchObject([{ id: own }]);
+    expect((await store.history({ exerciseId: 'legPress', machineId: 'fn-m-1' }, 'lb')).map(({ sets }) => sets.length)).toEqual([1]);
+    await importAll();
+    expect((await store.history({ exerciseId: 'legPress', machineId: 'fn-m-1' }, 'lb')).map(({ sets }) => sets.length)).toEqual([1, 1, 1]);
+  });
+
+  it('removing the import keeps what was logged since', async () => {
+    await importAll();
+    await store.put('gyms', { id: 'gymA', name: 'Gym A' });
+    await workoutAt('gymA');
+    // The last one goes into an old workout.
+    const own = [await log('w1', 'legPress', 'fn-m-1'), await log('w1', 'fn-ex-2'), await log('fn-w-2026-03-02', 'bench')];
+    await store.put('body_weights', { id: 'mine', date: '2026-04-01', value: 160, unit: 'lb' });
+    const before = await Promise.all(own.map((id) => row('sets', id)));
+    await removeFitnotes(target);
+    expect(await Promise.all(own.map((id) => row('sets', id)))).toEqual(before);
+    const now = await live();
+    expect(now.sets.map(({ id }) => id).sort()).toEqual([...own].sort());
+    expect(now.workouts.map(({ id }) => id)).toEqual(['fn-w-2026-03-02', 'w1']);
+    expect(now.body_weights.map(({ id }) => id)).toEqual(['mine']);
+    // What those sets are on.
+    expect(now.machines).toMatchObject([{ id: 'fn-m-1' }]);
+    expect(now.exercises.map(({ id }) => id)).toContain('fn-ex-2');
+    expect(now.exercise_gyms.map(({ id }) => id)).toEqual(expect.arrayContaining(['eg|legPress|gymA', 'eg|fn-ex-2|gymA']));
+    expect((await store.history({ exerciseId: 'legPress', machineId: 'fn-m-1' }, 'lb')).map(({ sets }) => sets.length)).toEqual([1]);
+    expect(await readImported(target)).toBeNull();
+  });
+
+  it('gives an own exercise that stayed for its sets the new answer', async () => {
+    await importAll();
+    await workoutAt('gymA');
+    const own = await log('w1', 'fn-ex-2');
+    await store.put('exercises', { id: 'fn-ex-2', name: 'Renamed' });
+    await removeFitnotes(target);
+    await importOther();
+    expect(await row('exercises', 'fn-ex-2')).toMatchObject({ name: 'Yours', kind: 'cable', primary_muscles: '["lats"]', everywhere: 0, plates: 0 });
+    // It is on a machine now, where its sets would not be seen without one.
+    expect(await row('sets', own)).toMatchObject({ machine_id: 'fn-m-2', weight: 50, reps: 5 });
+    expect((await store.history({ exerciseId: 'fn-ex-2', machineId: 'fn-m-2' }, 'lb')).map(({ sets }) => sets.length)).toEqual([1, 1, 1]);
+  });
+
+  it('leaves an own exercise as it is while its imported sets are there', async () => {
+    await importAll();
+    await store.put('exercises', { id: 'fn-ex-2', name: 'Renamed' });
+    await sourceSet(22, { exercise_id: 2 });
+    await importAll();
+    expect(await row('exercises', 'fn-ex-2')).toMatchObject({ name: 'Renamed' });
+  });
+
+  it('keeps on the list of Home what was there before, and what was done there since', async () => {
+    await store.addAt('bench', 'home');
+    await importAll();
+    await removeFitnotes(target);
+    expect([...(await store.listAt('home')).added]).toEqual(['bench']);
+
+    await store.remove('exercise_gyms', 'eg|bench|home');
+    await workoutAt('home');
+    await run({ 1: 'legPress', 2: 'pulldown', 3: 'new', 4: 'skip' }, 'UTC', { home: new Set([3]) });
+    await log('w1', 'fn-ex-3');
+    await removeFitnotes(target);
+    expect([...(await store.listAt('home')).added]).toEqual(['fn-ex-3']);
+  });
+
+  it('refuses once something of it was sent, and says so before', async () => {
+    await importAll();
+    const refuses = async () => {
+      const before = await everything();
+      expect(await readImported(target)).toMatchObject({ isSent: true });
+      await expect(removeFitnotes(target)).rejects.toThrow('online backup');
+      expect(await everything()).toEqual(before);
+    };
+    await target.run("UPDATE sets SET dirty = 0 WHERE id = 'fn-set-10'");
+    await refuses();
+    // It can have been sent although the answer never came.
+    await target.run('UPDATE sets SET dirty = 1');
+    await target.run("INSERT INTO local (key, value) VALUES ('waiting_since', '1')");
+    await refuses();
+  });
+
+  it('removes all of it or nothing', async () => {
+    await importAll();
+    const before = await everything();
+    const failing = watchDb(target, ({ call, sql }) => {
+      if (call === 'run' && sql.includes('body_weights')) throw new Error('disk full');
+    });
+    await expect(removeFitnotes(failing)).rejects.toThrow('disk full');
+    expect(await everything()).toEqual(before);
   });
 });

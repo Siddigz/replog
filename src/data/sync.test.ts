@@ -361,7 +361,7 @@ describe('syncNow', () => {
 
   it('stores nothing of a page, nor its number, when writing fails part way', async () => {
     const online = fakeOnline();
-    online.accept([gym('a'), gym('b')]);
+    online.accept(Array.from({ length: 200 }, (_, i) => gym(`g${i}`)));
     let inserts = 0;
     const failing = watchDb(db, ({ sql }) => {
       if (sql.includes('INTO "gyms"') && ++inserts > 1) throw new Error('disk full');
@@ -721,6 +721,14 @@ describe('backupStatus', () => {
     await sync(fakeOnline());
     clock = NOW + 100 * DAY;
     await store.put('gyms', { id: 'a', name: 'a' });
+    expect((await backupStatus(db, clock)).warn).toBe(false);
+  });
+
+  it('does not warn about one without a real time, also after it changed a few times', async () => {
+    await sync(fakeOnline());
+    clock = NOW + 100 * DAY;
+    await newStore(db).put('machines', { id: 'm', exercise_id: 'press' });
+    await db.run('UPDATE machines SET updated_at = 3');
     expect((await backupStatus(db, clock)).warn).toBe(false);
   });
 

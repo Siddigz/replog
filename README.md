@@ -3,7 +3,7 @@
 A personal gym app for logging workouts. It is in development: workouts can be logged in the Android app,
 exercises can be found, added and set up, each gym has a list of its machines, and Home has what is done without a gym.
 It beeps when a rest is over and can remind you to go. Stats has charts and every earlier workout, whose sets can be
-corrected. The other settings come next.
+corrected. Everything can be exported, restored, and imported from FitNotes. The online backup comes next.
 
 ## Tests
 
@@ -103,6 +103,9 @@ node scripts/build-pictures.ts path/to/drawings
 ```
 
 ## FitNotes import
+
+In the app: Settings, "Import a file". Every exercise is shown with what it becomes before anything is saved, and the
+whole import can be taken back in Settings.
 
 To see what a FitNotes backup would import and how its exercise names match the library, without
 saving anything:

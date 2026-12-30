@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addGym, chooseGym } from './gyms';
-import { readHome, sinceText, startWorkout } from './home';
+import { openText, readHome, sinceText, startWorkout } from './home';
 import type { Home } from './home';
 import { closeStaleWorkouts } from './openWorkout';
 import { settings } from './settings';
 import { addSet, at, openTestStore, pastWorkout, ZONE } from './testStore';
 import type { TestStore } from './testStore';
+import { endWorkout } from './workout';
 
 // 2026-03-05 is a Thursday.
 const NOW = at('2026-03-05 18:00');
@@ -81,6 +82,30 @@ describe('the week and the map', () => {
     await settings(test.store).set('weeklyGoal', 2);
     await train('2026-03-02', '2026-03-03', '2026-03-03', '2026-03-05');
     expect((await home()).week).toEqual({ days: ['Mon', 'Tue', 'Thu'], goal: 2 });
+  });
+});
+
+describe('the time of a workout in progress', () => {
+  it('is only there while there is one', async () => {
+    expect((await home()).openSince).toBeNull();
+    const id = await startWorkout(test.store, NOW, ZONE);
+    expect((await home()).openSince).toBe(NOW);
+    await addSet(test.store, id, NOW);
+    await endWorkout(test.store, id, NOW + 1);
+    expect((await home()).openSince).toBeNull();
+  });
+
+  it('counts from the arrival, as the workout screen does', async () => {
+    const gymId = await addGym(test.store, 'Gym A', NOW);
+    await test.store.put('visits', { gym_id: gymId, arrived_at: NOW - 10 * 60_000 });
+    await startWorkout(test.store, NOW, ZONE);
+    const { openSince } = await home();
+    expect(openText(openSince!, gymId, NOW + 32 * 60_000)).toBe('At the gym: 42 min');
+  });
+
+  it('says where', () => {
+    expect(openText(NOW, 'home', NOW)).toBe('At home: 0 min');
+    expect(openText(NOW, null, NOW + 60_000)).toBe('Workout: 1 min');
   });
 });
 

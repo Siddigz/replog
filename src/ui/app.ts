@@ -6,9 +6,11 @@ import { openExpoDb } from '../data/expoDb';
 import { migrate } from '../data/schema';
 import { createStore } from '../data/store';
 import type { Store } from '../data/store';
+import type { Unknown } from '../view/arrival';
 import { createChanges, tellWrites } from '../view/live';
 import type { Changes } from '../view/live';
 import { closeStaleWorkouts } from '../view/openWorkout';
+import { removeLeftovers } from '../device/files';
 import type { Done } from './done';
 
 export interface App {
@@ -20,6 +22,8 @@ export interface App {
   changes: Changes;
   /** For Home to do once, the next time it is in front: open the workout in progress, or show a message. */
   forHome: { workoutId?: string; message?: string };
+  /** Where the last location was if that was at none of the gyms, for asking whether this is a new one. */
+  unknown: Unknown | null;
   /** What a screen hid or deleted before it closed, for the screen under it to tell. */
   justDone: Done | null;
 }
@@ -41,8 +45,13 @@ export async function startApp(): Promise<App> {
   const store = createStore(db, { now, newId: () => uuid.v4() });
   await store.seedLibrary();
   await closeStaleWorkouts(store, now());
+  try {
+    removeLeftovers();
+  } catch {
+    // They are only in the way. The next start tries again.
+  }
   return {
-    db, store, now, changes, justDone: null,
+    db, store, now, changes, justDone: null, unknown: null,
     forHome: { workoutId: (await store.openWorkout())?.id },
     // Read each time, since the owner can travel while the app stays open.
     get timeZone() { return Intl.DateTimeFormat().resolvedOptions().timeZone; },

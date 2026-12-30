@@ -19,8 +19,6 @@ interface RestModule {
   remindAt(at: number, title: string, text: string): Promise<void>;
   /** From "Not this week": no reminders before this day, such as "2026-03-09". */
   quietUntil(): string | null;
-  notificationsOn(): boolean;
-  openSettings(page: 'notifications' | 'sleep'): void;
   /** Newest first. */
   problems(): PhoneProblem[];
   /** Whether the countdown was tapped since the last time this was asked, also when that opened the app. */

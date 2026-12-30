@@ -162,7 +162,7 @@ interface SetRow {
 }
 
 /** What a set adds to a gym is dated 0, and a little later each time it changes. Any real time is after this. */
-const FIRST_BY_HAND = 1000;
+export const FIRST_BY_HAND = 1000;
 
 /** Whether a machine was made by using one that nobody had chosen or added. */
 export const isMadeByUse = (machineId: string): boolean => machineId.startsWith('um|');

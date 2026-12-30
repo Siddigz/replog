@@ -23,8 +23,6 @@ class RestModule : Module() {
     AsyncFunction("remindAt") { at: Double, title: String, text: String -> Reminders.remindAt(ctx, at.toLong(), title, text) }
     Function("quietUntil") { Reminders.quietUntil(ctx) }
 
-    Function("notificationsOn") { Notices.manager(ctx).areNotificationsEnabled() }
-    Function("openSettings") { page: String -> SettingsPages.open(ctx, page) }
     Function("problems") {
       Problems.all(ctx).map {
         mapOf("what" to it.getString("what"), "at" to it.getDouble("at"), "lateMs" to it.getDouble("lateMs"))

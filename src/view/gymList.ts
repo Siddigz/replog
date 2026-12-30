@@ -1,8 +1,8 @@
 // What a gym has: a list to tick, and adding a machine to it.
 import { isHome } from '../core/home';
+import { likeness, words } from '../core/likeness';
 import { byName } from '../core/names';
 import type { Kind, Muscle } from '../core/types';
-import { likeness, words } from '../data/fitnotes';
 import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
 import type { HiddenRow, Store } from '../data/store';

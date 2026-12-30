@@ -1,5 +1,6 @@
 // Writes everything the app stores to a file, reads such a file back, and merges rows from elsewhere.
 import { gymName } from '../core/home';
+import { insertRows } from './bulk';
 import type { Db, SqlValue } from './db';
 import { machineGroups } from './machines';
 import { reviveUsed } from './revive';
@@ -20,7 +21,8 @@ const BATCH = 500;                               // ids in one query, well withi
 
 const NOT_BACKUP = 'This file is not a RepLog backup.';
 const NEWER = 'This backup was made by a newer version of RepLog. Update the app to import it.';
-const damaged = (what: string): BadBackupError => new BadBackupError(`This backup is damaged: ${what}.`);
+/** `what` is for whoever looks into it. The owner reads the message. */
+const damaged = (what: string): BadBackupError => new BadBackupError('This backup is damaged.', { cause: what });
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -82,8 +84,6 @@ export async function writeRows(
 ): Promise<Counts> {
   // Only names that the database itself gave go into the SQL text.
   const names = columns.map(({ name }) => `"${name}"`);
-  const insert = `INSERT INTO "${table}" (${names.join(', ')}, dirty)
-    VALUES (${names.map(() => '?').join(', ')}, ${dirty})`;
   const update = `UPDATE "${table}" SET ${names.map((name) => `${name} = ?`).join(', ')}, dirty = ${dirty} WHERE id = ?`;
 
   const counts = { added: 0, updated: 0 };
@@ -93,12 +93,12 @@ export async function writeRows(
       `SELECT * FROM "${table}" WHERE id IN (${batch.map(() => '?').join(', ')})`, batch.map((row) => row.id));
     const held = new Map(found.map((row) => [row.id, row]));
     const sent: string[] = [];
+    const fresh: Row[] = [];
     for (const row of batch) {
       const old = held.get(row.id);
       const values = columns.map(({ name }) => row[name]);
       if (!old) {
-        await db.run(insert, values);
-        counts.added++;
+        fresh.push({ ...row, dirty });
         continue;
       }
       const order = compare(row, old, columns);
@@ -109,6 +109,8 @@ export async function writeRows(
         sent.push(row.id);
       }
     }
+    await insertRows(db, table, [...columns.map(({ name }) => name), 'dirty'], fresh);
+    counts.added += fresh.length;
     if (sent.length > 0) {
       await db.run(`UPDATE "${table}" SET dirty = 0 WHERE id IN (${sent.map(() => '?').join(', ')})`, sent);
     }
@@ -176,6 +178,47 @@ export async function importJson(db: Db, text: string): Promise<Counts> {
     await reviveUsed(tx);
     return total;
   });
+}
+
+type ByTable = Partial<Record<string, number>>;
+
+/** How many rows, by table and without those with none. */
+export interface Preview {
+  added: ByTable;
+  /** Those here that the file deletes. */
+  deleted: ByTable;
+  /** Those here that become what the file has. */
+  updated: ByTable;
+  /** Those in the file that were deleted here later, and stay so. */
+  stayDeleted: ByTable;
+}
+
+/** What `importJson` would do with this file. It does it and takes all of it back, so that nothing can turn out differently. */
+export async function previewJson(db: Db, text: string): Promise<Preview> {
+  const preview: Preview = { added: {}, deleted: {}, updated: {}, stayDeleted: {} };
+  const undo = new Error('This was only to see what it would do');
+  await db.transaction(async (tx) => {
+    const read = async () => new Map(await Promise.all(TABLES.map(async (table) => (
+      [table, new Map((await tx.all<Row>(`SELECT * FROM "${table}"`)).map((row) => [row.id, row]))] as const))));
+    const before = await read();
+    await importJson(tx, text);
+    const after = await read();
+    const tables = readTables(text) as Record<string, Row[]>;
+    for (const table of TABLES) {
+      const columns = await columnsOf(tx, table);
+      const count = (what: keyof Preview) => { preview[what][table] = (preview[what][table] ?? 0) + 1; };
+      for (const [id, now] of after.get(table)!) {
+        const old = before.get(table)!.get(id);
+        const wasThere = old?.deleted === 0;
+        if (now.deleted === 0 && !wasThere) count('added');
+        else if (now.deleted === 1 && wasThere) count('deleted');
+        else if (wasThere && dataOf(old, columns) !== dataOf(now, columns)) count('updated');
+      }
+      for (const { id, deleted } of tables[table]) if (deleted === 0 && after.get(table)!.get(id)!.deleted === 1) count('stayDeleted');
+    }
+    throw undo;
+  }).catch((error: unknown) => { if (error !== undo) throw error; });
+  return preview;
 }
 
 // A spreadsheet runs a field that starts like this as a formula.

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { toLocal } from '../core/dates';
-import { askForNotifications, notificationsOn } from '../device/notifications';
+import { askForNotifications, notificationsOn, remindersOn } from '../device/notifications';
 import { planReminders, quietUntil, remindAt } from '../device/reminders';
 import { keepPlanning } from '../view/planning';
 import type { Pause } from '../view/planning';
@@ -64,7 +64,7 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
     async remindInOneHour() {
       const isAllowed = await askForNotifications();
       await setTold(app.db, 'notifications');
-      if (!isAllowed) return null;
+      if (!isAllowed || !remindersOn()) return null;
       const at = app.now() + HOUR_MS;
       await remindAt(at, await readOnce(app.store, app.now(), app.timeZone));
       return timeText(toLocal(at, app.timeZone).minute);

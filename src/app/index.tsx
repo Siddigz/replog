@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, Text as NativeText, View } from 'react-native';
 import { HOME } from '../core/home';
+import { AtGym } from '../ui/AtGym';
 import { Bar } from '../ui/Bar';
 import { BodyWeightSheet } from '../ui/BodyWeightSheet';
 import { Button, IconButton } from '../ui/Button';
@@ -46,7 +47,7 @@ export default function Home() {
   const { value: home, error } = live;
   if (!home) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
-  const { gyms, gymId, daysSince, week, weeks, open } = home;
+  const { gyms, gymId, daysSince, week, weeks, open, openSince } = home;
   const close = () => setSheet(null);
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
   const start = () => {
@@ -92,6 +93,7 @@ export default function Home() {
             <IconButton icon="settings" label="Settings" onPress={() => { void go('/settings'); }} />
           </View>
 
+          {openSince !== null && <AtGym since={openSince} gymId={open?.gym_id ?? null} />}
           <SleepCard />
           <Bar week={{ done: week.days, goal: week.goal }} />
           <UpdateLine />
