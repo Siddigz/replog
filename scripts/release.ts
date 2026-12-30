@@ -37,12 +37,14 @@ const { package: app, versionCode: version } = JSON.parse(readFileSync('app.json
 const tag = `v${version}`;
 
 read('git', 'fetch', '--quiet', 'origin');
+const commit = read('git', 'rev-parse', 'HEAD').trim();
 const releases = JSON.parse(read('gh', 'release', 'list', '--repo', REPO, '--limit', '1000', '--json', 'tagName,isLatest')) as
   { tagName: string; isLatest: boolean }[];
+const last = releases.find(({ isLatest }) => isLatest)?.tagName;
 const reason = refusal({
-  notes, version,
+  notes, version, hasLatest: last !== undefined,
   uncommitted: read('git', 'status', '--porcelain'),
-  isPushed: read('git', 'branch', '--remotes', '--contains', 'HEAD').trim() !== '',
+  isPushed: read('git', 'branch', '--remotes', '--contains', commit).trim() !== '',
   released: versionsOf(releases.map(({ tagName }) => tagName)),
   hasKey: existsSync('keys/replog.keystore') && existsSync('keys/password'),
 });
@@ -56,23 +58,22 @@ const built = readBadging(read(`${TOOLS}/aapt2`, 'dump', 'badging', APK));
 if (built.app !== app || built.version !== version) stop(`The APK is version ${built.version} of ${built.app}.`);
 
 const folder = mkdtempSync(join(tmpdir(), 'replog-release-'));
-try {
-  const last = releases.find(({ isLatest }) => isLatest)?.tagName;
-  if (last) {
-    read('gh', 'release', 'download', last, '--repo', REPO, '--pattern', APK, '--dir', folder);
-    if (signer(join(folder, APK)) !== signer(APK)) stop(`The signing key is not the one of ${last}, so no phone could install the update.`);
-  }
-  run('scripts/try-update.sh', APK, ...last ? [join(folder, APK)] : []);
-} finally {
-  rmSync(folder, { recursive: true });
+// Also after `stop`, which a `finally` would miss.
+process.on('exit', () => rmSync(folder, { recursive: true, force: true }));
+if (last) {
+  read('gh', 'release', 'download', last, '--repo', REPO, '--pattern', APK, '--dir', folder);
+  if (signer(join(folder, APK)) !== signer(APK)) stop(`The signing key is not the one of ${last}, so no phone could install the update.`);
 }
+run('scripts/try-update.sh', APK, ...last ? [join(folder, APK)] : []);
 
 const sha256 = createHash('sha256').update(readFileSync(APK)).digest('hex');
 writeFileSync(`${APK}.sha256`, `${sha256}  ${APK}\n`);
-if (read('git', 'status', '--porcelain').trim()) stop('Files changed while it was built. Commit them or undo them first.');
+if (read('git', 'rev-parse', 'HEAD').trim() !== commit || read('git', 'status', '--porcelain').trim()) {
+  stop('The code changed while it was built. Start again when it is committed and pushed.');
+}
 
 const publish = [
-  'release', 'create', tag, APK, `${APK}.sha256`, '--repo', REPO, '--target', read('git', 'rev-parse', 'HEAD').trim(),
+  'release', 'create', tag, APK, `${APK}.sha256`, '--repo', REPO, '--target', commit,
   '--title', `Version ${version}`, '--notes', notes.trim(), '--latest',
 ];
 if (!isReal) {

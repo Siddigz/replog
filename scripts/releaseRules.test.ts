@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { readBadging, readSigner, refusal, versionsOf } from './releaseRules';
 
-const fine = { notes: 'Rest timer is louder.', uncommitted: '', isPushed: true, version: 4, released: [1, 3], hasKey: true };
+const fine = { notes: 'Rest timer is louder.', uncommitted: '', isPushed: true, version: 4, released: [1, 3], hasLatest: true, hasKey: true };
 
 describe('what stops a release', () => {
   it('lets a good one through, also the first', () => {
     expect(refusal(fine)).toBeNull();
-    expect(refusal({ ...fine, version: 1, released: [] })).toBeNull();
+    expect(refusal({ ...fine, version: 1, released: [], hasLatest: false })).toBeNull();
   });
 
   it.each([
@@ -16,6 +16,7 @@ describe('what stops a release', () => {
     ['a commit only on this computer', { isPushed: false }, /[Pp]ush/],
     ['the version of the last release', { version: 3 }, /versionCode.*at least 4/],
     ['an older version', { version: 2 }, /at least 4/],
+    ['releases of which none is the latest', { hasLatest: false }, /latest/],
     ['no signing key', { hasKey: false }, /keys/],
   ])('refuses %s', (_, change, text) => {
     expect(refusal({ ...fine, ...change })).toMatch(text);

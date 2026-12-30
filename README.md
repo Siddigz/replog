@@ -42,8 +42,8 @@ The repository has to be public for that. To make a release:
 2. Commit and push.
 3. Try it. This runs the tests, builds and signs the APK, compares its signing key with that of the last release, installs it
    over the last release on an emulator, and shows what it would publish. It needs the
-   [GitHub command line](https://cli.github.com), signed in, and an emulator for tests only, called `replog` or what
-   `AVD` says, in `.android-home/avd`. RepLog and its data on that emulator are removed:
+   [GitHub command line](https://cli.github.com), signed in, and the emulator `replog` in `.android-home/avd`, which is for tests
+   only: RepLog and its data are removed from it.
 
    ```sh
    npm run release -- "What changed, as the app will show it"

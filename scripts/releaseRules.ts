@@ -11,16 +11,20 @@ export interface Facts {
   version: number;
   /** The versions of earlier releases. */
   released: number[];
+  /** Whether GitHub calls one of them the latest. */
+  hasLatest: boolean;
   hasKey: boolean;
 }
 
 /** Why there can be no release now, or null. */
-export function refusal({ notes, uncommitted, isPushed, version, released, hasKey }: Facts): string | null {
+export function refusal({ notes, uncommitted, isPushed, version, released, hasLatest, hasKey }: Facts): string | null {
   const newest = Math.max(0, ...released);
   if (!notes.trim()) return 'Say what changed: npm run release -- "what changed"';
   if (notes.length > LONGEST_NOTES) return `What changed can have ${LONGEST_NOTES} characters, and this has ${notes.length}.`;
   if (uncommitted.trim()) return `Some changes are not committed:\n${uncommitted.trimEnd()}`;
   if (version <= newest) return `Version ${newest} is out already. Set versionCode in app.json to at least ${newest + 1} and commit it.`;
+  // Without it there is nothing to compare the signing key with, or to try the update from.
+  if (released.length && !hasLatest) return 'There are releases, but none is marked as the latest. Mark one on GitHub first.';
   if (!isPushed) return 'This commit is not on GitHub yet. Push it first.';
   if (!hasKey) return 'The signing key is missing from keys/. With another one, no phone could install the update.';
   return null;
