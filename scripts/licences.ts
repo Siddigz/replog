@@ -23,8 +23,8 @@ function ofPackage(folder: string): Entry {
 }
 
 function run(): string | null {
-  const { sources } = JSON.parse(read(join(build, 'generated/sourcemaps/react/release/index.android.bundle.map'))) as { sources: string[] };
-  const packages = packagesIn(sources);
+  const { sources } = JSON.parse(read(join(build, 'generated/sourcemaps/react/release/index.android.bundle.map'))) as { sources?: string[] };
+  const packages = packagesIn(sources ?? []);
   if (!packages.length) return 'There are no packages in the source map. Did Metro change how it writes it?';
   const natives = nativesIn(NATIVE, groupsIn(read(join(build, 'outputs/sdk-dependencies/release/sdkDependencies.txt'))), packages);
   const list = listOf([
