@@ -109,8 +109,9 @@ export interface Store {
   /**
    * What the owner decided about a place, by the ids of the exercises: those they put on its list by hand, those they
    * marked as not there, and those they made, which are the same everywhere. What logging a set put there is in none.
+   * For Home, `added` has everything on the list, and `imported` what an import put there and nobody changed since.
    */
-  listAt(gymId: string | null): Promise<{ added: Set<string>; hidden: Set<string>; made: Set<string> }>;
+  listAt(gymId: string | null): Promise<{ added: Set<string>; hidden: Set<string>; made: Set<string>; imported: Set<string> }>;
   /**
    * "Not at this gym": takes a machine out of a gym, and hides the exercise there when none of its machines
    * is left, or when no machine is given. Logging a set undoes it, and so does `undoHide` with what this gives.
@@ -350,7 +351,8 @@ function createSteps(db: Db, deps: Deps): Steps {
     const link = { exercise_id: exerciseId, gym_id: gymId };
     const held = await get<{ available: number }>('exercise_gyms', pairId('exercise_gyms', link)!);
     if (held?.available) return;
-    await noteAdded('exercise_gyms', await write('exercise_gyms', { ...link, available: 1 }, 0), held?.available === 0);
+    // On the list of Home, 0 is what an import put there.
+    await noteAdded('exercise_gyms', await write('exercise_gyms', { ...link, available: 1 }, isHome(gymId) ? 1 : 0), held?.available === 0);
   }
 
   const useAt: Steps['useAt'] = async ({ exerciseId, machineId: given, usesMachine }, gymId) => {
@@ -680,6 +682,7 @@ function createSteps(db: Db, deps: Deps): Steps {
       return {
         made: new Set(made.map(({ id }) => id)),
         added: new Set(byHand.map((link) => link.exercise_id)),
+        imported: new Set(links.filter((link) => link.available === 1 && link.updated_at === 0).map((link) => link.exercise_id)),
         hidden: new Set(links.filter((link) => link.available === 0).map((link) => link.exercise_id)),
       };
     },

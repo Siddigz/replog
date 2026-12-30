@@ -1005,6 +1005,18 @@ describe('listAt', () => {
     expect(await listed('gymA')).toEqual([[], []]);
   });
 
+  it('tells what an import put on the list of Home, which is dated 0, from what logging put there', async () => {
+    await store.put('gyms', { id: 'home', name: 'Home' });
+    await createStore(db, { now: () => 0, newId: () => 'none' }).put('exercise_gyms', { exercise_id: 'hang', gym_id: 'home', available: 1 });
+    await workout('w1', 'home');
+    await log('w1', 'bench');
+    await hold('w1', 30);
+    await store.put('exercise_gyms', { exercise_id: 'pushUp', gym_id: 'home', available: 1 });
+    expect((await store.listAt('home')).imported).toEqual(new Set(['hang']));
+    await store.put('exercise_gyms', { exercise_id: 'hang', gym_id: 'home', available: 1 });
+    expect((await store.listAt('home')).imported).toEqual(new Set());
+  });
+
   it('counts everything on the list of Home as put there', async () => {
     await store.put('gyms', { id: 'home', name: 'Home' });
     await workout('w1', 'home');
