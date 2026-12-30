@@ -9,13 +9,13 @@ import { KINDS, capital } from '../view/names';
 import { formatNumber } from '../view/numbers';
 import { bringBackExercise } from '../view/ownExercise';
 import { useApp } from './app';
-import { Button, Press } from './Button';
+import { Button } from './Button';
 import { Row } from './Card';
+import { Choices } from './Choices';
 import { hiddenAt, joinedWith } from './done';
 import type { Done } from './done';
 import { EmptyWeight } from './EmptyWeight';
 import { Field } from './Field';
-import { Icon } from './Icon';
 import { MergeSheet } from './MergeSheet';
 import { OwnExerciseSheet } from './OwnExerciseSheet';
 import { Sheet } from './Sheet';
@@ -149,17 +149,13 @@ export function ExerciseSettingsSheet(
   if (page === 'kind') {
     return (
       <Sheet title="Kind of exercise" subtitle={title} open={open} onClose={onClose}>
-        {KINDS.map(({ key, text }) => (
-          <Press
-            key={key} accessibilityState={{ selected: key === shown.kind }}
-            onPress={() => {
-              if (key !== shown.kind) change({ kind: key });
-              setPage('all');
-            }}
-          >
-            <Row title={text} right={key === shown.kind && <Icon name="tick" />} />
-          </Press>
-        ))}
+        <Choices
+          options={KINDS} chosen={[shown.kind]}
+          onChoose={(kind) => {
+            if (kind !== shown.kind) change({ kind });
+            setPage('all');
+          }}
+        />
         <Text colour="quiet" style={styles.explain}>After the first set it stays as it is.</Text>
       </Sheet>
     );

@@ -44,6 +44,10 @@ export const MUSCLES: readonly Muscle[] = [
   ...Object.values(GROUP_MUSCLES).flat(), 'abdominals', 'lower back', 'traps', 'forearms', 'abductors', 'adductors', 'neck',
 ];
 
+/** Chooses a muscle, or takes it off again. */
+export const toggled = (muscles: Muscle[], muscle: Muscle): Muscle[] =>
+  (muscles.includes(muscle) ? muscles.filter((one) => one !== muscle) : [...muscles, muscle]);
+
 /** A name without what a search ignores: case, accents, spaces, hyphens and apostrophes. */
 export const searchKey = (text: string): string =>
   text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f\s\u2010-\u2015\u2212'’-]/g, '');

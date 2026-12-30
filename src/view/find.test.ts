@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Muscle } from '../core/types';
-import { MUSCLES, find, headings, nothingText, readPlace, searchKey } from './find';
+import { MUSCLES, find, headings, nothingText, toggled, readPlace, searchKey } from './find';
 import type { Found, Query } from './find';
 import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
@@ -202,6 +202,11 @@ describe('several muscles', () => {
     expect(say(both)).toEqual({ main: 'Chest and triceps', little: 'Chest or triceps' });
     expect(say(['lats', 'neck', 'chest'], 'dip')).toEqual({ main: 'Lats, neck and chest', little: 'Lats, neck or chest' });
   });
+});
+
+it('chooses a muscle and takes it off again, and two one after the other both count', () => {
+  expect(toggled(toggled([], 'chest'), 'neck')).toEqual(['chest', 'neck']);
+  expect(toggled(['chest', 'neck'], 'chest')).toEqual(['neck']);
 });
 
 it('has all 17 muscles, in the order of the plates and then the rest', () => {

@@ -6,7 +6,7 @@ import { addExercise } from '../view/exerciseSettings';
 import { KINDS } from '../view/names';
 import { useApp } from './app';
 import { Button } from './Button';
-import { Chips } from './Chips';
+import { Choices } from './Choices';
 import { Field } from './Field';
 import { MusclePicker } from './MusclePicker';
 import { useSave } from './save';
@@ -53,7 +53,7 @@ export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, 
     <Sheet title={isType ? 'Add a type of machine' : 'Add an exercise'} open={open} onClose={onClose}>
       <Field label="Name" value={name} onChange={setName} focus={open && !start.name} />
       <Text size={15} colour="quiet" style={styles.label}>Kind</Text>
-      <Chips colour="button" options={isType ? KINDS.filter(({ key }) => usesMachines(key)) : KINDS} chosen={kind} onChoose={(key) => setKind(key)} />
+      <Choices options={isType ? KINDS.filter(({ key }) => usesMachines(key)) : KINDS} chosen={kind ? [kind] : []} onChoose={(key) => setKind(key)} />
       <Text size={15} colour="quiet" style={styles.muscles}>Main muscles</Text>
       <MusclePicker chosen={muscles} onChange={setMuscles} />
       {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
@@ -64,7 +64,7 @@ export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, 
 }
 
 const styles = StyleSheet.create({
-  label: { marginBottom: 6 },
+  label: { marginBottom: 10 },
   muscles: { marginTop: 16, marginBottom: 10 },
   failed: { marginTop: 14 },
   save: { marginTop: 18 },
