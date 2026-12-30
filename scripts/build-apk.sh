@@ -12,6 +12,7 @@ mkdir -p "$ANDROID_USER_HOME"
 
 npx expo prebuild --platform android --clean --no-install
 (cd android && ./gradlew :app:assembleRelease --max-workers=4 --no-daemon --console=plain)
+node scripts/licences.ts
 
 # Made once and never overwritten: with another key, a new version can't be installed over the old one.
 if [ ! -f keys/replog.keystore ]; then

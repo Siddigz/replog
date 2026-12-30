@@ -82,4 +82,5 @@ consistently and lifting heavier over time.
 | What an import lacks, such as the gym and the time | Left empty | A likely one: it would look like something that was recorded |
 | Taking an import back | Its rows are marked deleted, told by their ids and dates | Deleting them for good: another phone would bring them back. A list of what was imported: one more table to keep right |
 | Permissions in Settings | Says what is allowed, and opens Android's own page | Asking for all of them there: each is asked for when it is needed |
+| Licences of the libraries | Listed from what a release build really contains. The build stops when the list is out of date | A list by hand only: it would miss what a library brings along. A package that collects them: it sees only npm or only Android |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |

@@ -61,6 +61,15 @@ once. A release build leaves that screen out.
 
 The fonts are [Barlow](https://github.com/jpt/barlow), under the [SIL Open Font License](assets/fonts/OFL.txt).
 
+## Licences of what the app contains
+
+The app lists the licence of every library in it, under Settings, Credits. The list is `src/library/licences.json`, and
+`npm run apk` compares it with what the build really contains:
+
+- **The list changed:** the build writes the new one and stops. Look at the difference, commit it and build again.
+- **A native library is unknown:** the build stops and names it. Add it to `scripts/nativeLicences.ts`, with the licence
+  from its POM, and its text to `scripts/licences/` if it has one of its own.
+
 ## Online backup
 
 Changes are saved on the device first and then sent to a Cloudflare Worker with a D1 database, in `server/`.
