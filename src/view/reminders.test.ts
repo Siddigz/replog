@@ -1,0 +1,172 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { offerSleepSettings, problemText, readReminderPlan, setTold, stepMinute, timeText, wasTold } from './reminders';
+import type { PlannedDay } from './reminders';
+import { settings } from './settings';
+import { ZONE, addSet, at, openTestStore, pastWorkout } from './testStore';
+import type { TestStore } from './testStore';
+
+// A Friday.
+const NOW = at('2026-03-06 09:00');
+
+let test: TestStore;
+const read = (now = NOW, quietUntil: string | null = null, zone = ZONE) => readReminderPlan(test.store, now, zone, quietUntil);
+const planned = (days: PlannedDay[]) => days.filter((day) => day.isPlanned);
+
+beforeEach(async () => {
+  test = await openTestStore(NOW);
+  await test.store.put('exercises', { id: 'bench', primary_muscles: '["chest"]' });
+  await test.store.put('exercises', { id: 'row', name: 'Row', kind: 'barbell', primary_muscles: '["lats"]' });
+  await settings(test.store).set('weeklyGoal', 1);
+});
+
+describe('the plan of reminders', () => {
+  it('names the days as the first screen does, and the muscle group due', async () => {
+    await pastWorkout(test, '2026-03-04');
+    const [first] = planned((await read()).days);
+    expect(first).toMatchObject({
+      date: '2026-03-06', minute: 1200, title: 'Gym tomorrow?', text: '2 days since your last workout. Legs are due.', isEvening: true,
+    });
+  });
+
+  it('names the group that rested the longest', async () => {
+    const groups = ['quadriceps', 'shoulders', 'biceps', 'triceps', 'chest'];
+    for (const [i, muscle] of groups.entries()) {
+      await test.store.put('exercises', { id: muscle, name: muscle, kind: 'barbell', primary_muscles: `["${muscle}"]` });
+      const time = at(`2026-03-04 18:0${i}`);
+      const id = await test.store.put('workouts', { date: '2026-03-04', started_at: time, ended_at: time });
+      await test.store.put('sets', { workout_id: id, exercise_id: muscle, position: 0, weight: 50, unit: 'lb', reps: 8, logged_at: time });
+    }
+    const time = at('2026-02-20 18:00');
+    const id = await test.store.put('workouts', { date: '2026-02-20', started_at: time, ended_at: time });
+    await test.store.put('sets', { workout_id: id, exercise_id: 'row', position: 0, weight: 50, unit: 'lb', reps: 8, logged_at: time });
+    const plan = await read();
+    // Six workouts at 6 pm, so it comes on the day itself.
+    expect(planned(plan.days)[0].text).toBe('3 days since your last workout. Back is due.');
+    expect(plan.once).toEqual({ title: 'Time to head to the gym', text: 'Back is due.' });
+  });
+
+  it('asks about tomorrow morning when mornings are usual', async () => {
+    for (const day of ['02-23', '02-25', '02-27', '03-02', '03-04']) {
+      const time = at(`2026-${day} 07:00`);
+      await addSet(test.store, await test.store.put('workouts', { date: `2026-${day}`, started_at: time, ended_at: time }), time);
+    }
+    expect(planned((await read()).days)[0]).toMatchObject({ date: '2026-03-06', minute: 1200, title: 'Gym tomorrow morning?', isEvening: true });
+  });
+
+  it('comes on the day itself, 2 hours before the usual time', async () => {
+    for (const day of ['02-23', '02-25', '02-27', '03-02', '03-03']) await pastWorkout(test, `2026-${day}`);
+    expect(planned((await read()).days)[0]).toMatchObject({
+      date: '2026-03-06', minute: 960, title: 'Gym today?', text: '3 days since your last workout. Legs are due.', isEvening: false,
+    });
+  });
+
+  it('says how many workouts the weekly goal needs', async () => {
+    await settings(test.store).set('weeklyGoal', 2);
+    await settings(test.store).set('daysOff', 30);
+    await pastWorkout(test, '2026-03-05');
+    await settings(test.store).set('fixedMinute', 720);
+    expect(planned((await read()).days)[0]).toMatchObject({ date: '2026-03-08', text: '1 more workout to reach this week’s goal. Legs are due.' });
+  });
+
+  it('does not let imported workouts set the usual time', async () => {
+    for (const day of ['23', '24', '25', '26', '27']) {
+      const time = at(`2026-02-${day} 18:00`);
+      const id = await test.store.put('workouts', { id: `fn-${day}`, date: `2026-02-${day}`, started_at: time, ended_at: time });
+      await addSet(test.store, id, time);
+    }
+    expect(planned((await read()).days)[0]).toMatchObject({ minute: 1200, title: 'Gym tomorrow?', text: '7 days since your last workout. Legs are due.' });
+  });
+
+  it('is silent today after a workout today, and not for one without sets', async () => {
+    await pastWorkout(test, '2026-03-01');
+    await settings(test.store).set('fixedMinute', 1200);
+    const today = await test.store.put('workouts', { date: '2026-03-06', started_at: NOW });
+    let plan = await read();
+    expect(planned(plan.days)[0].date).toBe('2026-03-06');
+    expect(plan.startedAt).toBe(at('2026-03-01 18:00'));
+    await addSet(test.store, today, NOW);
+    plan = await read();
+    expect(planned(plan.days)[0].date).toBe('2026-03-09');
+    expect(plan.startedAt).toBe(NOW);
+  });
+
+  it('has the day after for Tomorrow, also when none is planned then', async () => {
+    await pastWorkout(test, '2026-03-01');
+    const { days } = await read();
+    const third = planned(days)[2];
+    expect(third.date).toBe('2026-03-08');
+    expect(days.find(({ date }) => date === '2026-03-09')).toMatchObject({ isPlanned: false, text: '8 days since your last workout. Legs are due.' });
+  });
+
+  it('is silent until Monday after Not this week, or the Monday after when it asked about a Monday', async () => {
+    await pastWorkout(test, '2026-03-01');
+    const { days } = await read();
+    const until = (date: string) => days.find((day) => day.date === date)!.quietUntil;
+    expect(until('2026-03-07')).toBe('2026-03-09');
+    expect(until('2026-03-08')).toBe('2026-03-16');
+    expect(planned((await read(NOW, '2026-03-09')).days)[0].date).toBe('2026-03-09');
+  });
+
+  it('is empty without workouts or when switched off, and still has a text for 1 hour', async () => {
+    expect(await read()).toEqual({ days: [], once: { title: 'Time to head to the gym', text: '' }, startedAt: null });
+    await pastWorkout(test, '2026-03-01');
+    await settings(test.store).set('remind', false);
+    expect(await read()).toMatchObject({ days: [], once: { text: 'Legs are due.' } });
+  });
+
+  it('goes by the clock where the owner is', async () => {
+    await pastWorkout(test, '2026-03-01');
+    // 23:30 on the 6th in New York, 20:30 in Vancouver, where 8 pm has passed as well.
+    const late = at('2026-03-06 23:30');
+    expect(planned((await read(late, null, 'America/Vancouver')).days)[0]).toMatchObject({ date: '2026-03-07', minute: 1200 });
+    expect(planned((await read(at('2026-03-06 21:00'), null, 'America/Vancouver')).days)[0]).toMatchObject({ date: '2026-03-06', minute: 1200 });
+  });
+});
+
+describe('the time of reminders', () => {
+  it('reads as on a phone', () => {
+    expect([480, 720, 750, 1200, 1185].map(timeText)).toEqual(['8 am', '12 pm', '12:30 pm', '8 pm', '7:45 pm']);
+  });
+
+  it('stays between 8 am and 10 pm', () => {
+    expect([stepMinute(1200, 1), stepMinute(1320, 1), stepMinute(480, -1), stepMinute(1205, -1)]).toEqual([1215, 1320, 480, 1190]);
+  });
+});
+
+describe('letting reminders through', () => {
+  const offer = () => offerSleepSettings(test.db, test.store);
+
+  it('is offered after the first workout that is over', async () => {
+    expect(await offer()).toBe(false);
+    const id = await test.store.put('workouts', { date: '2026-03-06', started_at: NOW });
+    await addSet(test.store, id, NOW);
+    expect(await offer()).toBe(false);
+    await test.store.put('workouts', { id, ended_at: NOW });
+    expect(await offer()).toBe(true);
+  });
+
+  it('is not offered for imported workouts, without reminders, or once it was put away', async () => {
+    const id = await test.store.put('workouts', { id: 'fn-1', date: '2026-03-01', started_at: NOW, ended_at: NOW });
+    await addSet(test.store, id, NOW);
+    expect(await offer()).toBe(false);
+    await pastWorkout(test, '2026-03-02');
+    await settings(test.store).set('remind', false);
+    expect(await offer()).toBe(false);
+    await settings(test.store).set('remind', true);
+    expect(await wasTold(test.db, 'sleep')).toBe(false);
+    await setTold(test.db, 'sleep');
+    expect(await offer()).toBe(false);
+    expect(await wasTold(test.db, 'notifications')).toBe(false);
+  });
+});
+
+describe('what the phone held back', () => {
+  it('is told for two weeks, only the last of it', () => {
+    const missed = { what: 'reminder', at: at('2026-03-04 20:00'), lateMs: 0 } as const;
+    const late = { what: 'beep', at: at('2026-03-05 18:00'), lateMs: 12_400 } as const;
+    expect(problemText([missed, late], NOW, ZONE)).toBe('A reminder on Mar 4 did not come.');
+    expect(problemText([late, missed], NOW, ZONE)).toBe('The beep came 12 s late on Mar 5.');
+    expect(problemText([missed], at('2026-03-20 09:00'), ZONE)).toBeNull();
+    expect(problemText([], NOW, ZONE)).toBeNull();
+  });
+});

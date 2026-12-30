@@ -3,7 +3,11 @@ import type { Store } from '../data/store';
 import { settings } from './settings';
 
 /** The last set of the workout in progress, of any exercise, and how long to rest after it. */
-export interface Rest { setId: string; at: number; seconds: number }
+export interface Rest {
+  setId: string; at: number; seconds: number;
+  /** Where to go on. */
+  workoutId: string; exerciseId: string; machineId: string | null;
+}
 
 /** What a new exercise has. One that was never changed follows the setting. */
 export const USUAL_REST = 90;
@@ -20,6 +24,7 @@ export async function readRest(store: Store): Promise<Rest | null> {
   const own = (await store.get<{ rest_seconds: number }>('exercises', last.exercise_id))?.rest_seconds ?? USUAL_REST;
   return {
     setId: last.id, at: last.logged_at, seconds: own === USUAL_REST ? await settings(store).get('restSeconds') : own,
+    workoutId: workout.id, exerciseId: last.exercise_id, machineId: last.machine_id,
   };
 }
 

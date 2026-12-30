@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, daysBetween } from './dates';
-import { DEFAULT_REMINDERS, planReminders, usualTime } from './reminders';
+import { DEFAULT_REMINDERS, planReminders, remindersByDay, usualTime } from './reminders';
 
 type Input = Parameters<typeof planReminders>[0];
 
@@ -241,6 +241,22 @@ describe('planReminders schedule', () => {
     const workoutDates = Object.freeze(['2026-07-08', '2026-07-01', '2026-07-01']) as string[];
     const settings = Object.freeze({ ...base.settings });
     expect(planReminders(Object.freeze({ ...base, workoutDates, settings }))).toEqual(plan());
+  });
+});
+
+describe('remindersByDay', () => {
+  it('has every day from the next possible one, and says which are due and planned', () => {
+    const days = remindersByDay(base);
+    expect(days.slice(0, 5).map((day) => [day.date, day.isDue, day.isPlanned])).toEqual([
+      ['2026-07-07', false, false], ['2026-07-08', true, true], ['2026-07-09', true, true], ['2026-07-10', true, true],
+      ['2026-07-11', true, false],
+    ]);
+    expect(days).toHaveLength(182);
+  });
+
+  it('plans the same as planReminders', () => {
+    const planned = remindersByDay(base).filter((day) => day.isPlanned);
+    expect(planned.map(({ isDue, isPlanned, ...reminder }) => reminder)).toEqual(plan());
   });
 });
 

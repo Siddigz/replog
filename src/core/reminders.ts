@@ -5,6 +5,14 @@ export interface UsualTime { part: 'morning' | 'afternoon' | 'evening'; minute: 
 export interface ReminderSettings { weeklyGoal: number; daysOff: number; fixedMinute: number | null }
 export interface Reminder { date: LocalDate; minute: number; forDate: LocalDate; reason: 'days-off' | 'weekly-goal'; days: number }
 
+/** A day that a reminder could be for. `isDue` is false when neither rule asks for one. */
+export interface DayReminder extends Reminder { isDue: boolean; isPlanned: boolean }
+
+interface PlanInput {
+  now: { date: LocalDate; minute: number }; workoutDates: LocalDate[];
+  usual: UsualTime | null; settings: ReminderSettings; quietUntil: LocalDate | null;
+}
+
 export const DEFAULT_REMINDERS: ReminderSettings = { weeklyGoal: 3, daysOff: 3, fixedMinute: null };
 
 const MIN_STARTS = 5;
@@ -44,10 +52,13 @@ export function usualTime(startMinutes: number[]): UsualTime | null {
  * The reminders to schedule, assuming no more workouts: three a day apart, then one a week.
  * The whole plan is meant to be replaced after every workout or app start.
  */
-export function planReminders({ now, workoutDates, usual, settings, quietUntil }: {
-  now: { date: LocalDate; minute: number }; workoutDates: LocalDate[];
-  usual: UsualTime | null; settings: ReminderSettings; quietUntil: LocalDate | null;
-}): Reminder[] {
+export function planReminders(input: PlanInput): Reminder[] {
+  return remindersByDay(input).filter(({ isPlanned }) => isPlanned)
+    .map(({ date, minute, forDate, reason, days }) => ({ date, minute, forDate, reason, days }));
+}
+
+/** What each coming day would say, one after the other, with those of the plan marked. */
+export function remindersByDay({ now, workoutDates, usual, settings, quietUntil }: PlanInput): DayReminder[] {
   if (workoutDates.length === 0) return [];
   // Travelling west can leave a workout dated after today, which counts as today.
   const workouts = new Set(workoutDates.map((date) => (date > now.date ? now.date : date)));
@@ -87,24 +98,20 @@ export function planReminders({ now, workoutDates, usual, settings, quietUntil }
     && !workouts.has(date)
     && (quietUntil === null || date >= quietUntil);
 
-  // A reminder is at most a day before the day it is for, so no later day can fit in the plan.
-  const lastForDate = addDays(end, 1);
-
-  // The first one must be for a due day. A day with a workout needs no check of its own: it can
-  // only be today, and a reminder for today has either passed or falls on a workout day.
-  let forDate = now.date;
-  while (forDate <= lastForDate && !(reasonFor(forDate).due && kept(timeFor(forDate)))) {
-    forDate = addDays(forDate, 1);
+  const reminders: DayReminder[] = [];
+  // A reminder is at most a day before the day it is for.
+  for (let forDate = now.date; forDate <= addDays(end, 1); forDate = addDays(forDate, 1)) {
+    const time = timeFor(forDate);
+    // A day with a workout needs no check of its own: it can only be today, and a reminder for today has either
+    // passed or falls on a workout day.
+    if (time.date > end || !kept(time)) continue;
+    const { due: isDue, reason, days } = reasonFor(forDate);
+    reminders.push({ ...time, forDate, reason, days, isDue, isPlanned: false });
   }
 
-  const reminders: Reminder[] = [];
-  // Later dates come after the first kept one, so they pass `kept` too.
-  while (forDate <= lastForDate) {
-    const { date, minute } = timeFor(forDate);
-    if (date > end) break;
-    const { reason, days } = reasonFor(forDate);
-    reminders.push({ date, minute, forDate, reason, days });
-    forDate = addDays(forDate, reminders.length < DAILY_REMINDERS ? 1 : 7);
-  }
+  // The first one must be for a due day. After the first day that is kept, all are.
+  const first = reminders.findIndex(({ isDue }) => isDue);
+  if (first < 0) return reminders;
+  for (let i = first, count = 1; i < reminders.length; i += count < DAILY_REMINDERS ? 1 : 7, count++) reminders[i].isPlanned = true;
   return reminders;
 }
