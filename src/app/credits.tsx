@@ -1,5 +1,7 @@
 import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
+import { Row, RowCard } from '../ui/Card';
+import { useGo } from '../ui/go';
 import { Header } from '../ui/Header';
 import { Screen } from '../ui/Screen';
 import { Heading, Text } from '../ui/Text';
@@ -8,9 +10,13 @@ import { OFL } from '../view/licences';
 /** What RepLog is made with, and the licences that have to come along. */
 export default function Credits() {
   const router = useRouter();
+  const go = useGo();
   return (
     <Screen>
       <Header title="Credits" onBack={() => router.back()} />
+      <View style={styles.part}>
+        <RowCard><Row title="Open source licences" onPress={() => { void go('/licences'); }} /></RowCard>
+      </View>
       <View style={styles.part}>
         <Heading>Exercise pictures</Heading>
         <Text>

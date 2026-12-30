@@ -8,8 +8,8 @@ import { AppProblem, ProblemBar } from './Problem';
 import type { Problem } from './Problem';
 import { EDGE, colours } from './theme';
 
-/** Rows that are only drawn when they are near what is in sight. */
-type Rows<Item> = Pick<FlatListProps<Item>, 'data' | 'renderItem' | 'keyExtractor' | 'ListFooterComponent' | 'onEndReached'>;
+/** Rows that are only drawn when they are near what is in sight. With `stickyHeaderIndices` [0] the children stay at the top. */
+type Rows<Item> = Pick<FlatListProps<Item>, 'data' | 'renderItem' | 'keyExtractor' | 'ListFooterComponent' | 'onEndReached' | 'stickyHeaderIndices'>;
 
 interface ScreenProps<Item> {
   children: ReactNode;

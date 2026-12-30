@@ -1,0 +1,3 @@
+Google Play services comes along with expo-location. It is not open source, and is used under Google's own terms, the Android Software Development Kit License:
+
+https://developer.android.com/studio/terms.html
