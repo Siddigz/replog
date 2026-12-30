@@ -32,6 +32,27 @@ npm run apk
 The first build makes a signing key in `keys/`, which git ignores. Keep a copy: without it, a new version cannot be
 installed over the old one.
 
+### Releases
+
+The app looks for a newer version among the [releases](https://github.com/Siddigz/replog/releases) of this repository:
+once a day on Wi-Fi, and when "Check for updates" is pressed in Settings. It installs one only after "Close and update".
+The repository has to be public for that. To make a release:
+
+1. Raise `versionCode` in `app.json`. It is the only version number, and version 4 becomes the release `v4`.
+2. Commit and push.
+3. Try it. This runs the tests, builds and signs the APK, compares its signing key with that of the last release, installs it
+   over the last release on an emulator, and shows what it would publish. It needs the
+   [GitHub command line](https://cli.github.com), signed in, and an emulator for tests only, called `replog` or what
+   `AVD` says, in `.android-home/avd`. RepLog and its data on that emulator are removed:
+
+   ```sh
+   npm run release -- "What changed, as the app will show it"
+   ```
+
+4. Run it again with `--publish` at the end.
+
+A phone never goes back to an older version, so a broken release is fixed by a newer one.
+
 In a development build (`npx expo start`), the address `replog://pieces` shows every building block of the screens at
 once. A release build leaves that screen out.
 

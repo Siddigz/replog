@@ -6,7 +6,8 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json",
-    "apk": "scripts/build-apk.sh"
+    "apk": "scripts/build-apk.sh",
+    "release": "node scripts/release.ts"
   },
   "dependencies": {
     "expo": "~58.1.5",
