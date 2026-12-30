@@ -1736,3 +1736,11 @@ describe('setsWith', () => {
     expect(await store.setsWith({ exerciseId: 'hang', machineId: null }, 'lb')).toEqual([]);
   });
 });
+
+it('listDeleted gives only deleted rows', async () => {
+  await store.put('machines', { id: 'm1', exercise_id: 'legPress' });
+  await store.put('machines', { id: 'm2', exercise_id: 'legPress' });
+  await store.remove('machines', 'm1');
+  expect((await store.listDeleted<{ id: string }>('machines')).map(({ id }) => id)).toEqual(['m1']);
+  await expect(store.listDeleted('nothing')).rejects.toThrow('Unknown table');
+});

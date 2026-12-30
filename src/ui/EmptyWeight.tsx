@@ -15,6 +15,30 @@ interface EmptyWeightProps {
   onClose(): void;
 }
 
+interface EarlierWeightsProps {
+  name: string;
+  /** With its unit. */
+  weight: string;
+  open: boolean;
+  failed?: boolean;
+  onAnswer(included: boolean): void;
+  onClose(): void;
+}
+
+/** Whether the sets that are there already include what the machine weighs with no plates on. */
+export function EarlierWeights({ name, weight, open, failed, onAnswer, onClose }: EarlierWeightsProps) {
+  return (
+    <Sheet title="Did your earlier weights include it?" subtitle={`${name}, ${weight} with no plates on`} open={open} onClose={onClose}>
+      {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
+      <View style={styles.answers}>
+        <Button kind="main" text="Yes" onPress={() => onAnswer(true)} />
+        <Button kind="other" text="No, only the plates" onPress={() => onAnswer(false)} />
+      </View>
+      <Text colour="quiet">With No, {weight} is added to your older sets. You can undo it right after.</Text>
+    </Sheet>
+  );
+}
+
 /** Enters what is lifted with no plates on. The first time, it asks about the sets that are there already. */
 export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier, kind }, open, onSave, onClose }: EmptyWeightProps) {
   const [value, setValue] = useState(emptyWeight);
@@ -22,15 +46,11 @@ export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier,
   const weight = `${formatNumber(value)} ${unit}`;
 
   if (isAsking) {
-    const answer = (earlierIncluded: boolean) => onSave({ emptyWeight: value, earlierIncluded });
     return (
-      <Sheet title="Did your earlier weights include it?" subtitle={`${title}, ${weight} with no plates on`} open={open} onClose={onClose}>
-        <View style={styles.answers}>
-          <Button kind="main" text="Yes" onPress={() => answer(true)} />
-          <Button kind="other" text="No, only the plates" onPress={() => answer(false)} />
-        </View>
-        <Text colour="quiet">With No, {weight} is added to your older sets. You can undo it right after.</Text>
-      </Sheet>
+      <EarlierWeights
+        name={title} weight={weight} open={open} onClose={onClose}
+        onAnswer={(earlierIncluded) => onSave({ emptyWeight: value, earlierIncluded })}
+      />
     );
   }
   return (
@@ -48,5 +68,6 @@ export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier,
 
 const styles = StyleSheet.create({
   number: { flexDirection: 'row', marginHorizontal: -9, marginBottom: 10 },
+  failed: { marginBottom: 14 },
   answers: { gap: 10, marginBottom: 14 },
 });

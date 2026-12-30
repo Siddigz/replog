@@ -12,19 +12,22 @@ export const UNNAMED = 'unnamed';
 
 export interface Of { exerciseId: string; machineId: string | null }
 
+interface OnMachine { exerciseId: string; machineId: string }
+
 export interface MachineOption { id: string; name: string; detail: string | null }
 
+/** `gym` lists where it is, and is empty for one that is in no gym. */
 export interface SameQuestion { machineId: string; name: string; gym: string; last: string[] }
 
 /** A machine from FitNotes that is in no gym yet. */
 export interface OldMachine { id: string; name: string; last: string[] }
 
 // Made from the machine and the gym, so that one answer given twice, or on two phones, makes one machine.
-const differentId = (machineId: string, gymId: string): string => `dm|${machineId}|${gymId}`;
+export const differentId = (machineId: string, gymId: string): string => `dm|${machineId}|${gymId}`;
 
 /** The machine that is at a gym in place of another one, since the owner said that they are different. */
-async function differentAt(
-  store: Store, { exerciseId, machineId }: { exerciseId: string; machineId: string }, gymId: string, names: Map<string, MachineName>,
+export async function differentAt(
+  store: Store, { exerciseId, machineId }: OnMachine, gymId: string, names: Map<string, MachineName>,
 ): Promise<string | null> {
   const id = names.get(differentId(machineId, gymId))?.id;
   if (id === undefined) return null;
@@ -61,7 +64,7 @@ export function setsOn(sets: LoggedSet[], { exerciseId, machineId }: Of, onMachi
 }
 
 /** The import gives them these ids. One that was only taken out of its gym is in no gym either. */
-const isOld = ({ id }: Pick<MachineChoice, 'id'>): boolean => id.startsWith('fn-m-');
+export const isOld = ({ id }: Pick<MachineChoice, 'id'>): boolean => id.startsWith('fn-m-');
 
 /** The machines to pick from. `known` leaves out the one still to be made. */
 export async function readMachines(store: Store, exerciseId: string, gymId: string | null): Promise<{ all: MachineOption[]; known: number }> {
@@ -75,23 +78,70 @@ export async function readMachines(store: Store, exerciseId: string, gymId: stri
 }
 
 /** The heaviest set of a machine's last workout, such as "90 lb, 10 reps". */
-async function lastOn(store: Store, of: Of, unit: Unit): Promise<{ date: LocalDate; text: string } | null> {
+export async function lastOn(store: Store, of: Of, unit: Unit): Promise<{ date: LocalDate; text: string } | null> {
   const last = (await store.history({ exerciseId: of.exerciseId, machineId: of.machineId }, unit)).at(-1);
   if (!last) return null;
   const top = last.sets.reduce((heaviest, set) => (set.weight > heaviest.weight ? set : heaviest));
   return { date: last.date, text: `${formatNumber(shown(top))} ${unit}, ${top.reps} ${top.reps === 1 ? 'rep' : 'reps'}` };
 }
 
-export async function askSame(
-  store: Store, { exerciseId, machineId }: { exerciseId: string; machineId: string }, gymId: string | null,
-  names: Map<string, MachineName>, unit: Unit,
-): Promise<SameQuestion | null> {
+export async function askAbout(
+  store: Store, { exerciseId, machineId }: OnMachine, names: Map<string, MachineName>, unit: Unit,
+): Promise<SameQuestion> {
   const { name, gyms } = names.get(machineId) ?? { name: null, gyms: [] };
-  if (gymId === null || gyms.length === 0) return null;
-  if ((await store.machinesAt(exerciseId, gymId)).some(({ id }) => id === machineId)) return null;
   const last = await lastOn(store, { exerciseId, machineId }, unit);
   const gym = listText(gyms);
-  return { machineId, name: name ?? 'Without a name', gym, last: last ? [`Last time at ${gym}`, last.text] : [`At ${gym}`] };
+  const place = gym ? `at ${gym}` : '';
+  return {
+    machineId, name: name ?? 'Without a name', gym,
+    last: last ? [`Last time ${place}`.trim(), last.text] : place ? [capital(place)] : [],
+  };
+}
+
+/** Null when there is nothing to ask: it is at this gym already, or at no other one. */
+export async function askSame(
+  store: Store, { exerciseId, machineId }: OnMachine, gymId: string | null, names: Map<string, MachineName>, unit: Unit,
+): Promise<SameQuestion | null> {
+  if (gymId === null || !names.get(machineId)?.gyms.length) return null;
+  if ((await store.machinesAt(exerciseId, gymId)).some(({ id }) => id === machineId)) return null;
+  return askAbout(store, { exerciseId, machineId }, names, unit);
+}
+
+export function sameTitle({ machineId, name, gym }: SameQuestion): string {
+  if (gym) return `Same machine as at ${gym}?`;
+  return isOld({ id: machineId }) ? `Is this your ${name} from FitNotes?` : `Is this the ${name} you had before?`;
+}
+
+/** Puts a machine in a gym, or an exercise when there is no machine to name. */
+export async function placeAt(store: Store, { exerciseId, machineId }: Of, gymId: string): Promise<void> {
+  const isHere = (await store.availableAt(gymId)).some(({ id }) => id === exerciseId);
+  if (machineId !== null) {
+    const here = (await store.machinesAt(exerciseId, gymId)).map(({ id }) => id);
+    // The exercise was hidden with all of its machines, and only this one comes back.
+    if (!isHere) for (const id of here) if (id !== machineId) await store.hideAt(exerciseId, id, gymId);
+    if (!here.includes(machineId)) await store.put('machine_gyms', { machine_id: machineId, gym_id: gymId });
+  }
+  if (!isHere) await store.put('exercise_gyms', { exercise_id: exerciseId, gym_id: gymId, available: 1 });
+}
+
+type MachineRow = Machine & { brand: string | null; model: string | null };
+
+/** What another machine of the same name starts with. The note is about the first one. */
+export const settingsOf = ({ exercise_id, name, brand, model, unit, step, step_unit, plates, empty_weight, empty_unit }: MachineRow) => (
+  { exercise_id, name, brand, model, unit, step, step_unit, plates, empty_weight, empty_unit });
+
+/** The machine for a gym that is different from another one, made if needed. */
+async function differentFrom(store: Store, machine: MachineRow, gymId: string, names: Map<string, MachineName>): Promise<string> {
+  const id = differentId(machine.id, gymId);
+  const before = names.get(id);
+  if (!before) return store.put('machines', { ...settingsOf(machine), id });
+  if (!before.deleted && before.id !== machine.id) return before.id;
+  // It was deleted, or joined with a deleted one or with the very one it is different from. It comes back by itself, as
+  // it was. Its sets include what the one it was joined with weighs with no plates on.
+  const all = [...await store.list<Machine>('machines'), ...await store.listDeleted<Machine>('machines')];
+  const of = (wanted: string) => all.find((one) => one.id === wanted)!;
+  const { empty_weight, empty_unit } = of(id).empty_weight ? of(id) : of(before.id);
+  return store.put('machines', { id, merged_into: null, empty_weight, empty_unit });
 }
 
 /**
@@ -102,60 +152,34 @@ export function answerSame(
   store: Store, { machineId, gymId, same }: { machineId: string; gymId: string; same: boolean },
 ): Promise<string> {
   return store.transaction(async (inside) => {
-    const machine = await inside.get<Machine & { brand: string | null; model: string | null }>('machines', machineId);
+    const machine = await inside.get<MachineRow>('machines', machineId);
     if (!machine) throw new Error(`No machine ${machineId}`);
-    const { exercise_id, name, brand, model, unit, step, step_unit, plates, empty_weight, empty_unit } = machine;
+    const exerciseId = machine.exercise_id;
     const names = await inside.machineNames();
-    const settled = await differentAt(inside, { exerciseId: exercise_id, machineId }, gymId, names)
-      ?? (await inside.machinesAt(exercise_id, gymId)).find((one) => one.id === machineId)?.id;
+    const settled = await differentAt(inside, { exerciseId, machineId }, gymId, names)
+      ?? (await inside.machinesAt(exerciseId, gymId)).find((one) => one.id === machineId)?.id;
     if (settled) return settled;
-
-    let id = machineId;
-    if (!same) {
-      const own = differentId(machineId, gymId);
-      const before = names.get(own);
-      // One that was taken out of the gym or deleted comes back.
-      id = before && !before.deleted ? before.id : await inside.put('machines', {
-        id: own, exercise_id, name, brand, model, unit, step, step_unit, plates, empty_weight, empty_unit,
-      });
-    }
-    await inside.put('machine_gyms', { machine_id: id, gym_id: gymId });
-    await inside.put('exercise_gyms', { exercise_id, gym_id: gymId, available: 1 });
+    const id = same ? machineId : await differentFrom(inside, machine, gymId, names);
+    await placeAt(inside, { exerciseId, machineId: id }, gymId);
     return id;
   });
 }
 
 /**
  * Whether the first set on a machine can have been on an old one. A setting can have made the machine before that set.
- * One that was picked, added by name or said to be different from another is known not to be.
+ * One that was picked, added by name or said to be different from another is known not to be. Neither is one that ever had
+ * a set, since it was asked about after that.
  */
-export async function canBeOld(store: Store, { exerciseId, machineId }: Of, names: Map<string, MachineName>): Promise<boolean> {
-  if (machineId === null) return true;
-  if (!isMadeByUse(machineId) || [...names].some(([id, one]) => one.id === machineId && isOld({ id }))) return false;
-  return setsOn(await store.everySetOf(exerciseId), { exerciseId, machineId }, true, names).length === 0;
-}
-
-/**
- * Makes the machine that a set was just logged on count as an old one, which gets the settings that were entered on it.
- * Gives the one to go on with. Once it counts as another one, this changes nothing.
- */
-export function attachOld(store: Store, { setId, oldId }: { setId: string; oldId: string }): Promise<string> {
-  return store.transaction(async (inside) => {
-    const set = await inside.get<{ machine_id: string | null }>('sets', setId);
-    if (!set || set.machine_id === null) throw new Error(`No set ${setId} on a machine`);
-    const names = await inside.machineNames();
-    const end = names.get(set.machine_id)?.id ?? set.machine_id;
-    if (end !== set.machine_id) return end;
-    const old = names.get(oldId)?.id ?? oldId;
-    await inside.mergeMachines(set.machine_id, old);
-    const { name, note, unit, step, step_unit, plates, empty_weight, empty_unit } = (await inside.get<Machine>('machines', set.machine_id))!;
-    const entered = {
-      ...(name !== null && { name }), ...(note && { note }), ...(unit !== null && { unit }),
-      ...(step !== null && { step, step_unit }), ...(plates !== null && { plates }), ...(empty_weight && { empty_weight, empty_unit }),
-    };
-    if (Object.keys(entered).length > 0) await inside.put('machines', { id: old, ...entered });
-    return old;
-  });
+export async function canBeOld(
+  store: Store, { exerciseId, machineId }: Of, gymId: string | null, names: Map<string, MachineName>,
+): Promise<boolean> {
+  // One that was taken out of this gym gets the set.
+  const taken = machineId ?? await store.unnamedAt(exerciseId, gymId);
+  if (taken === null) return true;
+  const end = names.get(taken)?.id ?? taken;
+  if (!isMadeByUse(end) || [...names].some(([id, one]) => one.id === end && isOld({ id }))) return false;
+  const sets = [...await store.everySetOf(exerciseId), ...await store.listDeleted<LoggedSet>('sets')];
+  return setsOn(sets, { exerciseId, machineId: end }, true, names).length === 0;
 }
 
 export async function oldMachines(store: Store, exerciseId: string, unit: Unit, today: LocalDate): Promise<OldMachine[]> {

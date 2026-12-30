@@ -41,13 +41,10 @@ export function logNext(store: Store, { number, ...set }: NextSet, now: number):
     const sets = setsOn(await inside.setsOf(workoutId), { exerciseId, machineId }, onMachine, names);
     if (sets.length !== number - 1) return 'already';
 
-    const old = onMachine && set.machineId !== UNNAMED && await canBeOld(inside, { exerciseId, machineId }, names)
+    const old = onMachine && set.machineId !== UNNAMED && await canBeOld(inside, { exerciseId, machineId }, workout.gym_id, names)
       ? await oldMachines(inside, exerciseId, set.unit, date) : [];
-    if (set.machineId === UNNAMED && machineId === null) {
-      // The one that takes sets without a machine can count as a named one by now, and this is another.
-      const taken = await inside.unnamedAt(exerciseId, workout.gym_id);
-      if (taken !== null) machineId = await inside.put('machines', { exercise_id: exerciseId });
-    }
+    // The one that takes sets without a machine can count as a named one by now, or be taken out of this gym. This is another.
+    if (onMachine && set.machineId === UNNAMED) machineId ??= await inside.put('machines', { exercise_id: exerciseId });
     return { id: await inside.logSet({ ...set, machineId }), old };
   });
 }

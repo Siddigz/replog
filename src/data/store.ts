@@ -59,6 +59,7 @@ export interface Store {
   remove(table: string, id: string): Promise<void>;                                        // marks deleted
   get<T>(table: string, id: string): Promise<T | null>;                                    // null when deleted
   list<T>(table: string): Promise<T[]>;                                                    // not deleted, in the order added
+  listDeleted<T>(table: string): Promise<T[]>;
   /** Saves all of the work or none of it. Inside, use only the store it is given. */
   transaction<T>(work: (store: Store) => Promise<T>): Promise<T>;
   openWorkout(): Promise<OpenWorkout | null>;                                              // the newest one
@@ -249,6 +250,11 @@ function createSteps(db: Db, deps: Deps): Steps {
   async function list<T>(table: string): Promise<T[]> {
     checkTable(table);
     return db.all<T>(`SELECT * FROM "${table}" WHERE deleted = 0 ORDER BY rowid`);
+  }
+
+  async function listDeleted<T>(table: string): Promise<T[]> {
+    checkTable(table);
+    return db.all<T>(`SELECT * FROM "${table}" WHERE deleted = 1 ORDER BY rowid`);
   }
 
   async function remove(table: string, id: string): Promise<void> {
@@ -475,6 +481,7 @@ function createSteps(db: Db, deps: Deps): Steps {
     put,
     get,
     list,
+    listDeleted,
     remove,
     transaction: (work) => db.transaction((tx) => work(createStore(tx, deps))),
 

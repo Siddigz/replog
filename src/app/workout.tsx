@@ -6,10 +6,10 @@ import { useApp } from '../ui/app';
 import { Button } from '../ui/Button';
 import { Chips } from '../ui/Chips';
 import { DayTypeSheet, MORE_DAYS } from '../ui/DayTypeSheet';
+import { hiddenAt, useDone } from '../ui/done';
 import { DoneCard } from '../ui/DoneCard';
 import { ExerciseRow } from '../ui/ExerciseRow';
 import { useGo } from '../ui/go';
-import { useHidden } from '../ui/hidden';
 import { useLive } from '../ui/live';
 import type { Live } from '../ui/live';
 import { useOpenWorkout } from '../ui/openWorkout';
@@ -45,7 +45,7 @@ export default function WorkoutScreen() {
   // Until its sheet has gone, the button can be pressed again.
   const canHide = useRef(false);
   const [message, setMessage] = useState<Message | null>(null);
-  const tellHidden = useHidden(setMessage);
+  const tell = useDone(setMessage);
 
   const { value: workout, error } = live;
   if (!workout) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
@@ -66,7 +66,7 @@ export default function WorkoutScreen() {
     if (!canHide.current || !held || gymId === null || gymName === null) return;
     canHide.current = false;
     app.store.hideAt(held.exerciseId, held.machineId, gymId)
-      .then((rows) => tellHidden({ title: held.title, gymName, rows }), failed);
+      .then((rows) => tell(hiddenAt(app, held.title, gymName, rows)), failed);
   };
 
   return (
@@ -123,7 +123,7 @@ export default function WorkoutScreen() {
 
         <Heading>Done today</Heading>
         <View style={[styles.list, styles.done]}>
-          {done.map((one) => <DoneCard key={`${one.exerciseId} ${one.machineId}`} exercise={one} onPress={() => open(one)} />)}
+          {done.map((one) => <DoneCard key={`${one.exerciseId} ${one.machineId}`} exercise={one} onPress={one.isDeleted ? undefined : () => open(one)} />)}
           {done.length === 0 && <Text colour="quiet">Nothing yet. Tap an exercise to log a set.</Text>}
         </View>
       </Screen>

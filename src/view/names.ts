@@ -39,7 +39,8 @@ export function dateText(date: LocalDate, today: LocalDate): string {
 /** The name on a machine as the title, and under it the exercise. Without a name, the exercise is the title. */
 export interface Title { title: string; type: string | null }
 
-const plain = (name: string): string => name.trim().toLowerCase();
+/** Names that are equal like this are the same to the owner. */
+export const plain = (name: string): string => name.trim().toLowerCase();
 
 /** Gives the title for an exercise on a machine. Where two machines have one name, `type` has their gyms too. */
 export function machineNamer(names: Map<string, MachineName>): (exercise: string, machineId: string | null) => Title {

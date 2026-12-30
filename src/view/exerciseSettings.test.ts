@@ -3,14 +3,15 @@ import type { Kind } from '../core/types';
 import { platesFor, readExercise } from './exercise';
 import type { ExerciseView } from './exercise';
 import { exportCsv } from '../data/transfer';
-import {
-  addExercise, addedText, nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings, undoEmptyWeight,
-} from './exerciseSettings';
-import type { AddedWeight, ExerciseChanges } from './exerciseSettings';
+import { addedText, undoEmptyWeight } from './emptyWeight';
+import type { AddedWeight } from './emptyWeight';
+import { addExercise, nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings } from './exerciseSettings';
+import type { ExerciseChanges } from './exerciseSettings';
 import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
-import { deleteSet, editSet, logNext } from './logging';
-import { UNNAMED, attachOld } from './machines';
+import { attachOld } from './joining';
+import { deleteSet, editSet, logNext, undoDelete } from './logging';
+import { UNNAMED } from './machines';
 import { readRest } from './rest';
 import { settings } from './settings';
 import { at, openTestStore, ZONE } from './testStore';
@@ -369,14 +370,14 @@ describe('the weight with no plates on', () => {
       .toEqual([30, 60, 70]);
   });
 
-  it('no: stays when the machine is attached to an old one, whose own sets do not change', async () => {
+  it('no: stays when the machine is attached to an old one, whose own sets included it', async () => {
     await machine('fn-m-1', 'Old Press');
     await test.store.remove('machine_gyms', (await test.store.list<{ id: string; machine_id: string }>('machine_gyms'))
       .find((link) => link.machine_id === 'fn-m-1')!.id);
     await earlier('2026-02-20', 'press', 'fn-m-1', [70]);
     const setId = await log('press', 'iso', 100);
     await answerNo('press', 'iso', 50);
-    await attachOld(test.store, { setId, oldId: 'fn-m-1' });
+    await attachOld(test.store, { setId, oldId: 'fn-m-1', earlierIncluded: true });
     expect(await weights()).toEqual([140, 70, 150]);
     expect(await screen('press', 'fn-m-1')).toMatchObject({ rows: [{ last: '140 × 10' }], today: [{ text: '150 × 10' }] });
   });
@@ -438,6 +439,33 @@ describe('the weight with no plates on', () => {
     await editSet(test.store, { workoutId: id, setId, weight: 120, reps: 10, seconds: null }, test.clock.now);
     await undoEmptyWeight(test.store, added);
     expect(await weights()).toEqual([90, 120]);
+  });
+
+  it('a set edited before Undo does not get it a second time', async () => {
+    const setId = await log('press', 'iso', 100);
+    const edit = (weight: number) => editSet(test.store, { workoutId: id, setId, weight, reps: 10, seconds: null }, test.clock.now);
+    const added = (await answerNo('press', 'iso', 50))!;
+    await edit(145);
+    await undoEmptyWeight(test.store, added);
+    await undoEmptyWeight(test.store, added);
+    expect(await weights()).toEqual([90, 145]);
+    const again = (await answerNo('press', 'iso', 50))!;
+    expect(await weights()).toEqual([140, 145]);
+    // Typed once more, now without it, it is like any other.
+    await undoEmptyWeight(test.store, again);
+    await edit(95);
+    await answerNo('press', 'iso', 50);
+    expect(await weights()).toEqual([140, 145]);
+  });
+
+  it('nor does one that was deleted meanwhile and came back', async () => {
+    const setId = await log('press', 'iso', 100);
+    const added = (await answerNo('press', 'iso', 50))!;
+    await deleteSet(test.store, { workoutId: id, setId }, test.clock.now);
+    await undoEmptyWeight(test.store, added);
+    await undoDelete(test.store, { workoutId: id, setId }, test.clock.now);
+    await answerNo('press', 'iso', 50);
+    expect(await weights()).toEqual([140, 150]);
   });
 
   it('Undo works for an exercise without machines, and on a machine that was attached since', async () => {

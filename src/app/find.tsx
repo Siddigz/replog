@@ -6,10 +6,10 @@ import { useApp } from '../ui/app';
 import { Body } from '../ui/Body';
 import { Button } from '../ui/Button';
 import { Chips } from '../ui/Chips';
+import { useDone } from '../ui/done';
 import { ExerciseRow } from '../ui/ExerciseRow';
 import { useGo } from '../ui/go';
 import { Header } from '../ui/Header';
-import { useHidden } from '../ui/hidden';
 import { useKeyboardOpen } from '../ui/keyboard';
 import { useLive } from '../ui/live';
 import { NewExerciseSheet } from '../ui/NewExerciseSheet';
@@ -51,7 +51,7 @@ export default function FindScreen() {
   // This stays while its sheet closes.
   const [target, setTarget] = useState<Target | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
-  useHidden(setMessage);
+  useDone(setMessage);
   const isTyping = useKeyboardOpen();
 
   const { value, error } = live;

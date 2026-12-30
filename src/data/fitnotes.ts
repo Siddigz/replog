@@ -124,14 +124,14 @@ function singular(word: string): string {
 const COMPOUNDS = /\b(chin|pull|push|sit|step) (ups?|downs?)\b|\b(dead) (hangs?|lifts?)\b/g;
 
 /** A name as a set of lower-case words, with plurals, compounds and a common misspelling made alike. */
-function words(name: string): Set<string> {
+export function words(name: string): Set<string> {
   const plain = name.toLowerCase().replace(/['’]/g, '').match(/[\p{L}\p{N}]+/gu)?.join(' ') ?? '';
   const found = plain.replace(COMPOUNDS, (pair) => pair.replace(' ', '')).split(' ').filter(Boolean);
   return new Set(found.map(singular).map((word) => (word === 'dumbell' ? 'dumbbell' : word)));
 }
 
 /** Shared words divided by all distinct words of both names. */
-function likeness(a: Set<string>, b: Set<string>): number {
+export function likeness(a: Set<string>, b: Set<string>): number {
   const shared = [...a].filter((word) => b.has(word)).length;
   return shared === 0 ? 0 : shared / (a.size + b.size - shared);
 }

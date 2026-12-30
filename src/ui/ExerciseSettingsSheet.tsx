@@ -2,38 +2,48 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Unit } from '../core/types';
 import { nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings } from '../view/exerciseSettings';
-import type { AddedWeight, ExerciseChanges, ExerciseSettings, SettingsOf } from '../view/exerciseSettings';
+import type { ExerciseChanges, ExerciseSettings, SettingsOf } from '../view/exerciseSettings';
+import { addedText, undoEmptyWeight } from '../view/emptyWeight';
+import { bringBack } from '../view/joining';
 import { UNNAMED } from '../view/machines';
 import { KINDS, capital } from '../view/names';
 import { formatNumber } from '../view/numbers';
+import { bringBackExercise } from '../view/ownExercise';
 import { useApp } from './app';
 import { Button, Press } from './Button';
 import { Row } from './Card';
+import { hiddenAt, joinedWith } from './done';
+import type { Done } from './done';
 import { EmptyWeight } from './EmptyWeight';
 import { Field } from './Field';
 import { Icon } from './Icon';
+import { MergeSheet } from './MergeSheet';
+import { OwnExerciseSheet } from './OwnExerciseSheet';
 import { Sheet } from './Sheet';
 import { StepRow } from './Stepper';
 import { Switch } from './Switch';
 import { Text } from './Text';
 import { colours } from './theme';
 
+type Page = 'all' | 'empty' | 'kind' | 'join' | 'delete' | 'own';
+
 interface ExerciseSettingsSheetProps extends SettingsOf {
   title: string;
   open: boolean;
+  /** Only the name, muscles and deleting of an exercise that the owner added. */
+  onlyOwn?: boolean;
   onClose(): void;
-  /** A setting added the machine. */
+  /** The machine to go on with, after a setting added it or it was joined with another one. */
   onMachine(id: string): void;
-  /** The weight with no plates on was added to earlier sets. */
-  onAdded(added: AddedWeight): void;
-  onHide(of: { machineId: string | null; gymName: string }): void;
+  /** To close this and tell what was done. `isGone` is for a machine or exercise that is not here any more. */
+  onDone(done: Done, isGone: boolean): void;
   /** For something typed that could not be saved after the sheet was closed. */
   onFailedLate(): void;
 }
 
 /** Every change is saved at once. What is typed is saved when the field or the sheet is left. */
 export function ExerciseSettingsSheet(
-  { exerciseId, machineId, gymId, title, open, onClose, onMachine, onAdded, onHide, onFailedLate }: ExerciseSettingsSheetProps,
+  { exerciseId, machineId, gymId, title, open, onlyOwn = false, onClose, onMachine, onDone, onFailedLate }: ExerciseSettingsSheetProps,
 ) {
   const app = useApp();
   // What is on screen, which can be ahead of what is saved.
@@ -41,7 +51,7 @@ export function ExerciseSettingsSheet(
   const latest = useRef<ExerciseSettings | null>(null);
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
-  const [page, setPage] = useState<'all' | 'empty' | 'kind'>('all');
+  const [page, setPage] = useState<Page>('all');
   const [problem, setProblem] = useState<'read' | 'save' | null>(null);
   const [attempt, setAttempt] = useState(0);
   const isOpen = useRef(false);
@@ -49,6 +59,7 @@ export function ExerciseSettingsSheet(
   // One after the other, since the first can add the machine that the next ones are for.
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const waiting = useRef(0);
+  const isHiding = useRef(false);
 
   const show = (settings: ExerciseSettings) => {
     latest.current = settings;
@@ -63,7 +74,7 @@ export function ExerciseSettingsSheet(
         machine.current = id;
         onMachine(id);
       }
-      if (added) onAdded(added);
+      if (added) onDone({ text: addedText(added), undo: () => undoEmptyWeight(app.store, added) }, false);
     } catch {
       if (isOpen.current) setProblem('save');
       else onFailedLate();
@@ -110,7 +121,7 @@ export function ExerciseSettingsSheet(
     machine.current = machineId;
     latest.current = null;
     setShown(null);
-    setPage('all');
+    setPage(onlyOwn ? 'own' : 'all');
     setProblem(null);
     // Something typed the last time can still be on its way.
     saving.current.then(() => readExerciseSettings(app.store, of())).then((settings) => {
@@ -166,6 +177,45 @@ export function ExerciseSettingsSheet(
     );
   }
 
+  if (page === 'own') {
+    return (
+      <OwnExerciseSheet
+        exerciseId={exerciseId} start={{ name: shown.exerciseName, muscles: shown.muscles }} sets={shown.sets} open={open}
+        onClose={onClose} onSaved={onClose}
+        onDeleted={() => onDone({ text: `${shown.exerciseName} deleted`, undo: () => bringBackExercise(app.store, exerciseId) }, true)}
+      />
+    );
+  }
+  const id = machine.current;
+  if ((page === 'join' || page === 'delete') && id !== null) {
+    return (
+      <MergeSheet
+        machineId={id} title={title} deletes={page === 'delete'} sets={shown.machineSets} open={open} onClose={onClose}
+        onJoined={(joined) => {
+          const done = joinedWith(app, joined, onMachine);
+          onMachine(joined.machineId);
+          if (done) onDone(done, false);
+          else onClose();
+        }}
+        onDeleted={() => onDone({ text: `${title} deleted`, undo: () => bringBack(app.store, id) }, true)}
+      />
+    );
+  }
+
+  // What was typed is saved first, and only then is it known which machine this is.
+  const openPage = (next: Page) => {
+    keepTyped();
+    void saving.current.then(() => setPage(next));
+  };
+  const hide = () => {
+    if (isHiding.current || gymId === null || gymName === null) return;
+    isHiding.current = true;
+    keepTyped();
+    saving.current.then(() => app.store.hideAt(exerciseId, machine.current, gymId))
+      .then((rows) => onDone(hiddenAt(app, title, gymName, rows), true), () => setProblem('save'))
+      .finally(() => { isHiding.current = false; });
+  };
+
   const place = [shown.name && shown.name !== shown.exerciseName ? shown.exerciseName : '', gymName ? `at ${gymName}` : ''];
   return (
     <Sheet
@@ -204,14 +254,15 @@ export function ExerciseSettingsSheet(
         <Row title="Kind of exercise" value={KINDS.find(({ key }) => key === shown.kind)!.text} onPress={() => setPage('kind')} />
       )}
       {gymName && machineId !== UNNAMED && (
-        <Row
-          title="Not at this gym"
-          onPress={() => {
-            keepTyped();
-            void saving.current.then(() => onHide({ machineId: machine.current, gymName }));
-          }}
-        />
+        <Row title="Not at this gym" onPress={hide} />
       )}
+      {hasMachine && machineId !== null && machineId !== UNNAMED && (
+        <>
+          <Row title="Join with another machine" onPress={() => openPage('join')} />
+          <Row title="Delete this machine" onPress={() => openPage('delete')} />
+        </>
+      )}
+      {shown.own && <Row title="Exercise" value={shown.exerciseName} onPress={() => openPage('own')} />}
     </Sheet>
   );
 }

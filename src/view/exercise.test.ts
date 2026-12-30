@@ -6,9 +6,10 @@ import { saveExerciseSettings } from './exerciseSettings';
 import type { ExerciseChanges } from './exerciseSettings';
 import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
+import { attachOld } from './joining';
 import { deleteSet, editSet, logNext, undoDelete } from './logging';
 import type { Logged, NextSet } from './logging';
-import { UNNAMED, answerSame, attachOld } from './machines';
+import { UNNAMED, answerSame } from './machines';
 import { isJustOver, readRest, restLeft } from './rest';
 import { settings } from './settings';
 import { at, openTestStore, ZONE } from './testStore';
@@ -554,7 +555,7 @@ describe('machines', () => {
     it('gives its settings to the old one', async () => {
       const made = await set({ name: 'Red Press', note: 'Seat 4', unit: 'kg', step: 1.25, plates: true, emptyWeight: 20 });
       const { setId } = await offered(made);
-      await attachOld(test.store, { setId, oldId: 'fn-m-1' });
+      await attachOld(test.store, { setId, oldId: 'fn-m-1', earlierIncluded: true });
       expect(await read('press', made)).toMatchObject({
         machineId: 'fn-m-1', title: 'Red Press', note: 'Seat 4', setup: { unit: 'kg', step: 1.25, plates: true, emptyWeight: 20 },
       });
@@ -603,7 +604,7 @@ describe('machines', () => {
     const logged = await press('press', { weight: 50, reps: 1 });
     if (typeof logged === 'string') throw new Error(logged);
     const answers = ['fn-m-1', 'fn-m-1', 'fn-m-2'].map((oldId) => attachOld(test.store, { setId: logged.id, oldId }));
-    expect(await Promise.all(answers)).toEqual(['fn-m-1', 'fn-m-1', 'fn-m-1']);
+    expect(await Promise.all(answers)).toMatchObject([{ machineId: 'fn-m-1' }, { machineId: 'fn-m-1' }, { machineId: 'fn-m-1' }]);
     expect((await read('press', 'fn-m-2')).today).toHaveLength(0);
     expect((await read('press', 'fn-m-1')).today).toHaveLength(1);
   });
@@ -614,6 +615,41 @@ describe('machines', () => {
     expect(await press('press')).toMatchObject({ old: [] });
     // It can still be picked.
     expect((await read('press')).machines.map(({ id: key, detail }) => [key, detail])).toContainEqual(['fn-m-1', 'From FitNotes']);
+  });
+
+  describe('after an answer about old machines', () => {
+    beforeEach(() => oldMachine('fn-m-1', 'Chest Fly'));
+    const first = async () => {
+      const logged = await press('press', { weight: 50, reps: 5 });
+      if (typeof logged === 'string') throw new Error(logged);
+      expect(logged.old).toHaveLength(1);
+      return logged.id;
+    };
+
+    it('does not ask again when the only set was deleted', async () => {
+      const setId = await first();
+      await deleteSet(test.store, { workoutId: id, setId }, test.clock.now);
+      expect(await press('press', { weight: 50, reps: 5 })).toMatchObject({ old: [] });
+    });
+
+    it('does not ask again when the machine was taken out of the gym', async () => {
+      const setId = await first();
+      await deleteSet(test.store, { workoutId: id, setId }, test.clock.now);
+      await test.store.hideAt('press', `um|press|${gymA}`, gymA);
+      expect(await press('press', { weight: 50, reps: 5 })).toMatchObject({ old: [] });
+    });
+
+    it.each(['set', 'setting'])('another machine is a new one, not the one taken out: %s', async (way) => {
+      await first();
+      await test.store.hideAt('press', `um|press|${gymA}`, gymA);
+      const of = { exerciseId: 'press', machineId: UNNAMED, gymId: gymA };
+      const picked = way === 'set' ? UNNAMED : (await saveExerciseSettings(test.store, of, { note: 'Seat 2' })).machineId!;
+      expect(await press('press', { machineId: picked, weight: 70, reps: 5 })).toMatchObject({ old: [] });
+      const here = await test.store.machinesAt('press', gymA);
+      expect(here).toHaveLength(1);
+      expect(here[0].id).not.toBe(`um|press|${gymA}`);
+      expect((await read('press', here[0].id)).today.map(({ text }) => text)).toEqual(['70 × 5']);
+    });
   });
 
   it('without a gym, logs on one machine and asks about old ones', async () => {

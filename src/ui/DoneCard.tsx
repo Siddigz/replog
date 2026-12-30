@@ -7,10 +7,10 @@ import { Text } from './Text';
 import { colours } from './theme';
 
 /** An exercise of this workout with a line for each set, and a trophy on records. */
-export function DoneCard({ exercise, onPress }: { exercise: DoneExercise; onPress(): void }) {
+export function DoneCard({ exercise, onPress }: { exercise: DoneExercise; onPress?(): void }) {
   const { title, type, muscles, sets } = exercise;
   return (
-    <Press onPress={onPress} style={styles.card}>
+    <Press onPress={onPress} disabled={!onPress} style={styles.card}>
       <Text kind="strong" size={19} lines={2}>{title}</Text>
       {type && <Text lines={2}>{type}</Text>}
       {muscles !== '' && <Text colour="quiet" lines={2}>{muscles}</Text>}

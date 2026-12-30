@@ -1,4 +1,5 @@
 import { StyleSheet, View } from 'react-native';
+import { sameTitle } from '../view/machines';
 import type { SameQuestion } from '../view/machines';
 import { Button } from './Button';
 import { MachineCard } from './MachineCard';
@@ -14,10 +15,10 @@ interface SameMachineSheetProps {
   onClose(): void;
 }
 
-/** For a machine that so far is at another gym only. */
+/** For a machine that so far is at another gym only, or one that is added with the name of another. */
 export function SameMachineSheet({ exerciseId, question, open, failed, onAnswer, onClose }: SameMachineSheetProps) {
   return (
-    <Sheet title={`Same machine as at ${question.gym}?`} open={open} onClose={onClose}>
+    <Sheet title={sameTitle(question)} open={open} onClose={onClose}>
       <MachineCard exerciseId={exerciseId} name={question.name} lines={question.last} />
       {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
       <View style={styles.answers}>

@@ -1,5 +1,7 @@
 import type { Store } from '../data/store';
+import { plain } from './names';
 import { closeStaleWorkouts } from './openWorkout';
+import { Refused } from './refused';
 import { settings } from './settings';
 
 export interface Gym { id: string; name: string }
@@ -35,4 +37,24 @@ export function addGym(store: Store, name: string, now: number): Promise<string>
     await chooseGym(inside, id, now);
     return id;
   });
+}
+
+export function renameGym(store: Store, id: string, name: string): Promise<void> {
+  const wanted = name.trim();
+  return store.transaction(async (inside) => {
+    if (!wanted) throw new Refused('A gym needs a name');
+    const gyms = await listGyms(inside);
+    if (!gyms.some((gym) => gym.id === id)) throw new Error('This gym was deleted');
+    if (gyms.some((gym) => gym.id !== id && plain(gym.name) === plain(wanted))) {
+      throw new Refused(`You already have a gym called ${wanted}`);
+    }
+    await inside.put('gyms', { id, name: wanted });
+  });
+}
+
+/** Its workouts and machines keep pointing at it, so that all is as before when it comes back. */
+export const deleteGym = (store: Store, id: string): Promise<void> => store.remove('gyms', id);
+
+export async function bringBackGym(store: Store, id: string): Promise<void> {
+  await store.put('gyms', { id });
 }

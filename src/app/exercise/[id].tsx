@@ -9,6 +9,7 @@ import { BestsSheet } from '../../ui/BestsSheet';
 import { Button, IconButton } from '../../ui/Button';
 import { EditSetSheet } from '../../ui/EditSetSheet';
 import type { Amounts } from '../../ui/EditSetSheet';
+import { joinedWith, useDone } from '../../ui/done';
 import { ExerciseAbout } from '../../ui/ExerciseAbout';
 import { ExerciseSettingsSheet } from '../../ui/ExerciseSettingsSheet';
 import { Header } from '../../ui/Header';
@@ -18,6 +19,7 @@ import { useLive } from '../../ui/live';
 import type { Live } from '../../ui/live';
 import { MachinePicker } from '../../ui/MachinePicker';
 import { OldMachineSheet } from '../../ui/OldMachineSheet';
+import { useOnce } from '../../ui/once';
 import { useOpenWorkout } from '../../ui/openWorkout';
 import { PictureSheet } from '../../ui/PictureSheet';
 import { readProblem } from '../../ui/Problem';
@@ -32,12 +34,11 @@ import { Text } from '../../ui/Text';
 import { colours } from '../../ui/theme';
 import { Toast } from '../../ui/Toast';
 import type { Message } from '../../ui/Toast';
-import { addedText, undoEmptyWeight } from '../../view/exerciseSettings';
 import { platesFor, readExercise } from '../../view/exercise';
 import type { ExerciseView, TodaySet } from '../../view/exercise';
 import { deleteSet, editSet, logNext, undoDelete } from '../../view/logging';
 import type { Changed } from '../../view/logging';
-import { UNNAMED, answerSame, attachOld } from '../../view/machines';
+import { UNNAMED, answerSame } from '../../view/machines';
 import type { OldMachine } from '../../view/machines';
 import { musclesText } from '../../view/names';
 import { scrollFor } from '../../view/scroll';
@@ -70,14 +71,14 @@ export default function ExerciseScreen() {
   const [typed, setTyped] = useState<Typed | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { failed, isBusy, once } = useOnce();
+  const tell = useDone(setMessage);
   const [wasAsked, setWasAsked] = useState(false);
   // These stay while their sheet closes.
   const [edited, setEdited] = useState<{ set: TodaySet; number: number } | null>(null);
   const [old, setOld] = useState<{ setId: string; machines: OldMachine[] } | null>(null);
   const wasJustPressed = useRef(false);
   const isSaving = useRef(false);
-  const isAnswering = useRef(false);
   const logged = useRef<string | null>(null);
 
   const { height } = useWindowDimensions();
@@ -143,7 +144,6 @@ export default function ExerciseScreen() {
   const close = () => {
     setSheet(null);
     setWasAsked(true);
-    setFailed(false);
   };
   const say = (text: string) => setMessage({ text });
   const notWorked = () => say('That did not work. Try again.');
@@ -168,7 +168,6 @@ export default function ExerciseScreen() {
       else {
         logged.current = result.id;
         if (result.old.length > 0) {
-          setFailed(false);
           setOld({ setId: result.id, machines: result.old });
           setSheet('old');
         }
@@ -179,12 +178,6 @@ export default function ExerciseScreen() {
     }).finally(() => { isSaving.current = false; });
   };
 
-  /** Until it has ended, more taps do nothing. */
-  const once = (work: () => Promise<unknown>) => {
-    if (isAnswering.current) return;
-    isAnswering.current = true;
-    work().finally(() => { isAnswering.current = false; });
-  };
   const change = async (work: Promise<Changed>) => {
     const result = await work;
     if (result === 'closed') over();
@@ -209,40 +202,11 @@ export default function ExerciseScreen() {
       notWorked();
     }
   });
-  const answerOld = (oldId: string | null) => {
-    // Until Yes is saved, or its failure would not be seen.
-    if (isAnswering.current) return;
-    if (oldId === null || !old) {
-      close();
-      return;
-    }
-    once(() => attachOld(app.store, { setId: old.setId, oldId }).then((machine) => {
-      setPicked(machine);
-      close();
-    }, () => setFailed(true)));
-  };
   const answer = (isSame: boolean) => {
     const { gymId } = view;
     if (!same || gymId === null) return;
-    once(() => answerSame(app.store, { machineId: same.machineId, gymId, same: isSame }).then((machine) => {
-      setFailed(false);
-      setPicked(machine);
-    }, () => setFailed(true)));
+    once(async () => setPicked(await answerSame(app.store, { machineId: same.machineId, gymId, same: isSame })));
   };
-
-  /** As on the workout screen, which then suggests another one. The screen under this one tells it, with Undo. */
-  const hide = ({ machineId: machine, gymName }: { machineId: string | null; gymName: string }) => once(async () => {
-    if (view.gymId === null) return;
-    try {
-      const rows = await app.store.hideAt(id, machine, view.gymId);
-      app.justHidden = { title, gymName, rows };
-      close();
-      router.back();
-    } catch {
-      close();
-      notWorked();
-    }
-  });
 
   const plates = isHold ? null : platesFor(setup, weight);
   const room = Math.floor(height - top - bottom - contentHeight - ABOVE_PLATES - BELOW_PLATES - TIGHT);
@@ -335,12 +299,15 @@ export default function ExerciseScreen() {
           // The numbers typed before the machine was added are for the same one.
           if (own) setTyped({ ...own, key: keyOf({ ...view, machineId: machine }) });
         }}
-        onAdded={(added) => {
+        onDone={(done, isGone) => {
           // The message would not be seen under the sheet.
           close();
-          setMessage({ text: addedText(added), onUndo: () => { undoEmptyWeight(app.store, added).catch(notWorked); } });
+          if (!isGone) return tell(done);
+          // The screen under this one tells it.
+          app.justDone = done;
+          router.back();
         }}
-        onHide={hide} onFailedLate={() => say('The settings were not saved. Try again.')}
+        onFailedLate={() => say('The settings were not saved. Try again.')}
       />
       <MachinePicker
         exercise={view.type ?? title} machines={view.machines} chosen={view.machineId} open={sheet === 'machine' || mustPick}
@@ -359,14 +326,19 @@ export default function ExerciseScreen() {
       )}
       {old && (
         <OldMachineSheet
-          exerciseId={id} machines={old.machines} open={sheet === 'old'} failed={failed} onAnswer={answerOld}
-          onClose={() => answerOld(null)}
+          exerciseId={id} setId={old.setId} machines={old.machines} open={sheet === 'old'} onClose={close}
+          onJoined={(joined) => {
+            setPicked(joined.machineId);
+            close();
+            const done = joined.undo?.added && joinedWith(app, joined, setPicked);
+            if (done) tell(done);
+          }}
         />
       )}
       {same && (
         <SameMachineSheet
           exerciseId={id} question={same} open failed={failed} onAnswer={answer}
-          onClose={() => { if (!isAnswering.current) router.back(); }}
+          onClose={() => { if (!isBusy()) router.back(); }}
         />
       )}
       {/* It would not be seen under a sheet, so it waits. */}

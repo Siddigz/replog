@@ -2,13 +2,12 @@
 import { STEPS, setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
 import type { Kind, Measure, Muscle, Unit } from '../core/types';
-import { convert } from '../core/units';
 import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
 import type { LoggedSet, Store } from '../data/store';
-import { round } from './amounts';
+import { addToSets, loadedSets } from './emptyWeight';
+import type { AddedWeight } from './emptyWeight';
 import { UNNAMED, chooseMachine, setsOn } from './machines';
-import { formatNumber } from './numbers';
 import { USUAL_REST } from './rest';
 import { settings } from './settings';
 
@@ -38,6 +37,12 @@ export interface ExerciseSettings {
   asksEarlier: boolean;
   kind: Kind;
   canChangeKind: boolean;
+  /** Added by the owner, who can rename and delete it. One of the library stays as it is. */
+  own: boolean;
+  muscles: Muscle[];
+  /** How many there are, on any machine and on this one. */
+  sets: number;
+  machineSets: number;
 }
 
 /** Those down to the empty weight are saved on the machine, if there is one. The unit and the name only exist there. */
@@ -55,15 +60,6 @@ export interface ExerciseChanges {
   kind?: Kind;
 }
 
-/** What was added to earlier sets, for a message and to undo it. */
-export interface AddedWeight {
-  exerciseId: string;
-  machineId: string | null;
-  weight: number;
-  unit: Unit;
-  sets: { id: string; before: number; after: number }[];
-}
-
 export interface Saved {
   /** The one the settings are on. Null for an exercise without machines, or when it is not added yet. */
   machineId: string | null;
@@ -72,6 +68,7 @@ export interface Saved {
 
 interface ExerciseRow extends ExerciseSetup {
   name: string; measure: Measure; note: string | null; rest_seconds: number; rep_min: number; rep_max: number;
+  custom: number; primary_muscles: string;
 }
 
 interface Current {
@@ -96,9 +93,7 @@ async function readCurrent(store: Store, { exerciseId, machineId: given, gymId }
   const [gym, unit, usualRest, sets] = await Promise.all([
     gymId === null ? null : store.get<{ name: string }>('gyms', gymId), app.get('unit'), app.get('restSeconds'), store.everySetOf(exerciseId),
   ]);
-  // Holds do not go by weight. With only the body there was nothing to put plates on.
-  const loaded = setsOn(sets, { exerciseId, machineId: machine?.id ?? null }, onMachine, names)
-    .filter(({ weight, reps }) => reps !== null && weight !== null && (weight > 0 || exercise.kind !== 'bodyweight'));
+  const loaded = await loadedSets(store, sets, { exerciseId, machineId: machine?.id ?? null, kind: exercise.kind }, onMachine, names);
   // It is read as if plates were shown, to know the empty weight before they are.
   const setup = setupFor({ ...exercise, plates: 1 }, machine && { ...machine, plates: 1 }, unit);
   const { kind, measure, rest_seconds: rest } = exercise;
@@ -110,7 +105,8 @@ async function readCurrent(store: Store, { exerciseId, machineId: given, gymId }
       unit: setup.unit, step: setup.step, plates: (machine?.plates ?? exercise.plates) === 1, emptyWeight: setup.emptyWeight ?? 0,
       // A barbell always had one, which its plates were counted with.
       asksEarlier: loaded.length > 0 && kind !== 'barbell' && !(machine?.empty_weight || exercise.bar_weight),
-      kind, canChangeKind: sets.length === 0,
+      kind, canChangeKind: sets.length === 0, own: exercise.custom === 1, muscles: JSON.parse(exercise.primary_muscles) as Muscle[],
+      sets: sets.length, machineSets: machine ? setsOn(sets, { exerciseId, machineId: machine.id }, onMachine, names).length : 0,
     },
   };
 }
@@ -126,8 +122,8 @@ async function makeMachine(store: Store, { exerciseId, machineId, gymId }: Setti
     throw new Error('Choose first which machine this is');
   }
   const taken = await store.unnamedAt(exerciseId, gymId);
-  // One that was picked as another machine is, and so is one in place of a machine that counts as a named one by now.
-  const isOther = taken === null ? machineId === UNNAMED : names.get(taken)?.id !== taken;
+  // One that was picked as another machine is a new one, and so is one in place of a machine that counts as a named one by now.
+  const isOther = machineId === UNNAMED || (taken !== null && names.get(taken)?.id !== taken);
   const id = isOther ? await store.put('machines', { exercise_id: exerciseId }) : await store.unnamedMachine(exerciseId, gymId);
   if (gymId !== null) {
     await store.put('machine_gyms', { machine_id: id, gym_id: gymId });
@@ -175,34 +171,8 @@ export function saveExerciseSettings(store: Store, of: SettingsOf, changes: Exer
     }
     const machineId = machine?.id ?? null;
     if (!emptyWeight || !view.asksEarlier || earlierIncluded !== false) return { machineId, added: null };
-    const sets = loaded.map(({ id, weight, unit: from }) => (
-      { id, before: weight!, after: round(weight! + convert(emptyWeight, unit, from ?? unit), 2) }));
-    for (const { id, after } of sets) await inside.put('sets', { id, weight: after });
+    const sets = await addToSets(inside, loaded, emptyWeight, unit);
     return { machineId, added: { exerciseId, machineId, weight: emptyWeight, unit, sets } };
-  });
-}
-
-/** Such as "Added 50 lb to 12 older sets". */
-export const addedText = ({ weight, unit, sets }: AddedWeight): string =>
-  `Added ${formatNumber(weight)} ${unit} to ${sets.length} older ${sets.length === 1 ? 'set' : 'sets'}`;
-
-/** Takes it off the sets that still have the weight it gave them. The weight with no plates on is then not entered. */
-export function undoEmptyWeight(store: Store, { exerciseId, machineId, weight, sets }: AddedWeight): Promise<void> {
-  return store.transaction(async (inside) => {
-    for (const { id, before, after } of sets) {
-      if ((await inside.get<{ weight: number | null }>('sets', id))?.weight === after) await inside.put('sets', { id, weight: before });
-    }
-    if (machineId === null) {
-      await inside.put('exercises', { id: exerciseId, bar_weight: null, bar_unit: null });
-      return;
-    }
-    // It can have been attached to an old one since, which then got the weight as well.
-    const end = (await inside.machineNames()).get(machineId)?.id ?? machineId;
-    for (const id of new Set([machineId, end])) {
-      const machine = await inside.get<Machine>('machines', id);
-      if (!machine) throw new Error('This machine was deleted');
-      if (id === machineId || machine.empty_weight === weight) await inside.put('machines', { id, empty_weight: null, empty_unit: null });
-    }
   });
 }
 

@@ -27,6 +27,8 @@ export interface DoneExercise extends Title {
   machineId: string | null;
   muscles: string;
   sets: DoneSet[];
+  /** The exercise was, so it cannot be opened. */
+  isDeleted: boolean;
 }
 
 export interface Workout {
@@ -87,7 +89,7 @@ export async function readWorkout(
     return {
       exerciseId, machineId, ...nameOf(exercise?.name ?? 'Deleted exercise', machineId),
       muscles: exercise ? musclesText(exercise) : '',
-      sets: await markRecords(store, workoutId, own),
+      sets: await markRecords(store, workoutId, own), isDeleted: exercise === undefined,
     };
   }
 
