@@ -53,6 +53,10 @@ describe('the list', () => {
     expect(one(SEATED).text).toMatch(/^Maybe /);
   });
 
+  it('does not say machine twice', () => {
+    expect(one(WIGGLE, become(WIGGLE, { to: 'library', exerciseId: 'Machine_Hip_Thrust' })).text).toBe('Hip Thrust Machine, gym');
+  });
+
   it('says cable for a cable, and the kind and the name of an own one', () => {
     expect(one(WIGGLE, become(WIGGLE, { to: 'library', exerciseId: 'Face_Pull' })).text).toBe('Face Pull, cable, gym');
     const own = become(WIGGLE, { to: 'own', name: 'Wiggle', kind: 'machine', muscles: ['chest'] });

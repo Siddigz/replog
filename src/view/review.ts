@@ -75,10 +75,12 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
     const onMachine = kind !== null && usesMachines(kind);
     const home = answers.home[key] ?? exercise.home ?? false;
     const isOpen = isUnsure && (!said || isGone);
-    const place = [...(onMachine ? [kindText(kind).toLowerCase()] : []), home ? 'home' : 'gym'];
+    const called = becomes?.to === 'library' ? byId.get(becomes.exerciseId)!.name : 'Your own';
+    const kindWord = onMachine ? kindText(kind).toLowerCase() : '';
+    const place = [...(called.toLowerCase().includes(kindWord) ? [] : [kindWord]), home ? 'home' : 'gym'];
     const text = becomes === null ? 'Not found in RepLog'
       : becomes.to === 'skip' ? 'Left out'
-        : [becomes.to === 'own' ? 'Your own' : `${isOpen ? 'Maybe ' : ''}${byId.get(becomes.exerciseId)!.name}`, ...place].join(', ');
+        : [`${isOpen ? 'Maybe ' : ''}${called}`, ...place].join(', ');
     return {
       id: exercise.id, key, name: exercise.name, measure: exercise.measure, becomes, home, text, isUnsure, isOpen, onMachine,
       detail: `${setsText(exercise.sets)}, last on ${dateText(last.get(exercise.id)!, today)}`,
