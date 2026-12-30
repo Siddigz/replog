@@ -1,4 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Lets the app ask whether there is a camera app. -->
+  <queries>
+    <intent>
+      <action android:name="android.media.action.IMAGE_CAPTURE" />
+    </intent>
+  </queries>
   <application>
     <!-- Lets the camera app write its photo in a folder of this app. -->
     <provider
