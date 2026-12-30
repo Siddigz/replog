@@ -832,12 +832,28 @@ describe('with help from the assisted machine', () => {
     expect(target([...history, s('2026-03-08', [-55, 10]), s('2026-03-11', [-50, 10])])).toBeNull();
   });
 
-  it('builds back up from help to body weight and to added weight, stopping at body weight', () => {
+  it('builds back up from help to body weight, and from there to added weight', () => {
     const from = (weight: number, now: number, step = 5) =>
       go([s('2026-01-01', [weight, 8]), s('2026-03-05', [now, 8, 8])], '2026-03-08', { help: true, step });
     expect(from(0, -5)).toMatchObject({ mode: 'comeback', sets: [{ weight: 0, reps: 8 }] });
-    expect(from(20, -5, 10)).toMatchObject({ mode: 'comeback', sets: [{ weight: 0, reps: 8 }] });
     expect(from(20, 0)).toMatchObject({ mode: 'comeback', sets: [{ weight: 5, reps: 8 }] });
+  });
+
+  it('does not aim for added weight with help, nor the other way round', () => {
+    const history = [s('2026-01-01', [25, 6]), s('2026-02-05', [-50, 10])];
+    expect(target(history)).toBeNull();
+    expect(go(history, '2026-02-08', { help: true })).toMatchObject({ mode: 'progress', sets: [{ weight: -50, reps: 11 }] });
+    // It still counts on the next day with added weight.
+    expect(target([...history, s('2026-02-11', [10, 6])])).toBe(25);
+    expect(target([s('2026-01-01', [-20, 6]), s('2026-02-05', [-30, 6]), s('2026-02-08', [10, 6])])).toBeNull();
+  });
+
+  it('adds at least what a belt weighs with no plates on', () => {
+    expect(next([[0, 12]], { minWeight: 10 })).toEqual([{ weight: 10, reps: 8 }]);
+    expect(next([[-5, 12]], { minWeight: 10 })).toEqual([{ weight: 0, reps: 8 }]);
+    expect(next([[10, 12]], { minWeight: 10 })).toEqual([{ weight: 15, reps: 8 }]);
+    expect(go([s('2026-01-01', [20, 8]), s('2026-03-05', [0, 8, 8])], '2026-03-08', { help: true, minWeight: 10 }))
+      .toMatchObject({ mode: 'comeback', sets: [{ weight: 10, reps: 8 }] });
   });
 
   it('rounds converted help to a step, and never to nothing', () => {

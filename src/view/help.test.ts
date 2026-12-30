@@ -64,7 +64,7 @@ describe('what it says', () => {
     await press();
     const view = await read();
     expect(table(view)).toEqual([
-      ['Help 52.5 lb × 8', 'Help 52.5 lb × 8', null], ['Body weight × 8', null, null], ['+25 lb × 1', null, null],
+      ['Help 52.5 lb × 8', 'Help 52.5 lb × 8', null], ['Body weight × 8', null, 'One more rep'], ['+25 lb × 1', null, null],
     ]);
     expect(JSON.stringify([view.rows, view.bests, view.reason])).not.toMatch(/"[^"]*-\d+(\.\d+)? lb/);
   });
@@ -114,13 +114,13 @@ describe('Added or Help', () => {
     expect(suggestedOn(view, 'help')).toMatchObject({ weight: 0, reps: null, suggestedReps: null });
   });
 
-  it('starts as it was last time, and the other side has what was last done there', async () => {
+  it('starts as it was last time, and the other side goes on from what was last done there', async () => {
     await earlier('2026-03-01', [[15, 9], [25, 6]]);
     await earlier('2026-03-03', [[-50, 10]]);
     const view = await read();
-    expect(view.sides).toEqual({ start: 'help', other: { weight: 25, reps: 6 } });
+    expect(view.sides).toMatchObject({ start: 'help' });
     expect(suggestedOn(view, 'help')).toMatchObject({ weight: -50, reps: 11, suggestedReps: 11 });
-    expect(suggestedOn(view, 'added')).toMatchObject({ weight: 25, reps: 6, suggestedReps: 6 });
+    expect(suggestedOn(view, 'added')).toMatchObject({ weight: 15, reps: 9, suggestedReps: 9 });
   });
 
   it('never turns added weight into as much help', async () => {
@@ -132,7 +132,7 @@ describe('Added or Help', () => {
     await earlier('2026-03-03', [[-5, 12]]);
     expect(await read()).toMatchObject({ suggestion: { weight: 0 }, sides: { start: 'help' } });
     await earlier('2026-03-04', [[0, 12]]);
-    expect(await read()).toMatchObject({ suggestion: { weight: 5 }, sides: { start: 'added', other: { weight: -5 } } });
+    expect(await read()).toMatchObject({ suggestion: { weight: 5 }, sides: { start: 'added', other: { weight: 0, reps: 13 } } });
   });
 
   it('stays on the side chosen today', async () => {
@@ -156,6 +156,134 @@ describe('Added or Help', () => {
     expect(signed('help', 50)).toBe(-50);
     expect(Object.is(signed('help', 0), 0)).toBe(true);
     expect(signed('added', 50)).toBe(50);
+  });
+});
+
+describe('a suggestion for each side', () => {
+  /** What the boxes start with on both sides, as weight and reps. */
+  const both = async () => {
+    const view = await read();
+    const [added, help] = (['added', 'help'] as const).map((side) => suggestedOn(view, side)).map(({ weight, reps }) => [weight, reps]);
+    return { added, help };
+  };
+
+  it('is lighter on both sides after a break, and says why', async () => {
+    await earlier('2026-01-18', [[50, 8]]);
+    await earlier('2026-01-20', [[-50, 12]]);
+    const view = await read();
+    expect(await both()).toEqual({ added: [45, 8], help: [-55, 12] });
+    expect(view).toMatchObject({
+      reason: 'More help today, after 6 weeks without back', sides: { start: 'help', other: { reason: 'Lighter today, after 6 weeks without back' } },
+    });
+  });
+
+  it('is lighter the other way round as well', async () => {
+    await earlier('2026-01-18', [[-50, 12]]);
+    await earlier('2026-01-20', [[50, 12]]);
+    expect(await both()).toEqual({ added: [45, 12], help: [-55, 12] });
+  });
+
+  it('does not go past what was done before a break on the second side either', async () => {
+    await earlier('2026-01-18', [[50, 12]]);
+    await earlier('2026-01-20', [[-50, 12]]);
+    await earlier('2026-03-03', [[-55, 12]]);
+    expect(await both()).toEqual({ added: [45, 12], help: [-50, 12] });
+  });
+
+  it('is no break when only the other side was done for weeks', async () => {
+    await earlier('2026-01-20', [[25, 6]]);
+    for (const day of ['01-27', '02-03', '02-10', '02-17', '02-24', '03-03']) await earlier(`2026-${day}`, [[-50, 9]]);
+    expect(await both()).toEqual({ added: [25, 7], help: [-50, 10] });
+  });
+
+  it('has all sets of the last day on that side, and gives no step for doing them again', async () => {
+    await earlier('2026-03-01', [[25, 6], [25, 5], [25, 4]]);
+    await earlier('2026-03-03', [[-50, 10]]);
+    expect(suggestedOn(await read(), 'added')).toMatchObject({ weight: 25, reps: 7, suggestedReps: 7 });
+    await press({ side: 'added', reps: 6 });
+    expect((await both()).added).toEqual([25, 5]);
+    await press();
+    expect((await both()).added).toEqual([25, 4]);
+    await press();
+    await test.store.put('workouts', { id, ended_at: test.clock.now });
+    test.clock.now += 2 * 86_400_000;
+    id = await startWorkout(test.store, test.clock.now, ZONE);
+    expect((await both()).added).toEqual([25, 7]);
+  });
+
+  it('goes up on both sides over ten days in turn', async () => {
+    await earlier('2026-03-03', [[-50, 10]]);
+    await earlier('2026-03-04', [[25, 10]]);
+    const done: Record<Side, unknown[]> = { added: [], help: [] };
+    for (let day = 0; day < 10; day++) {
+      const side = day % 2 === 0 ? 'help' : 'added';
+      const { weight, reps } = suggestedOn(await read(), side);
+      done[side].push([weight, reps]);
+      await press({ side });
+      await test.store.put('workouts', { id, ended_at: test.clock.now });
+      test.clock.now += 2 * 86_400_000;
+      id = await startWorkout(test.store, test.clock.now, ZONE);
+    }
+    expect(done.help).toEqual([[-50, 11], [-50, 12], [-45, 8], [-45, 9], [-45, 10]]);
+    expect(done.added).toEqual([[25, 11], [25, 12], [30, 8], [30, 9], [30, 10]]);
+  });
+
+  it('comes from help over body weight to added weight, also behind an easier set', async () => {
+    await earlier('2026-03-01', [[-20, 10], [-5, 12]]);
+    await press();
+    expect(await read()).toMatchObject({ suggestion: { weight: 0, reps: 8 }, sides: { start: 'help' } });
+    await earlier('2026-03-03', [[-20, 10], [0, 12]]);
+    expect(await read()).toMatchObject({ suggestion: { weight: 5, reps: 8 }, sides: { start: 'added' } });
+    expect(await both()).toEqual({ added: [5, 8], help: [0, 13] });
+  });
+
+  it('keeps help below 0 and added weight above it, with body weight on both sides', async () => {
+    await earlier('2026-03-03', [[0, 12]]);
+    expect(await both()).toEqual({ added: [5, 8], help: [0, 13] });
+  });
+
+  it('does not take a set at body weight on a day of the other side for the last one', async () => {
+    await earlier('2026-02-27', [[-50, 9]]);
+    await earlier('2026-03-01', [[0, 8], [25, 5]]);
+    expect((await both()).help).toEqual([-50, 10]);
+    await press({ side: 'added', weight: 0, reps: 8 });
+    await press({ side: 'added', weight: 25, reps: 6 });
+    expect((await both()).help).toEqual([-50, 10]);
+  });
+
+  it('goes through a day with both sides as it was done, each going up', async () => {
+    await earlier('2026-03-03', [[-50, 8], [25, 5]]);
+    expect(await read()).toMatchObject({ suggestion: { weight: -50, reps: 9 }, sides: { start: 'help' } });
+    await press();
+    expect(await read()).toMatchObject({ suggestion: { weight: 25, reps: 6 }, sides: { start: 'added' } });
+    await press();
+    expect(await both()).toEqual({ added: [25, 6], help: [-50, 9] });
+  });
+
+  it('goes past body weight on a day with both sides, and does not start again at it', async () => {
+    await earlier('2026-03-03', [[-50, 8], [0, 5], [25, 1]]);
+    const found = [];
+    for (let i = 0; i < 4; i++) {
+      found.push(suggestedOn(await read(), null));
+      await press();
+    }
+    expect(found.map(({ weight, reps }) => [weight, reps])).toEqual([[-50, 8], [0, 6], [25, 2], [25, 2]]);
+  });
+
+  it('starts the other side at its own first set, whatever warm-up there was today', async () => {
+    await earlier('2026-03-01', [[-50, 10], [-50, 9]]);
+    await earlier('2026-03-03', [[0, 8], [25, 5]]);
+    await press();
+    await press();
+    expect((await both()).help).toEqual([-50, 11]);
+    await press({ side: 'help' });
+    expect((await both()).help).toEqual([-50, 9]);
+  });
+
+  it('goes on with help after a break that was before added weight', async () => {
+    await earlier('2026-01-20', [[25, 6]]);
+    await earlier('2026-03-03', [[-50, 10]]);
+    expect(await read()).toMatchObject({ suggestion: { weight: -50, reps: 11 }, reason: null });
   });
 });
 

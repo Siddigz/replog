@@ -1,5 +1,6 @@
 // The choice between added weight and help, for the exercises that have it, and how it is written.
 import { canHaveHelp } from '../core/help';
+import type { PastSession } from '../core/suggest';
 import type { Unit } from '../core/types';
 import { formatNumber } from './numbers';
 
@@ -12,6 +13,9 @@ export interface Sides {
   other: { weight: number; reps: number | null };
 }
 
+/** For the next set. `other` is what is suggested on that side. */
+export interface NextSides extends Sides { other: Sides['other'] & { reason: string | null } }
+
 const loadText = (weight: number, unit: Unit): string => (
   weight === 0 ? 'Body weight' : `${weight < 0 ? 'Help ' : '+'}${formatNumber(Math.abs(weight))} ${unit}`);
 
@@ -20,6 +24,27 @@ export const loadOf = (exerciseId: string, weight: number, unit: Unit): string |
   (canHaveHelp(exerciseId) ? loadText(weight, unit) : null);
 
 const sideOf = (weight: number): Side | null => (weight < 0 ? 'help' : weight > 0 ? 'added' : null);
+
+const isOn = (side: Side) => ({ weight }: { weight: number }): boolean => sideOf(weight) === side;
+
+/**
+ * What was done on a side, to suggest from: its own sets and those at body weight. On a day that was otherwise on the other
+ * side the latter are only a warm-up, unless this side was not done before and starts from them.
+ */
+export function onSide<S extends { weight: number }>(
+  side: Side, { history, today }: { history: PastSession[]; today: S[] },
+): { history: PastSession[]; today: S[] } {
+  const isOwn = isOn(side);
+  const isOther = isOn(side === 'help' ? 'added' : 'help');
+  const first = history.findIndex(({ sets }) => sets.some(isOwn));
+  const own = history
+    .filter(({ sets }, i) => sets.some(isOwn) || !sets.some(isOther) || first === -1 || i < first)
+    .map((session) => ({ ...session, sets: session.sets.filter((set) => !isOther(set)) }))
+    .filter(({ sets }) => sets.length > 0);
+  // With both sides today, as many sets at body weight as the plan has are part of it.
+  let planned = today.some(isOther) ? own.at(-1)?.sets.filter(({ weight }) => weight === 0).length ?? 0 : Infinity;
+  return { history: own, today: today.filter((set) => isOwn(set) || (!isOther(set) && planned-- > 0)) };
+}
 
 /** Body weight alone is on the side of the last set that was on one. `sets` are all that were done, oldest first. */
 export function sidesFor(weight: number, sets: { weight: number; reps: number }[]): Sides {

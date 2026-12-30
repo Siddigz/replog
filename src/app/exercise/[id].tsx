@@ -129,7 +129,7 @@ export default function ExerciseScreen() {
 
   if (!view) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
-  const { title, setup, sides, today, next, muscles, reason, same } = view;
+  const { title, setup, sides, today, next, muscles, same } = view;
   const key = keyOf(view);
   const own = typed?.key === key ? typed : null;
   // A setting is for one machine, so that has to be chosen first.
@@ -137,8 +137,9 @@ export default function ExerciseScreen() {
   const isHold = view.measure === 'time';
   const side = own?.side ?? sides?.start ?? null;
   const { suggestedReps, ...suggested } = suggestedOn(view, side);
-  // Then the reason and the hint are about the other one.
+  // The hint beside last time is about the side that comes next.
   const isOtherSide = side !== (sides?.start ?? null);
+  const reason = isOtherSide ? sides!.other.reason : view.reason;
   const boxes = { ...suggested, ...own };
   const { weight, reps, seconds } = boxes;
   const type = (change: Omit<Typed, 'key'>) => setTyped({ ...own, key, ...change });
@@ -297,7 +298,7 @@ export default function ExerciseScreen() {
             if (i === current) follow();
           }}
         />
-        {reason && !isOtherSide && <Text colour="quiet" lines={2} style={styles.reason}>{reason}</Text>}
+        {reason && <Text colour="quiet" lines={2} style={styles.reason}>{reason}</Text>}
       </Screen>
 
       <BestsSheet bests={view.bests} unit={setup.unit} name={title} reps={reps} open={sheet === 'bests'} onClose={close} />

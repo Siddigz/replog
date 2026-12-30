@@ -154,8 +154,11 @@ function lighterFactor(daysAway: number): number {
 /** Of the part taken off a weight, each tenth is a step more help. A part of the help itself would be less of it. */
 const moreHelp = (daysAway: number, step: number): number => Math.round((1 - lighterFactor(daysAway)) * 10) * step;
 
-/** A step up. Help goes down to body weight first, before any weight is added. */
-const stepUp = (weight: number, step: number): number => (weight < 0 ? Math.min(0, weight + step) : weight + step);
+/** A step up. Help goes down to body weight first, before any weight is added. The first that is has what it hangs on. */
+function stepUp(weight: number, { step, minWeight, help }: Pick<SuggestInput, 'step' | 'minWeight' | 'help'>): number {
+  if (weight < 0) return Math.min(0, weight + step);
+  return weight === 0 && help ? Math.max(step, minWeight ?? 0) : weight + step;
+}
 
 /**
  * The break since a session, or 'progress' if there was none. Only the muscle's rest makes the weights lighter,
@@ -232,14 +235,14 @@ export function suggestSets(input: SuggestInput): Suggestion {
   if (target !== null) {
     const aimed = Math.min(top.suggestedReps ?? repMin, repMax);
     sets[topIndex] = top.reps >= aimed
-      ? { weight: heavierOnBar(Math.min(stepUp(top.weight, step), target), top.weight, input), reps: Math.min(top.reps, repMax) }
+      ? { weight: heavierOnBar(Math.min(stepUp(top.weight, input), target), top.weight, input), reps: Math.min(top.reps, repMax) }
       : { weight: onBar(top.weight, input), reps: aimed };
     return { ...result, mode: 'comeback' };
   }
 
   const beaten = top.suggestedReps !== null && top.reps >= top.suggestedReps + 2;
   if ((top.weight !== 0 || input.help) && (top.reps >= repMax || beaten)) {
-    sets[topIndex] = { weight: heavierOnBar(stepUp(top.weight, step), top.weight, input), reps: Math.min(repMin, top.reps) };
+    sets[topIndex] = { weight: heavierOnBar(stepUp(top.weight, input), top.weight, input), reps: Math.min(repMin, top.reps) };
   } else {
     // Heavier only because last time's weight does not fit the bar. Whoever was asked for that and did the old weight
     // again gets the rep, or nothing would ever change. Less than a quarter more comes from converting.
@@ -250,12 +253,16 @@ export function suggestSets(input: SuggestInput): Suggestion {
   return result;
 }
 
-/** The top weight from before a long break that has not been reached again, if any, as the bar can make it. */
+/**
+ * The top weight from before a long break that has not been reached again, if any, as the bar can make it. Null while the
+ * last session had help and that weight was added, or the other way round.
+ */
 export function comebackTarget(
   { exerciseDates, muscleDates, ...past }: Omit<SuggestInput, 'elsewhere' | 'today' | 'repMin' | 'repMax'>,
 ): number | null {
   let target: number | null = null;
-  counted(past).forEach((session, i, sessions) => {
+  const done = counted(past);
+  done.forEach((session, i, sessions) => {
     const previous = sessions[i - 1];
     // Asked first, because looking for the gaps takes a while with years of training.
     const mayBeBreak = previous && daysBetween(previous.date, session.date) > LONG_BREAK_DAYS;
@@ -265,7 +272,8 @@ export function comebackTarget(
     }
     if (target !== null && onBar(topWeight(session), past) >= target) target = null;
   });
-  return target;
+  const last = done.at(-1);
+  return target !== null && last && target * topWeight(last) < 0 ? null : target;
 }
 
 /** The plan for the set after the logged ones, following any change made to the weight. The rest is as in `SuggestInput`. */
