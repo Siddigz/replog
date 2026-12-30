@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PLATES } from '../core/plates';
+import { colours } from '../ui/theme';
 import { discSize, eachSide, loadedPlates, weekPlates } from './plates';
+
+/** How far apart two colours are in brightness, from 1 to 21, as WCAG defines it. */
+function contrast(one: string, other: string): number {
+  const [light, dark] = [one, other].map((hex) => {
+    const [r, g, b] = [1, 3, 5]
+      .map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }).sort((a, b) => b - a);
+  return (light + 0.05) / (dark + 0.05);
+}
 
 describe('discSize', () => {
   it('has the sizes of the approved picture', () => {
@@ -19,10 +31,10 @@ describe('discSize', () => {
 });
 
 describe('loadedPlates', () => {
-  it('draws 45 and 25 as in the approved picture', () => {
-    expect(loadedPlates([45, 25], 'lb')).toEqual([
-      { colour: 'blue', height: 112, width: 28 },
-      { colour: 'green', height: 84, width: 24 },
+  it('draws 45 and 25 with their weight', () => {
+    expect(loadedPlates([45, 25], 'lb')).toMatchObject([
+      { weight: 45, times: 1, colour: 'blue', height: 112 },
+      { weight: 25, times: 1, colour: 'green', height: 84 },
     ]);
   });
 
@@ -33,8 +45,24 @@ describe('loadedPlates', () => {
     expect(new Set(plates.map((plate) => `${plate.colour} ${plate.height}`)).size).toBe(plates.length);
   });
 
-  it('draws an unusual plate like the next lighter one', () => {
-    expect(loadedPlates([55, 30, 1], 'lb')).toEqual(loadedPlates([45, 25, 2.5], 'lb'));
+  it.each(['lb', 'kg'] as const)('has a number that is easy to read on every %s plate', (unit) => {
+    for (const { colour, ink } of loadedPlates(DEFAULT_PLATES[unit], unit)) {
+      expect(contrast(ink, colours[colour]), colour).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('draws an unusual plate like the next lighter one, with its own weight', () => {
+    const looks = (plates: number[]) => loadedPlates(plates, 'lb').map(({ weight, ...look }) => look);
+    expect(looks([55, 30, 1])).toEqual(looks([45, 25, 2.5]));
+    expect(loadedPlates([55, 30, 1], 'lb').map((plate) => plate.weight)).toEqual([55, 30, 1]);
+  });
+
+  it('draws two of the same one by one, and more as one', () => {
+    const drawn = (plates: number[]) => loadedPlates(plates, 'lb').map(({ weight, times }) => [weight, times]);
+    expect(drawn([45, 45, 10, 10])).toEqual([[45, 1], [45, 1], [10, 1], [10, 1]]);
+    expect(drawn([45, 45, 45])).toEqual([[45, 3]]);
+    expect(drawn([45, 45, 45, 45, 25, 2.5])).toEqual([[45, 4], [25, 1], [2.5, 1]]);
+    expect(drawn([])).toEqual([]);
   });
 });
 

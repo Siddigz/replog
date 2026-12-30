@@ -15,33 +15,48 @@ export function discSize(days: number | null): number {
   return DISC_SIZES[days ?? DISC_SIZES.length] ?? LARGEST_DISC;
 }
 
-export interface LoadedPlate { colour: Colour; height: number; width: number }
+interface Look { colour: Colour; ink: string; height: number; width: number }
+
+/** One plate, or one drawn for `times` of the same. */
+export interface LoadedPlate extends Look { weight: number; times: number }
+
+// The colours that are too light for a white number get a dark one.
+const WHITE = '#FBF0EE';
+const DARK = '#0D1013';
 
 // Heaviest first, in about the colours that plates have in a gym.
-const LOOKS: Record<Unit, [weight: number, LoadedPlate][]> = {
+const LOOKS: Record<Unit, [weight: number, Look][]> = {
   lb: [
-    [45, { colour: 'blue', height: 112, width: 28 }],
-    [35, { colour: 'gold', height: 98, width: 26 }],
-    [25, { colour: 'green', height: 84, width: 24 }],
-    [10, { colour: 'purple', height: 66, width: 20 }],
-    [5, { colour: 'red', height: 54, width: 17 }],
-    [2.5, { colour: 'steel', height: 44, width: 14 }],
+    [45, { colour: 'blue', ink: WHITE, height: 112, width: 40 }],
+    [35, { colour: 'gold', ink: DARK, height: 98, width: 38 }],
+    [25, { colour: 'green', ink: DARK, height: 84, width: 36 }],
+    [10, { colour: 'purple', ink: WHITE, height: 66, width: 34 }],
+    [5, { colour: 'red', ink: WHITE, height: 54, width: 32 }],
+    [2.5, { colour: 'steel', ink: DARK, height: 48, width: 32 }],
   ],
   kg: [
-    [25, { colour: 'red', height: 112, width: 28 }],
-    [20, { colour: 'blue', height: 106, width: 28 }],
-    [15, { colour: 'gold', height: 95, width: 26 }],
-    [10, { colour: 'green', height: 84, width: 24 }],
-    [5, { colour: 'purple', height: 66, width: 20 }],
-    [2.5, { colour: 'steel', height: 54, width: 17 }],
-    [1.25, { colour: 'steel', height: 44, width: 14 }],
+    [25, { colour: 'red', ink: WHITE, height: 112, width: 40 }],
+    [20, { colour: 'blue', ink: WHITE, height: 106, width: 40 }],
+    [15, { colour: 'gold', ink: DARK, height: 95, width: 38 }],
+    [10, { colour: 'green', ink: DARK, height: 84, width: 36 }],
+    [5, { colour: 'purple', ink: WHITE, height: 66, width: 34 }],
+    [2.5, { colour: 'steel', ink: DARK, height: 54, width: 32 }],
+    [1.25, { colour: 'steel', ink: DARK, height: 48, width: 32 }],
   ],
 };
 
-/** An unusual plate looks like the next lighter usual one. */
+// With more of the same drawn one by one, the numbers would be too small to read from a distance.
+const MOST_ALIKE = 2;
+
+/** Heaviest first, as they come. An unusual plate looks like the next lighter usual one. */
 export function loadedPlates(plates: number[], unit: Unit): LoadedPlate[] {
   const looks = LOOKS[unit];
-  return plates.map((plate) => (looks.find(([weight]) => weight <= plate) ?? looks[looks.length - 1])[1]);
+  const lookOf = (plate: number) => (looks.find(([weight]) => weight <= plate) ?? looks[looks.length - 1])[1];
+  return plates.flatMap((weight, i) => {
+    const times = plates.filter((plate) => plate === weight).length;
+    if (times <= MOST_ALIKE) return { ...lookOf(weight), weight, times: 1 };
+    return plates.indexOf(weight) === i ? { ...lookOf(weight), weight, times } : [];
+  });
 }
 
 export function eachSide(plates: number[]): string {

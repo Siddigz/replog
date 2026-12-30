@@ -50,9 +50,9 @@ function Muscles({ names, colour, main = false }: { names: string[]; colour: str
 }
 
 const styles = StyleSheet.create({
-  about: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8, marginBottom: 12 },
+  about: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, marginBottom: 12 },
   words: { flex: 1, gap: 2 },
-  muscles: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  muscles: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 12, height: 12, borderRadius: 6 },
   names: { flex: 1 },
 });
