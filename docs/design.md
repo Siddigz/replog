@@ -80,6 +80,8 @@ consistently and lifting heavier over time.
 | Unit of body weight | Its own, chosen where it is entered | The unit of the app: gyms have plates in lb, and a scale at home can be in kg |
 | Importing from FitNotes | Every exercise is looked through first, and the whole import can be taken back | Importing at once and correcting later: wrong matches would hide among the right ones |
 | What an import lacks, such as the gym and the time | Left empty | A likely one: it would look like something that was recorded |
-| Taking an import back | Its rows are marked deleted, told by their ids and dates | Deleting them for good: another phone would bring them back. A list of what was imported: one more table to keep right |
+| Taking an import back | Its rows are deleted for good, told by their ids, and only before the online backup is set up | Marking them deleted: the marks would get in the way of importing again, or of a restore. Keeping what was changed since: an empty weight entered once would keep half of it |
+| Deleted here, still in a restored file | Stays deleted, and the app says how many | Bringing it back: a restore would undo what was deleted on purpose |
+| Asking about a new gym | Only when the location is surely at none of the others, and never again after a no | Asking at any place without a gym near: a poor reading at a known gym would ask too |
 | Permissions in Settings | Says what is allowed, and opens Android's own page | Asking for all of them there: each is asked for when it is needed |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |

@@ -123,6 +123,15 @@ pbcopy < /dev/null
 In Cloudflare's dashboard, open the `replog` Worker and look at the processor time (CPU time) of its requests.
 The free plan allows 10 ms each. If many come close, the store needs changing.
 
+## An import from FitNotes
+
+Import the FitNotes file, look through it and be sure of it before the backup is set up, on one device only.
+Settings can take the import back only until then: it removes the rows for real, and once the store or another
+device can have them, that would not reach them. From then on the app refuses.
+
+A deletion is always newer than an imported row, which is dated 0. So a store that already holds deletions of
+imported rows, such as from an earlier try, would delete a fresh import. Start with an empty store.
+
 ## Changing the key, or losing it
 
 Losing the key loses nothing: your data stays on your devices and online. Do step 4 again, then enter the new
