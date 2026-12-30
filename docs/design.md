@@ -83,6 +83,7 @@ consistently and lifting heavier over time.
 | Looking back | The days of the 12 weeks can be tapped, and Stats has a list of every workout | A month calendar: one more screen for what the list already does |
 | Height of a line chart | At least 15 % of the highest value, 5 % for body weight | From the lowest to the highest value: 5 lb more would look like a leap |
 | Usual times | A chart like the one of the usual days, in blocks of 3 hours | "Mostly around 6 pm" beside the days: it hides a second usual time. Each hour: too many bars to read |
+| Workouts in another time zone | Left out of the usual times when their day differs from the day here. The rest count by the phone's clock now | Storing the zone of each workout: a new column, for something rare. It can come later, for new workouts only |
 | Tapping a small day | Opens the closest workout within a fingertip | Only an exact hit: the squares are smaller than a fingertip. Larger squares: another look |
 | Correcting an earlier workout | In the same way as today's, and it keeps its times | Opening it again: the timer and the length would be wrong |
 | Trophies on earlier workouts | What was a record at the time | What still is one: they would disappear as you get stronger |
