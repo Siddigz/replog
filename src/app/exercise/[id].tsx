@@ -248,6 +248,7 @@ export default function ExerciseScreen() {
                 <>
                   <Stepper
                     label={view.noWeight ? 'Added weight' : 'Weight'} unit={setup.unit} value={weight} step={setup.step} min={0}
+                    start={setup.emptyWeight ?? 0}
                     onChange={(value) => type({ weight: value })}
                   />
                   <Stepper label="Reps" value={reps} step={1} min={1} onChange={(value) => type({ reps: value })} />
@@ -330,7 +331,7 @@ export default function ExerciseScreen() {
           onJoined={(joined) => {
             setPicked(joined.machineId);
             close();
-            const done = joined.undo?.added && joinedWith(app, joined, setPicked);
+            const done = joined.undo?.added?.sets.length && joinedWith(app, joined, setPicked);
             if (done) tell(done);
           }}
         />

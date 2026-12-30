@@ -48,6 +48,20 @@ describe('stepBy', () => {
     expect(stepBy(null, 1, 1)).toBe(1);
   });
 
+  it('starts an empty weight at what is lifted with no plates on, and does not go below it from there', () => {
+    expect(stepBy(null, 5, 0, 45)).toBe(45);
+    expect(stepBy(null, -5, 0, 45)).toBe(45);
+    expect(stepBy(45, 5, 0, 45)).toBe(50);
+    expect(stepBy(47, -5, 0, 45)).toBe(45);
+    expect(stepBy(45, -5, 0, 45)).toBe(45);
+  });
+
+  it('goes on from a smaller weight that was typed', () => {
+    expect(stepBy(30, 5, 0, 45)).toBe(35);
+    expect(stepBy(30, -5, 0, 45)).toBe(25);
+    expect(stepBy(3, -5, 0, 45)).toBe(0);
+  });
+
   it('does not collect floating point errors', () => {
     expect(stepBy(0.2, 0.1, 0)).toBe(0.3);
   });

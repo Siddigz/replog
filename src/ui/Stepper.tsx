@@ -17,12 +17,14 @@ interface StepperProps {
   unit?: string;
   step: number;
   min: 0 | 1;
+  /** Where an empty number starts, such as the weight with no plates on. */
+  start?: number;
   /** Null only while the value is null and what was typed is taken out again. Keep the new value at once. */
   onChange(value: number | null): void;
 }
 
 /** A large number with minus and plus. Tapping the number opens the number keyboard. */
-export function Stepper({ label, value, unit, step, min, onChange }: StepperProps) {
+export function Stepper({ label, value, unit, step, min, start, onChange }: StepperProps) {
   const input = useRef<TextInputInstance>(null);
   const [last, setEntry] = useState(() => startEntry(value));
   const [room, setRoom] = useState(0);
@@ -45,7 +47,7 @@ export function Stepper({ label, value, unit, step, min, onChange }: StepperProp
   };
   const press = (by: number) => {
     Keyboard.dismiss();
-    const next = stepBy(value, by, min);
+    const next = stepBy(value, by, min, start);
     setEntry(startEntry(next));
     onChange(next);
   };

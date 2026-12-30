@@ -10,9 +10,14 @@ export function parseNumber(text: string, { min = 0 } = {}): number | null {
   return value >= min && value <= MAX ? value : null;
 }
 
-/** One tap on plus, or on minus with a negative step. */
-export function stepBy(value: number | null, step: number, min: number): number {
-  const next = Math.min(MAX, Math.max(min, (value ?? 0) + step));
+/**
+ * One tap on plus, or on minus with a negative step. With a `start`, an empty number starts there, and minus stops there
+ * unless a smaller one was typed.
+ */
+export function stepBy(value: number | null, step: number, min: number, start = 0): number {
+  if (value === null && start > 0) return start;
+  const from = value ?? 0;
+  const next = Math.min(MAX, Math.max(from >= start ? Math.max(min, start) : min, from + step));
   return Math.round(next * 1000) / 1000;
 }
 
