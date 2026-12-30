@@ -17,6 +17,7 @@ import { useLive } from './live';
 import { useOnce } from './once';
 import { openReview, useReview } from './review';
 import { Sheet } from './Sheet';
+import { useStill } from './still';
 import { Text } from './Text';
 import type { Message } from './Toast';
 
@@ -36,10 +37,13 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
   const [why, setWhy] = useState('');
   const [busy, setBusy] = useState<'import' | 'export' | 'restore' | null>(null);
   const isBusy = useRef(false);
+  // The second tap of a double one must not answer the sheet that the first one opened.
+  const still = useStill();
   const { failed, clear, once, isBusy: isSaving } = useOnce();
 
   const open = (next: typeof sheet) => {
     clear();
+    still.hold();
     setSheet(next);
     onSheet(next !== null);
   };
@@ -111,13 +115,13 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
       </RowCard>
 
       <Sheet title="Export" open={sheet === 'export'} onClose={close}>
-        <View style={styles.parts}>
+        <View style={styles.parts} {...still.catcher}>
           <Button kind="other" text="Everything (to restore later)" onPress={() => send('json')} />
           <Button kind="other" text="Sets (for a spreadsheet)" onPress={() => send('csv')} />
         </View>
       </Sheet>
       <Sheet title={isNews ? 'Restore this file?' : 'Nothing new'} open={sheet === 'restore'} onClose={close}>
-        <View style={styles.parts}>
+        <View style={styles.parts} {...still.catcher}>
           {isNews ? (
             <>
               {adds.length > 0 && <Text colour="quiet">It adds</Text>}
@@ -136,11 +140,11 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
               />
               <Button kind="other" text="Cancel" onPress={close} />
             </>
-          ) : <Text>{stay ?? 'Everything in this file is already here.'}</Text>}
+          ) : <Text>{stay ?? 'Nothing in this file is newer than what is here.'}</Text>}
         </View>
       </Sheet>
       <Sheet title="Remove the FitNotes import?" open={sheet === 'remove'} onClose={close}>
-        <View style={styles.parts}>
+        <View style={styles.parts} {...still.catcher}>
           {imported && <Text>{imported.isSent ? 'It can be in your online backup already, so it can’t be taken back any more.' : removalText(imported)}</Text>}
           {!imported?.isSent && <Text colour="quiet">You can import the file again.</Text>}
           {failed && <Text>That did not work. Nothing was changed.</Text>}

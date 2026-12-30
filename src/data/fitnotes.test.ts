@@ -947,11 +947,31 @@ describe('removeFitnotes', () => {
   it('knows whether there is an import, how much, and what was changed since', async () => {
     expect(await readImported(target)).toBeNull();
     await importAll();
-    expect(await readImported(target)).toEqual({ workouts: 2, sets: 6, bodyWeights: 1, changed: 0, isSent: false });
+    expect(await readImported(target)).toEqual({ workouts: 2, sets: 6, bodyWeights: 1, changed: 0, losesMachines: false, isSent: false });
     await store.put('sets', { id: 'fn-set-20', reps: 3 });
-    expect(await readImported(target)).toEqual({ workouts: 2, sets: 6, bodyWeights: 1, changed: 1, isSent: false });
+    expect(await readImported(target)).toEqual({ workouts: 2, sets: 6, bodyWeights: 1, changed: 1, losesMachines: false, isSent: false });
     await removeFitnotes(target);
     expect(await readImported(target)).toBeNull();
+  });
+
+  it.each<[string, () => Promise<unknown>, boolean]>([
+    ['a name', () => store.put('machines', { id: 'fn-m-1', name: 'Red' }), true],
+    ['a gym', () => store.put('machine_gyms', { machine_id: 'fn-m-1', gym_id: 'gymA' }), true],
+    ['a machine of its own on an own exercise', () => store.put('machines', { id: 'mine', exercise_id: 'fn-ex-2', name: 'Mine' }), true],
+    ['a machine on another exercise', () => store.put('machines', { id: 'mine', exercise_id: 'legPress', name: 'Mine' }), false],
+    ['a name, and then a deletion', async () => {
+      await store.put('machines', { id: 'fn-m-1', name: 'Red' });
+      await store.remove('machines', 'fn-m-1');
+    }, false],
+    ['a name and a set', async () => {
+      await store.put('machines', { id: 'fn-m-1', name: 'Red' });
+      await workoutAt('gymA');
+      await log('w1', 'legPress', 'fn-m-1');
+    }, false],
+  ])('knows whether what the machines got is lost: %s', async (_, change, loses) => {
+    await importAll();
+    await change();
+    expect(await readImported(target)).toMatchObject({ losesMachines: loses });
   });
 
   it('takes back all that the import wrote, and leaves no trace', async () => {

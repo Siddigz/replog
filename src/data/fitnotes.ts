@@ -479,8 +479,26 @@ async function listAtHome(tx: Db, data: FitnotesData, choices: Map<number, strin
 export interface Found extends Imported {
   /** How many of the sets were changed since. */
   changed: number;
+  /** Whether the owner changed a machine, or put one in a gym, that goes with it. */
+  losesMachines: boolean;
   /** An online backup may have it, so that it cannot be taken back any more. */
   isSent: boolean;
+}
+
+// The sets logged by hand.
+const OWN = "sets s WHERE s.id NOT GLOB 'fn-set-*' AND s.deleted = 0";
+
+/** The machines that go with the import, as JSON: those that no set logged by hand needs. */
+async function leavingMachines(db: Db): Promise<string> {
+  const machines = await db.all<{ id: string; exercise_id: string; merged_into: string | null }>('SELECT id, exercise_id, merged_into FROM machines');
+  const own = await db.all<{ exercise_id: string; machine_id: string | null }>(`SELECT DISTINCT s.exercise_id, s.machine_id FROM ${OWN}`);
+  const exercises = new Set(own.map((set) => set.exercise_id));
+  const into = new Map(machines.map(({ id, merged_into }) => [id, merged_into]));
+  const used = new Set(own.map((set) => set.machine_id));
+  // Also what they were joined with. A set takes what is added while it is gone through.
+  for (const id of used) used.add(into.get(id!) ?? null);
+  return JSON.stringify(machines.filter(({ id, exercise_id: on }) => (
+    (id.startsWith('fn-m-') && !used.has(id)) || (on.startsWith('fn-ex-') && !exercises.has(on)))).map(({ id }) => id));
 }
 
 export async function readImported(db: Db): Promise<Found | null> {
@@ -493,7 +511,12 @@ export async function readImported(db: Db): Promise<Found | null> {
   const [{ sent }] = await db.all<{ sent: number }>(
     `SELECT EXISTS (SELECT 1 FROM local WHERE key IN ('store', 'last_sync', 'waiting_since'))
        ${['sets', 'workouts', 'body_weights', 'machines', 'exercises'].map((table) => `OR EXISTS (SELECT 1 FROM ${table} WHERE id GLOB 'fn-*' AND dirty = 0)`).join(' ')} AS sent`);
-  return found.sets + bodyWeights > 0 ? { ...found, bodyWeights, isSent: sent === 1 } : null;
+  const byHand = `deleted = 0 AND updated_at >= ${FIRST_BY_HAND}`;
+  const [{ loses }] = await db.all<{ loses: number }>(
+    `WITH leaving AS (SELECT value FROM json_each(?))
+     SELECT EXISTS (SELECT 1 FROM machines WHERE id IN leaving AND ${byHand})
+       OR EXISTS (SELECT 1 FROM machine_gyms WHERE machine_id IN leaving AND ${byHand}) AS loses`, [await leavingMachines(db)]);
+  return found.sets + bodyWeights > 0 ? { ...found, bodyWeights, losesMachines: loses === 1, isSent: sent === 1 } : null;
 }
 
 /**
@@ -505,13 +528,12 @@ export function removeFitnotes(db: Db): Promise<void> {
     const found = await readImported(tx);
     if (!found) return;
     if (found.isSent) throw new Error('The import can be in the online backup already');
-    // The sets logged by hand.
-    const own = "sets s WHERE s.id NOT GLOB 'fn-set-*' AND s.deleted = 0";
+    const leaving = [await leavingMachines(tx)];
 
     await tx.run(
       `DELETE FROM exercise_gyms WHERE gym_id = ? AND exercise_id IN (SELECT exercise_id FROM sets WHERE id GLOB 'fn-set-*')
          AND (updated_at < ${FIRST_BY_HAND} OR deleted = 1 OR available = 0)
-         AND exercise_id NOT IN (SELECT s.exercise_id FROM ${own} AND s.workout_id IN (SELECT id FROM workouts WHERE gym_id = ? AND deleted = 0))`,
+         AND exercise_id NOT IN (SELECT s.exercise_id FROM ${OWN} AND s.workout_id IN (SELECT id FROM workouts WHERE gym_id = ? AND deleted = 0))`,
       [HOME.id, HOME.id]);
     // What stays for a set logged at Home is no longer from an import.
     await tx.run(
@@ -520,23 +542,14 @@ export function removeFitnotes(db: Db): Promise<void> {
     await tx.run("DELETE FROM settings WHERE id GLOB 'includes-empty|fn-set-*'");
     await tx.run("DELETE FROM sets WHERE id GLOB 'fn-set-*'");
     await tx.run("DELETE FROM body_weights WHERE id GLOB 'fn-bw-*'");
-    await tx.run(`DELETE FROM workouts WHERE id GLOB 'fn-w-*' AND id NOT IN (SELECT s.workout_id FROM ${own})`);
-    await tx.run(`DELETE FROM exercises WHERE id GLOB 'fn-ex-*' AND id NOT IN (SELECT s.exercise_id FROM ${own})`);
+    await tx.run(`DELETE FROM workouts WHERE id GLOB 'fn-w-*' AND id NOT IN (SELECT s.workout_id FROM ${OWN})`);
+    await tx.run(`DELETE FROM exercises WHERE id GLOB 'fn-ex-*' AND id NOT IN (SELECT s.exercise_id FROM ${OWN})`);
 
-    const machines = await tx.all<{ id: string; exercise_id: string; merged_into: string | null }>('SELECT id, exercise_id, merged_into FROM machines');
-    const into = new Map(machines.map(({ id, merged_into }) => [id, merged_into]));
-    const used = new Set((await tx.all<{ id: string }>(`SELECT DISTINCT s.machine_id AS id FROM ${own} AND s.machine_id IS NOT NULL`)).map(({ id }) => id));
-    // Also what they were joined with. A set takes what is added while it is gone through.
-    for (const id of used) if (into.get(id)) used.add(into.get(id)!);
-    const unused = JSON.stringify(machines.filter(({ id }) => id.startsWith('fn-m-') && !used.has(id)).map(({ id }) => id));
-    await tx.run('DELETE FROM machines WHERE id IN (SELECT value FROM json_each(?))', [unused]);
+    await tx.run('DELETE FROM machines WHERE id IN (SELECT value FROM json_each(?))', leaving);
+    await tx.run('DELETE FROM machine_gyms WHERE machine_id IN (SELECT value FROM json_each(?))', leaving);
     // One of the owner's that was joined with such a machine stands for itself again.
     await tx.run(
-      'UPDATE machines SET merged_into = NULL, updated_at = updated_at + 1, dirty = 1 WHERE merged_into IN (SELECT value FROM json_each(?))', [unused]);
-
-    const isGone = (column: string) => `${column} GLOB 'fn-ex-*' AND ${column} NOT IN (SELECT id FROM exercises)`;
-    await tx.run(`DELETE FROM machines WHERE ${isGone('exercise_id')}`);
-    await tx.run(`DELETE FROM exercise_gyms WHERE ${isGone('exercise_id')}`);
-    await tx.run('DELETE FROM machine_gyms WHERE machine_id NOT IN (SELECT id FROM machines)');
+      'UPDATE machines SET merged_into = NULL, updated_at = updated_at + 1, dirty = 1 WHERE merged_into IN (SELECT value FROM json_each(?))', leaving);
+    await tx.run("DELETE FROM exercise_gyms WHERE exercise_id GLOB 'fn-ex-*' AND exercise_id NOT IN (SELECT id FROM exercises)");
   });
 }
