@@ -1,8 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import shipped from '../src/library/licences.json';
-import { groupsIn, listOf, nativesIn, packagesIn, textOf } from './licenceRules';
+import { autolinkedIn, groupsIn, listOf, nativesIn, packagesIn, problemOf, textOf } from './licenceRules';
 import type { Entry } from './licenceRules';
 import { AUTHORS, NATIVE } from './nativeLicences';
 
@@ -16,6 +18,57 @@ describe('packages in the bundle', () => {
       '/node_modules/@expo/cli/build/require.js',
       '/node_modules/expo-router/node_modules/@expo/metro-runtime/index.js',
     ])).toEqual(['node_modules/@expo/cli', 'node_modules/expo', 'node_modules/expo-router/node_modules/@expo/metro-runtime']);
+  });
+});
+
+describe('packages with native code', () => {
+  const expo = { modules: [
+    { packageName: '@expo/log-box', projects: [{ name: 'expo-log-box', sourceDir: '/app/node_modules/@expo/log-box/android' }] },
+    { packageName: 'phone', projects: [{ name: 'phone', sourceDir: '/app/modules/phone/android' }] },
+  ] };
+  const reactNative = { dependencies: { 'some-view': { root: '/app/node_modules/some-view' } } };
+
+  it('are in the app also without any JavaScript in the bundle, but its own modules are no library', () => {
+    expect(packagesIn(['/node_modules/expo/a.js', ...autolinkedIn(expo, reactNative, '/app')]))
+      .toEqual(['node_modules/@expo/log-box', 'node_modules/expo', 'node_modules/some-view']);
+  });
+
+  it('stops when none is found, since that cannot be', () => {
+    expect(() => autolinkedIn({}, reactNative, '/app')).toThrow(/expo-modules-autolinking/);
+    expect(() => autolinkedIn(expo, {}, '/app')).toThrow(/expo-modules-autolinking/);
+  });
+
+  it('are in the list of the app', () => {
+    expect(shipped.libraries.map(({ name }) => name)).toEqual(expect.arrayContaining(['@expo/dom-webview', '@expo/log-box']));
+  });
+});
+
+describe('what stops a build', () => {
+  const free = listOf([entry('a', 'Free.')]);
+
+  it('is a list that changed, also the first one', () => {
+    const { json, problem } = problemOf(null, free);
+    expect(problem).toMatch(/licences\.json.*commit.*build again/);
+    expect(problemOf(json, free).problem).toBeNull();
+    expect(problemOf(json, listOf([entry('a', 'Other.')])).problem).toMatch(/out of date/);
+  });
+
+  it('is a licence that nobody looked at', () => {
+    expect(() => listOf([entry('a', 'Copyleft.', { licence: 'GPL-3.0-only' })])).toThrow(/a has the licence GPL-3\.0-only.*ACCEPTED/);
+    expect(() => listOf([entry('a', 'Choose.', { licence: '(MIT OR GPL-3.0-only)' })])).toThrow(/ACCEPTED/);
+  });
+
+  it('is a source map without packages, which ends the script with an error', () => {
+    const build = mkdtempSync(join(tmpdir(), 'licences-'));
+    try {
+      mkdirSync(join(build, 'generated/sourcemaps/react/release'), { recursive: true });
+      writeFileSync(join(build, 'generated/sourcemaps/react/release/index.android.bundle.map'), '{"sources":[]}');
+      const { status, stderr } = spawnSync('node', [join(import.meta.dirname, 'licences.ts'), build], { encoding: 'utf8' });
+      expect(stderr).toMatch(/No APK\. There are no packages in the source map/);
+      expect(status).toBe(1);
+    } finally {
+      rmSync(build, { recursive: true });
+    }
   });
 });
 

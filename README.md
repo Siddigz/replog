@@ -69,6 +69,7 @@ The app lists the licence of every library in it, under Settings, Credits. The l
 - **The list changed:** the build writes the new one and stops. Look at the difference, commit it and build again.
 - **A native library is unknown:** the build stops and names it. Add it to `scripts/nativeLicences.ts`, with the licence
   from its POM, and its text to `scripts/licences/` if it has one of its own.
+- **A licence is new:** the build stops and names it. Read it, then add it to `ACCEPTED` in `scripts/licenceRules.ts`.
 
 ## Online backup
 

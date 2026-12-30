@@ -43,15 +43,15 @@ export const NATIVE: Native[] = [
   { name: 'Dragonbox', in: [HERMES], licence: 'BSL-1.0', text: 'BSL-1.0.txt' },
   { name: 'dtoa', in: [HERMES], licence: 'Its own terms', text: 'dtoa.txt' },
   { name: 'AsmJit', in: [HERMES], licence: 'Zlib', text: 'asmjit.txt' },
-  { name: 'LLVM', in: [HERMES], licence: 'Apache-2.0 with LLVM exceptions', text: 'LLVM.txt', notice: 'llvm-hermes.txt' },
-  { name: 'libc++', in: [REACT], licence: 'Apache-2.0 with LLVM exceptions', text: 'LLVM.txt' },
+  { name: 'LLVM', in: [HERMES], licence: 'Apache-2.0 WITH LLVM-exception', text: 'LLVM.txt', notice: 'llvm-hermes.txt' },
+  { name: 'libc++', in: [REACT], licence: 'Apache-2.0 WITH LLVM-exception', text: 'LLVM.txt' },
 
   // Pictures.
   { name: 'Fresco', in: [FRESCO], ...META },
   { name: 'Bolts', in: ['com.parse.bolts'], licence: 'BSD-3-Clause', text: 'bolts.txt' },
   { name: 'libwebp', in: [FRESCO], licence: 'BSD-3-Clause', text: 'libwebp.txt' },
   { name: 'GIFLIB', in: [FRESCO], licence: 'MIT', text: 'giflib.txt' },
-  { name: 'libjpeg-turbo', in: [FRESCO], licence: 'IJG and BSD-3-Clause', text: 'libjpeg-turbo.txt' },
+  { name: 'libjpeg-turbo', in: [FRESCO], licence: 'IJG AND BSD-3-Clause', text: 'libjpeg-turbo.txt' },
 
   // Expo's own native parts, which are all in one repository.
   { name: 'Expo modules', in: ['host.exp.exponent', 'expo.modules.*'], ...EXPO },
@@ -98,6 +98,12 @@ export const NATIVE: Native[] = [
   { name: 'web-streams-polyfill', in: ['expo'], licence: 'MIT', text: 'web-streams-polyfill.txt' },
   { name: 'abort-controller', in: ['react-native'], licence: 'MIT', text: 'abort-controller.txt' },
   { name: 'bezier-easing', in: ['react-native'], licence: 'MIT', text: 'bezier-easing.txt' },
+  { name: 'regex-weburl', in: ['react-native'], licence: 'MIT', text: 'regex-weburl.txt' },
+  { name: 'whatwg-url', in: ['react-native'], licence: 'MIT', text: 'whatwg-url.txt' },
+  { name: 'Deno', in: ['@expo/metro-runtime'], licence: 'MIT', text: 'deno.txt' },
+  { name: 'EaselJS', in: ['react-native-svg'], licence: 'MIT', text: 'easeljs.txt' },
+  { name: 'svg-parser', in: ['react-native-svg'], licence: 'MIT', text: 'svg-parser.txt' },
+  { name: 'TraceKit', in: ['stacktrace-parser'], licence: 'MIT', text: 'tracekit.txt' },
 
   // Reading labels: ONNX Runtime and the models go here once modules/labels is in the app, with
   // in: ['com.microsoft.onnxruntime'] and the texts from '../../modules/labels/android/src/main/assets/labels/licences/'.

@@ -1,16 +1,16 @@
 // Writes src/library/licences.json, the licence texts of everything in the APK, from what the last release build put in it.
 // scripts/build-apk.sh runs it. Usage: node scripts/licences.ts [the build folder of the app]
 // Stops when the file was out of date, since that APK has the old one.
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { groupsIn, listOf, nativesIn, packagesIn, textOf, tidy } from './licenceRules.ts';
-import type { Entry, Package } from './licenceRules.ts';
+import { LIST, autolinkedIn, groupsIn, listOf, nativesIn, packagesIn, problemOf, textOf, tidy } from './licenceRules.ts';
+import type { Entry, ExpoModules, Package, ReactNativeConfig } from './licenceRules.ts';
 import { AUTHORS, NATIVE } from './nativeLicences.ts';
 
 const build = resolve(process.argv[2] ?? join(import.meta.dirname, '../android/app/build'));
 process.chdir(join(import.meta.dirname, '..'));
 
-const LIST = 'src/library/licences.json';
 const read = (file: string) => readFileSync(file, 'utf8');
 const byHand = (file: string) => join('scripts/licences', file);
 
@@ -22,10 +22,15 @@ function ofPackage(folder: string): Entry {
   return { name: about.name, licence: String(about.license), text };
 }
 
+const autolinking = (...args: string[]) => (
+  JSON.parse(execFileSync('npx', ['expo-modules-autolinking', ...args, '--platform', 'android', '--json'], { encoding: 'utf8' })) as unknown);
+
 function run(): string | null {
   const { sources } = JSON.parse(read(join(build, 'generated/sourcemaps/react/release/index.android.bundle.map'))) as { sources?: string[] };
-  const packages = packagesIn(sources ?? []);
-  if (!packages.length) return 'There are no packages in the source map. Did Metro change how it writes it?';
+  const bundled = packagesIn(sources ?? []);
+  const autolinked = packagesIn(
+    autolinkedIn(autolinking('resolve') as ExpoModules, autolinking('react-native-config') as ReactNativeConfig, process.cwd()));
+  const packages = [...new Set([...bundled, ...autolinked])];
   const natives = nativesIn(NATIVE, groupsIn(read(join(build, 'outputs/sdk-dependencies/release/sdkDependencies.txt'))), packages);
   const list = listOf([
     ...packages.map(ofPackage),
@@ -33,10 +38,9 @@ function run(): string | null {
       { name, licence, ...(notice && { notice: tidy(read(byHand(notice))) }), text: tidy(read(byHand(text))) })),
   ]);
 
-  const json = `${JSON.stringify(list, null, 1)}\n`;
-  if (existsSync(LIST) && read(LIST) === json) return null;
-  writeFileSync(LIST, json);
-  return `The licences in the app were out of date. Look at the new ${LIST}, commit it and build again.`;
+  const { json, problem } = problemOf(existsSync(LIST) ? read(LIST) : null, list);
+  if (problem) writeFileSync(LIST, json);
+  return problem;
 }
 
 let problem: string | null;
