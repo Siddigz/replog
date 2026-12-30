@@ -8,7 +8,7 @@ import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
 import { listGyms, placeOf, withoutHome } from './gyms';
 import type { Gym } from './gyms';
-import { KINDS, capital, listText, machineNamer, musclesText } from './names';
+import { capital, kindText, listText, machineNamer, musclesText } from './names';
 
 export interface Query {
   text: string;
@@ -105,7 +105,7 @@ export async function find(
       const isElsewhere = onlyHere && gymId !== null && !isHomeEmpty && !here;
       if (isElsewhere && !wanted) return;
       const { title, type } = nameOf(name, machineId);
-      const what = type ?? (chosen.length === 0 ? musclesText({ primary, secondary: [] }) : KINDS.find(({ key }) => key === kind)!.text);
+      const what = type ?? (chosen.length === 0 ? musclesText({ primary, secondary: [] }) : kindText(kind));
       const last = lastDone.get(machineId ?? exerciseId);
       rows.push({
         found: {

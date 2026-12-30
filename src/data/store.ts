@@ -1,4 +1,4 @@
-import { isHome } from '../core/home';
+import { gymName, isHome } from '../core/home';
 import { byName } from '../core/names';
 import type { Candidate, DoneExercise } from '../core/next';
 import { shareMuscle } from '../core/suggest';
@@ -112,6 +112,8 @@ export interface Store {
    */
   hideAt(exerciseId: string, machineId: string | null, gymId: string): Promise<HiddenRow[]>;
   undoHide(hidden: HiddenRow[]): Promise<void>;
+  /** Puts an exercise at a gym without a set. With the workout in progress there too, `moveWorkout` takes it along. */
+  addAt(exerciseId: string, gymId: string): Promise<void>;
   /** Whether a workout ended by itself, after 2 hours without a set. An empty one was then removed. */
   wasLeftOpen(workoutId: string): Promise<boolean>;
   setsOf(workoutId: string): Promise<LoggedSet[]>;                                         // in the order logged
@@ -173,6 +175,13 @@ interface Added {
   hidden: boolean;
 }
 
+/** What a workout in progress added to its gym. */
+interface AddedBy {
+  rows: Added[];
+  /** The exercises that `addAt` put there. */
+  exercises: string[];
+}
+
 interface Deps { now(): number; newId(): string }
 
 /** The store and the steps its calls are made of. Inside a transaction they are made again from its `tx`. */
@@ -185,12 +194,14 @@ interface Steps extends Store {
   /** What the steps above have added so far. */
   added: Added[];
   takeBack(old: Added[]): Promise<void>;
-  readAdded(workoutId: string): Promise<Added[]>;
-  saveAdded(workoutId: string, rows: Added[]): Promise<void>;
+  noteAdded(table: Added['table'], id: string, hidden?: boolean): Promise<void>;
+  makeAvailable(exerciseId: string, gymId: string): Promise<void>;
+  readAdded(workoutId: string): Promise<AddedBy>;
+  saveAdded(workoutId: string, by: AddedBy): Promise<void>;
 }
 
 export function createStore(db: Db, deps: Deps): Store {
-  const { write, useAt, added, takeBack, readAdded, saveAdded, ...store } = createSteps(db, deps);
+  const { write, useAt, added, takeBack, noteAdded, makeAvailable, readAdded, saveAdded, ...store } = createSteps(db, deps);
   return store;
 }
 
@@ -466,13 +477,13 @@ function createSteps(db: Db, deps: Deps): Steps {
   }
 
   // What the workout in progress has added is kept on this phone only, for the last workout that added something.
-  async function readAdded(workoutId: string): Promise<Added[]> {
+  async function readAdded(workoutId: string): Promise<AddedBy> {
     const [row] = await db.all<{ value: string }>("SELECT value FROM local WHERE key = 'added'");
-    const last: { workoutId: string; rows: Added[] } | null = row ? JSON.parse(row.value) : null;
-    return last?.workoutId === workoutId ? last.rows : [];
+    const last: { workoutId: string; rows: Added[]; exercises?: string[] } | null = row ? JSON.parse(row.value) : null;
+    return last?.workoutId === workoutId ? { rows: last.rows, exercises: last.exercises ?? [] } : { rows: [], exercises: [] };
   }
-  const saveAdded = (workoutId: string, rows: Added[]): Promise<void> => db.run(
-    "INSERT OR REPLACE INTO local (key, value) VALUES ('added', ?)", [JSON.stringify({ workoutId, rows })]);
+  const saveAdded = (workoutId: string, by: AddedBy): Promise<void> => db.run(
+    "INSERT OR REPLACE INTO local (key, value) VALUES ('added', ?)", [JSON.stringify({ workoutId, ...by })]);
 
   // A gym can be deleted on another phone during a workout there.
   const liveGym = 'CASE WHEN EXISTS (SELECT 1 FROM gyms g WHERE g.id = w.gym_id AND g.deleted = 1) THEN NULL ELSE w.gym_id END';
@@ -490,6 +501,8 @@ function createSteps(db: Db, deps: Deps): Steps {
     useAt,
     added,
     takeBack,
+    noteAdded,
+    makeAvailable,
     readAdded,
     saveAdded,
     put,
@@ -516,7 +529,10 @@ function createSteps(db: Db, deps: Deps): Steps {
           }
         }
         const machineId = await useAt({ ...set, usesMachine: usesMachines(exercise.kind) }, await gymOf(set.workoutId));
-        if (added.length > 0) await saveAdded(set.workoutId, [...await readAdded(set.workoutId), ...added]);
+        if (added.length > 0) {
+          const before = await readAdded(set.workoutId);
+          await saveAdded(set.workoutId, { ...before, rows: [...before.rows, ...added] });
+        }
 
         const [{ position }] = await tx.all<{ position: number }>(
           'SELECT COALESCE(MAX(position) + 1, 0) AS position FROM sets WHERE workout_id = ?', [set.workoutId]);
@@ -530,7 +546,7 @@ function createSteps(db: Db, deps: Deps): Steps {
 
     moveWorkout(workoutId, gymId) {
       return db.transaction(async (tx) => {
-        const { get, put, write, useAt, added, takeBack, readAdded, saveAdded } = createSteps(tx, deps);
+        const { get, put, write, useAt, added, takeBack, machinesAt, makeAvailable, readAdded, saveAdded } = createSteps(tx, deps);
         const workout = await get<{ gym_id: string | null }>('workouts', workoutId);
         if (!workout) throw new Error(`No workout ${workoutId}`);
         if (workout.gym_id === gymId) return;
@@ -551,8 +567,17 @@ function createSteps(db: Db, deps: Deps): Steps {
           if (deleted) await write('sets', { id, machine_id: now, deleted }, 0);
           else await put('sets', { id, machine_id: now });
         }
-        await takeBack(old);
-        await saveAdded(workoutId, added);
+        const exercises: string[] = [];
+        for (const id of old.exercises) {
+          // One that was hidden since, or has a machine there by now, stays as it is.
+          const link = { exercise_id: id, gym_id: workout.gym_id };
+          if (!(await get<{ available: number }>('exercise_gyms', pairId('exercise_gyms', link)!))?.available) continue;
+          if ((await machinesAt(id, workout.gym_id)).length > 0) continue;
+          await makeAvailable(id, gymId);
+          exercises.push(id);
+        }
+        await takeBack(old.rows);
+        await saveAdded(workoutId, { rows: added, exercises });
       });
     },
 
@@ -577,13 +602,13 @@ function createSteps(db: Db, deps: Deps): Steps {
     },
 
     async machineNames() {
-      const links = await db.all<{ machine_id: string; name: string }>(
-        `SELECT l.machine_id, g.name FROM machine_gyms l JOIN gyms g ON g.id = l.gym_id
+      const links = await db.all<{ machine_id: string; id: string; name: string }>(
+        `SELECT l.machine_id, g.id, g.name FROM machine_gyms l JOIN gyms g ON g.id = l.gym_id
          WHERE l.deleted = 0 AND g.deleted = 0 ORDER BY g.rowid`);
       const names = new Map<string, MachineName>();
       for (const { end, machines } of new Set((await machineGroups(db)).values())) {
         const ids = machines.map(({ id }) => id);
-        const gyms = [...new Set(links.filter((link) => ids.includes(link.machine_id)).map(({ name }) => name))];
+        const gyms = [...new Set(links.filter((link) => ids.includes(link.machine_id)).map(gymName))];
         for (const id of ids) names.set(id, { id: end.id, name: end.name, gyms, deleted: end.deleted === 1 });
       }
       return names;
@@ -658,6 +683,21 @@ function createSteps(db: Db, deps: Deps): Steps {
         await write('exercise_gyms', { ...link, available: 0 }, Math.max(deps.now(), lastSet));
         await note('exercise_gyms', linkId, before && { available: before.available });
         return hidden;
+      });
+    },
+
+    addAt(exerciseId, gymId) {
+      return db.transaction(async (tx) => {
+        const { get, put, openWorkout, noteAdded, added, readAdded, saveAdded } = createSteps(tx, deps);
+        const link = { exercise_id: exerciseId, gym_id: gymId };
+        const held = await get<{ available: number }>('exercise_gyms', pairId('exercise_gyms', link)!);
+        if (held?.available) return;
+        const id = await put('exercise_gyms', { ...link, available: 1 });
+        const open = await openWorkout();
+        if (open?.gym_id !== gymId) return;
+        await noteAdded('exercise_gyms', id, held?.available === 0);
+        const before = await readAdded(open.id);
+        await saveAdded(open.id, { rows: [...before.rows, ...added], exercises: [...before.exercises, exerciseId] });
       });
     },
 

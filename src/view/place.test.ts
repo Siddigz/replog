@@ -1,10 +1,11 @@
 // Home, a place to train without a gym, on every screen that shows a place.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { HOME } from '../core/home';
+import type { Kind } from '../core/types';
 import type { LogSet } from '../data/store';
-import { exportJson, importJson } from '../data/transfer';
+import { exportCsv, exportJson, importJson } from '../data/transfer';
 import { readExercise } from './exercise';
-import { addExercise } from './exerciseSettings';
+import { addExercise, readExerciseSettings } from './exerciseSettings';
 import { find, nothingText, readPlace } from './find';
 import type { Query } from './find';
 import { inOrder, readGym, tick, untick } from './gymList';
@@ -141,6 +142,17 @@ describe('what Home has', () => {
     const id = await addExercise(test.store, { name: 'Towel Row', kind: 'other', muscles: ['lats'] }, HOME.id);
     expect(await has(HOME.id)).toEqual([id]);
   });
+
+  it('is an exercise that was there already and is added again', async () => {
+    const add = (gymId: string) => addExercise(test.store, { name: 'curl', kind: 'dumbbell', muscles: ['biceps'] }, gymId);
+    expect(await add(gym)).toBe('curl');
+    expect(await has(HOME.id)).toEqual([]);
+    expect(await add(HOME.id)).toBe('curl');
+    expect(await has(HOME.id)).toEqual(['curl']);
+    await test.store.hideAt('curl', null, HOME.id);
+    await add(HOME.id);
+    expect(await has(HOME.id)).toEqual(['curl']);
+  });
 });
 
 describe('moving a workout in progress', () => {
@@ -162,6 +174,61 @@ describe('moving a workout in progress', () => {
     expect(await has(HOME.id)).toEqual(fromHome ? ['curl', 'row'] : []);
     expect(await test.store.machinesAt('row', to)).toEqual([]);
   });
+
+  describe('takes along an exercise made at Home', () => {
+    let gym: string;
+    const make = (name: string, kind: Kind) => addExercise(test.store, { name, kind, muscles: ['lats'] }, HOME.id);
+    const move = (to: string) => chooseGym(test.store, to, NOW);
+    beforeEach(async () => {
+      gym = await addGym(test.store, 'Gym A', NOW);
+      await goHome();
+    });
+
+    it.each<Kind>(['other', 'cable'])('without a set, and back (%s)', async (kind) => {
+      await startWorkout(test.store, NOW, ZONE);
+      const id = await make('Towel Row', kind);
+      await move(gym);
+      expect(await has(HOME.id)).toEqual([]);
+      expect(await has(gym)).toContain(id);
+      await move(HOME.id);
+      expect(await has(HOME.id)).toEqual([id]);
+      expect((await has(gym)).includes(id)).toBe(kind === 'other');
+    });
+
+    it('with a set too', async () => {
+      const workoutId = await startWorkout(test.store, NOW, ZONE);
+      const id = await make('Towel Row', 'other');
+      await log(workoutId, id);
+      await move(gym);
+      expect(await has(HOME.id)).toEqual([]);
+      await move(HOME.id);
+      expect(await has(HOME.id)).toEqual([id]);
+    });
+
+    it('that the gym has already', async () => {
+      await tick(test.store, of('row'), gym);
+      await startWorkout(test.store, NOW, ZONE);
+      expect(await make('Cable Row', 'cable')).toBe('row');
+      await move(gym);
+      expect(await has(HOME.id)).toEqual([]);
+      await move(HOME.id);
+      expect(await has(HOME.id)).toEqual(['row']);
+      expect(await has(gym)).toContain('row');
+    });
+
+    it('but not one that was hidden, has a machine there, or was made without a workout', async () => {
+      const before = await make('Rope Row', 'cable');
+      await startWorkout(test.store, NOW, ZONE);
+      const hidden = await make('Towel Row', 'cable');
+      await test.store.hideAt(hidden, null, HOME.id);
+      const type = await make('Band Row', 'cable');
+      await test.store.put('machines', { id: 'h', exercise_id: type, name: 'Door Cable' });
+      await tick(test.store, of(type, 'h'), HOME.id);
+      await move(gym);
+      expect(await has(gym)).toEqual(['bench', 'curl', 'pushUp']);
+      expect(await has(HOME.id)).toEqual([before, type].sort());
+    });
+  });
 });
 
 describe('the page of Home', () => {
@@ -169,15 +236,15 @@ describe('the page of Home', () => {
 
   it('lists every exercise, its own first, and keeps them in place while it is open', async () => {
     const { yours, others } = await list();
-    expect(titles(yours)).toEqual(['Bench', 'Curl', 'Cable Row', 'Push-up']);
+    expect(titles(yours)).toEqual(['Push-up', 'Curl', 'Bench', 'Cable Row']);
     expect([others, yours.some(({ on }) => on)]).toEqual([[], false]);
     const { order } = inOrder(yours, [], HOME.id);
     await tick(test.store, of('row'), HOME.id);
     await tick(test.store, of('pushUp'), HOME.id);
     const rows: GymRow[] = (await list()).yours;
     expect(rows.map(({ title, on }) => [title, on]))
-      .toEqual([['Cable Row', true], ['Push-up', true], ['Bench', false], ['Curl', false]]);
-    expect(titles(inOrder(rows, order, HOME.id).rows)).toEqual(['Bench', 'Curl', 'Cable Row', 'Push-up']);
+      .toEqual([['Push-up', true], ['Cable Row', true], ['Curl', false], ['Bench', false]]);
+    expect(titles(inOrder(rows, order, HOME.id).rows)).toEqual(['Push-up', 'Curl', 'Bench', 'Cable Row']);
     expect(titles((await list('push up')).yours)).toEqual(['Push-up']);
   });
 
@@ -187,10 +254,33 @@ describe('the page of Home', () => {
       await test.store.put('machines', { id, exercise_id: 'row', name });
       expect(await tick(test.store, of('row', id), gymId)).toBe('done');
     }
-    expect(titles((await list()).yours)).toEqual(['Door Cable', 'Bench', 'Curl', 'Push-up']);
+    expect(titles((await list()).yours)).toEqual(['Door Cable', 'Push-up', 'Curl', 'Bench']);
     // One that was taken out can be ticked again.
     await untick(test.store, of('row', 'h'), HOME.id);
     expect((await list('door')).yours).toMatchObject([{ machineId: 'h', on: false }]);
+  });
+
+  it('starts with body weight and dumbbells, each by how common they are', async () => {
+    for (const [id, name, kind, common] of [
+      ['dip', 'Dip', 'bodyweight', 6], ['press', 'Press', 'dumbbell', 5], ['band', 'Band Row', 'other', 0],
+    ] as const) await test.store.put('exercises', { id, name, kind, common, primary_muscles: '["chest"]' });
+    expect(titles((await list()).yours)).toEqual(['Push-up', 'Dip', 'Curl', 'Press', 'Band Row', 'Bench', 'Cable Row']);
+  });
+
+  it('tells a type apart from a machine of another type with its name', async () => {
+    await test.store.put('exercises', { id: 'pulldown', name: 'Lat Pulldown', kind: 'cable', common: 5, everywhere: 0, primary_muscles: '["lats"]' });
+    await test.store.put('machines', { id: 'h', exercise_id: 'pulldown', name: 'Cable Row' });
+    await tick(test.store, of('pulldown', 'h'), HOME.id);
+    expect((await list('cable row')).yours).toMatchObject([
+      { machineId: 'h', title: 'Cable Row', apart: 'no sets yet' }, { exerciseId: 'row', machineId: null, title: 'Cable Row', apart: 'cable' },
+    ]);
+  });
+
+  it('tells an own exercise apart from another kind with its name', async () => {
+    const own = await addExercise(test.store, { name: 'Cable Row', kind: 'machine', muscles: ['lats'] }, HOME.id);
+    expect((await list('cable row')).yours).toMatchObject([
+      { exerciseId: own, machineId: null, apart: 'machine' }, { exerciseId: 'row', machineId: null, apart: 'cable' },
+    ]);
   });
 });
 
@@ -238,6 +328,20 @@ describe('the words', () => {
     await tick(test.store, of('row', 'h'), HOME.id);
     const asked = await tick(test.store, of('row', 'h'), gym);
     expect(asked !== 'done' && sameTitle(asked.ask)).toBe('Same machine as at Home?');
+  });
+
+  it('call it Home, whatever name its row has', async () => {
+    await test.store.put('gyms', { id: HOME.id, name: 'Garage' });
+    await goHome();
+    const id = await startWorkout(test.store, NOW, ZONE);
+    await log(id, 'row');
+    expect(await listGyms(test.store)).toEqual([HOME]);
+    expect((await list()).name).toBe('Home');
+    expect(await workout(id)).toMatchObject({ gymName: 'Home' });
+    expect([...(await test.store.machineNames()).values()]).toMatchObject([{ gyms: ['Home'] }]);
+    expect(await readExerciseSettings(test.store, { ...of('curl'), gymId: HOME.id })).toMatchObject({ gymName: 'Home' });
+    const csv = await exportCsv(test.db);
+    expect([csv.includes('Home'), csv.includes('Garage')]).toEqual([true, false]);
   });
 });
 

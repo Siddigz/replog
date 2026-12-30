@@ -9,6 +9,7 @@ export const KINDS: { key: Kind; text: string }[] = [
   { key: 'barbell', text: 'Barbell' }, { key: 'dumbbell', text: 'Dumbbell' }, { key: 'machine', text: 'Machine' },
   { key: 'cable', text: 'Cable' }, { key: 'bodyweight', text: 'Body weight' }, { key: 'other', text: 'Other' },
 ];
+export const kindText = (kind: Kind): string => KINDS.find(({ key }) => key === kind)!.text;
 
 /** "a, b and c" */
 export function listText(words: readonly string[], last: 'and' | 'or' = 'and'): string {

@@ -1,5 +1,5 @@
 // The settings of an exercise and of a machine, and adding an exercise.
-import { isHome } from '../core/home';
+import { HOME, gymName, isHome } from '../core/home';
 import { STEPS, setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
 import type { Kind, Measure, Muscle, Unit } from '../core/types';
@@ -92,7 +92,7 @@ async function readCurrent(store: Store, { exerciseId, machineId: given, gymId }
 
   const app = settings(store);
   const [gym, unit, usualRest, sets] = await Promise.all([
-    gymId === null ? null : store.get<{ name: string }>('gyms', gymId), app.get('unit'), app.get('restSeconds'), store.everySetOf(exerciseId),
+    gymId === null ? null : store.get<{ id: string; name: string }>('gyms', gymId), app.get('unit'), app.get('restSeconds'), store.everySetOf(exerciseId),
   ]);
   const loaded = await loadedSets(store, sets, { exerciseId, machineId: machine?.id ?? null, kind: exercise.kind }, onMachine, names);
   // It is read as if plates were shown, to know the empty weight before they are.
@@ -101,7 +101,7 @@ async function readCurrent(store: Store, { exerciseId, machineId: given, gymId }
   return {
     exercise, machine, loaded,
     view: {
-      exerciseName: exercise.name, gymName: gym?.name ?? null, onMachine, name: machine?.name ?? null, note: machine?.note ?? exercise.note ?? '', measure,
+      exerciseName: exercise.name, gymName: gym && gymName(gym), onMachine, name: machine?.name ?? null, note: machine?.note ?? exercise.note ?? '', measure,
       rest: rest === USUAL_REST ? usualRest : rest, usualRest, reps: { min: exercise.rep_min, max: exercise.rep_max },
       unit: setup.unit, step: setup.step, plates: (machine?.plates ?? exercise.plates) === 1, emptyWeight: setup.emptyWeight ?? 0,
       // A barbell always had one, which its plates were counted with.
@@ -189,7 +189,7 @@ async function changeKind(store: Store, { exerciseId, gymId }: SettingsOf, kind:
   if (gymId !== null) await store.put('exercise_gyms', { exercise_id: exerciseId, gym_id: gymId, available: 1 });
 }
 
-/** Adds one, on the list of this gym. One with the same name and kind that is already there is given instead. */
+/** Adds one, on the list of this gym. One with the same name and kind that is already there is given instead, and at Home goes on its list. */
 export function addExercise(
   store: Store, { name, kind, muscles }: { name: string; kind: Kind; muscles: Muscle[] }, gymId: string | null,
 ): Promise<string> {
@@ -199,13 +199,11 @@ export function addExercise(
     if (muscles.length === 0) throw new Error('An exercise needs a main muscle');
     const same = (await inside.list<{ id: string; name: string; kind: Kind }>('exercises'))
       .find((one) => one.kind === kind && one.name.toLowerCase() === wanted.toLowerCase());
-    if (same) return same.id;
-    const id = await inside.put('exercises', {
+    const id = same?.id ?? await inside.put('exercises', {
       name: wanted, kind, primary_muscles: JSON.stringify(muscles), custom: 1, everywhere: usesMachines(kind) ? 0 : 1,
     });
-    if (gymId !== null && (usesMachines(kind) || isHome(gymId))) {
-      await inside.put('exercise_gyms', { exercise_id: id, gym_id: gymId, available: 1 });
-    }
+    if (isHome(gymId)) await inside.addAt(id, HOME.id);
+    else if (gymId !== null && !same && usesMachines(kind)) await inside.put('exercise_gyms', { exercise_id: id, gym_id: gymId, available: 1 });
     return id;
   });
 }

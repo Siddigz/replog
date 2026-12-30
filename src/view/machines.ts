@@ -1,4 +1,5 @@
 // Which machine an exercise is done on, and the questions about it.
+import { gymName } from '../core/home';
 import type { LocalDate, Unit } from '../core/types';
 import type { Machine } from '../data/machines';
 import { isMadeByUse } from '../data/store';
@@ -83,13 +84,13 @@ export async function readMachines(
 ): Promise<{ all: MachineOption[]; known: number }> {
   const here = await store.machinesAt(exerciseId, gymId);
   const old = gymId === null ? [] : (await store.machinesAt(exerciseId, null)).filter(isOld);
-  const gym = gymId === null ? null : await store.get<{ name: string }>('gyms', gymId);
+  const gym = gymId === null ? null : await store.get<{ id: string; name: string }>('gyms', gymId);
   const twins = sameNames([...here, ...old].map(({ name }) => name ?? ''));
   const options = await Promise.all([...here, ...old].map(async (machine): Promise<MachineOption> => {
     const { id, name } = machine;
     const parts = old.includes(machine) ? ['from FitNotes'] : [];
     if (twins.has(plain(name ?? ''))) {
-      parts.push(await apartText(store, { exerciseId, machineId: id }, names.get(id)!.gyms.filter((other) => other !== gym?.name), unit));
+      parts.push(await apartText(store, { exerciseId, machineId: id }, names.get(id)!.gyms.filter((other) => !gym || other !== gymName(gym)), unit));
     }
     return { id, name: name ?? 'Without a name', detail: capital(parts.join(', ')) || null };
   }));

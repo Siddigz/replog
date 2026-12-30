@@ -12,7 +12,7 @@ import {
   answerSame, apartText, askAbout, askSame, differentAt, differentId, isOld, placeAt, sameNames, settingsOf,
 } from './machines';
 import type { Of, SameQuestion } from './machines';
-import { capital, listText, plain } from './names';
+import { capital, kindText, listText, plain } from './names';
 import { Refused } from './refused';
 import { settings } from './settings';
 
@@ -134,11 +134,19 @@ export async function readGym(
     const isType = own.length === 0 || isMarked;
     if (matches(name) && (usesMachines(kind) || atHome ? isType : wanted)) (atHome ? yours : others).push(row(null, {}));
   }
-  // At Home the rest stays in the order of how common it is.
-  yours.sort((a, b) => Number(b.on) - Number(a.on) || (atHome ? 0 : byName(a.title, b.title) || byName(a.elsewhere.join(), b.elsewhere.join())));
+  const kinds = new Map(exercises.map(({ id, kind }) => [id, kind]));
+  // At Home what needs the least comes first, and stays in the order of how common it is.
+  const homeOrder = ({ exerciseId }: GymRow): number => {
+    const kind = kinds.get(exerciseId);
+    return kind === 'bodyweight' ? 0 : kind === 'dumbbell' ? 1 : 2;
+  };
+  yours.sort((a, b) => Number(b.on) - Number(a.on) || (atHome ? homeOrder(a) - homeOrder(b) : byName(a.title, b.title) || byName(a.elsewhere.join(), b.elsewhere.join())));
   const twins = sameNames(yours.map(({ title }) => title));
   const unit = await settings(store).get('unit');
-  for (const one of yours) if (twins.has(plain(one.title))) one.apart = await apartText(store, one, one.elsewhere, unit);
+  for (const one of yours.filter(({ title }) => twins.has(plain(title)))) {
+    // Without a machine it is an exercise at Home, and another one with its name is of another kind.
+    one.apart = one.machineId === null ? kindText(kinds.get(one.exerciseId)!).toLowerCase() : await apartText(store, one, one.elsewhere, unit);
+  }
   return { name: gym.name, yours, others };
 }
 

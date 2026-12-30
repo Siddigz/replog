@@ -1,4 +1,5 @@
 // Writes everything the app stores to a file, reads such a file back, and merges rows from elsewhere.
+import { gymName } from '../core/home';
 import type { Db, SqlValue } from './db';
 import { machineGroups } from './machines';
 import { reviveUsed } from './revive';
@@ -189,7 +190,7 @@ function field(value: SqlValue): string {
 /** One line for each set, as described by RFC 4180. */
 export async function exportCsv(db: Db): Promise<string> {
   const sets = await db.all<Record<string, SqlValue>>(
-    `SELECT w.id AS workout, s.exercise_id AS exerciseId, w.date, g.name AS gym, e.name AS exercise,
+    `SELECT w.id AS workout, s.exercise_id AS exerciseId, w.date, w.gym_id AS gymId, g.name AS gym, e.name AS exercise,
        s.machine_id AS machineId, s.weight, s.unit, s.reps, s.seconds
      FROM sets s
      JOIN workouts w ON w.id = s.workout_id
@@ -206,7 +207,8 @@ export async function exportCsv(db: Db): Promise<string> {
     const number = (counted.get(key) ?? 0) + 1;
     counted.set(key, number);
     const machine = machines.get(String(set.machineId))?.end.name ?? null;
-    return [set.date, set.gym, set.exercise, machine, number, set.weight, set.unit, set.reps, set.seconds]
+    const gym = set.gym === null ? null : gymName({ id: String(set.gymId), name: String(set.gym) });
+    return [set.date, gym, set.exercise, machine, number, set.weight, set.unit, set.reps, set.seconds]
       .map(field).join(',');
   });
   return ['date,gym,exercise,machine,set,weight,unit,reps,seconds', ...lines].map((line) => `${line}\r\n`).join('');

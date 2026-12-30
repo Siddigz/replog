@@ -1,4 +1,4 @@
-import { HOME, isHome } from '../core/home';
+import { HOME, gymName, isHome } from '../core/home';
 import type { Store } from '../data/store';
 import { plain } from './names';
 import { closeStaleWorkouts } from './openWorkout';
@@ -9,7 +9,7 @@ export interface Gym { id: string; name: string }
 
 /** With Home as the last one, once it was chosen. */
 export async function listGyms(store: Store): Promise<Gym[]> {
-  const all = (await store.list<Gym>('gyms')).map(({ id, name }) => ({ id, name }));
+  const all = (await store.list<Gym>('gyms')).map((gym) => ({ id: gym.id, name: gymName(gym) }));
   return [...withoutHome(all), ...all.filter(({ id }) => isHome(id))];
 }
 

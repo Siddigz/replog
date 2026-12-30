@@ -6,7 +6,7 @@ import { addedText, undoEmptyWeight } from '../view/emptyWeight';
 import { wordsAt } from '../view/gyms';
 import { bringBack } from '../view/joining';
 import { UNNAMED } from '../view/machines';
-import { KINDS, capital } from '../view/names';
+import { KINDS, capital, kindText } from '../view/names';
 import { formatNumber } from '../view/numbers';
 import { bringBackExercise } from '../view/ownExercise';
 import { useApp } from './app';
@@ -248,7 +248,7 @@ export function ExerciseSettingsSheet(
         </>
       )}
       {shown.canChangeKind && !isTimed && (
-        <Row title="Kind of exercise" value={KINDS.find(({ key }) => key === shown.kind)!.text} onPress={() => setPage('kind')} />
+        <Row title="Kind of exercise" value={kindText(shown.kind)} onPress={() => setPage('kind')} />
       )}
       {gymName && machineId !== UNNAMED && (
         <Row title={wordsAt(gymId).notHere} onPress={hide} />
