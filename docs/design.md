@@ -38,6 +38,7 @@ consistently and lifting heavier over time.
 | Tapping the body figure | Counts for the closest muscle | Only an exact hit: some muscles are smaller than a fingertip |
 | Muscle groups | Five on screen, tracked one by one underneath | Biceps and triceps apart: too much to read. Tracking only five: a triceps day would count for biceps |
 | Today's focus | Optional buttons such as Push, Pull and Legs | Saved routines: setup to keep up to date, and machines differ between gyms |
+| Name of an earlier workout | The type that was chosen, or else what was done when that is clear | Always "Workout" without a choice: says little in a list. A name for every one: wrong on mixed days |
 | Days on a suggestion | Since the muscles it was picked for were trained, as the reason for it | Since that exercise was done: it did not say why it was offered |
 | What to suggest | What the owner does or added, for the muscles that rested longest for what is usual | Everything the gym has: it offered exercises never done. Only days of rest: small muscles came before chest and back |
 | Muscles that are due | Chosen first once past their usual days, though a card for chest, back, legs or shoulders stays above an arm | The score alone: the lower back never came up in eight weeks |

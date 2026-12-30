@@ -224,6 +224,61 @@ describe('the list', () => {
   });
 });
 
+describe('the name of a workout without a type', () => {
+  const PUSH = [{ weight: 100 }, { exercise: 'overhead' }, { exercise: 'dip' }];
+  const place = async (id: string) => {
+    const { date } = (await test.store.get<{ date: string }>('workouts', id))!;
+    const { rows } = await list();
+    const sessions = await readPast(test.store, { limit: 30, of: { exerciseId: 'overhead', machineId: null } }, NOW, ZONE);
+    const names = [
+      (await day(date, id)).workouts[0].place, rows.find(({ workoutId }) => workoutId === id)!.place.split(',')[0],
+      sessions.rows.find(({ workoutId }) => workoutId === id)!.place.split(',')[0],
+    ];
+    expect(new Set(names).size).toBe(1);
+    return names[0];
+  };
+
+  beforeEach(async () => {
+    await exercise('bench', 'barbell');
+    await exercise('overhead', 'barbell', { primary_muscles: '["shoulders"]' });
+    await exercise('dip', 'bodyweight', { primary_muscles: '["triceps"]' });
+    await exercise('squat', 'barbell', { primary_muscles: '["quadriceps"]' });
+  });
+
+  it('comes from what was done, on the day and in both lists', async () => {
+    await past('w', '2026-03-02 18:00', PUSH);
+    expect(await place('w')).toBe('Push day at Gym A');
+    await past('home', '2026-03-01 18:00', PUSH, { gym_id: HOME.id });
+    expect(await place('home')).toBe('Push day at home');
+    await past('mixed', '2026-02-28 18:00', [{}, { exercise: 'overhead' }, { exercise: 'squat' }]);
+    expect(await place('mixed')).toBe('Workout at Gym A');
+  });
+
+  it('also for one from FitNotes', async () => {
+    await past('fn-w-2025-11-06', '2025-11-06 12:00', PUSH, { gym_id: null });
+    expect(await place('fn-w-2025-11-06')).toBe('Push day from FitNotes');
+  });
+
+  it('is the type that was chosen, whatever was done', async () => {
+    await past('w', '2026-03-02 18:00', PUSH, { focus: 'legs' });
+    expect(await place('w')).toBe('Leg day at Gym A');
+  });
+
+  it('follows a correction of the sets, and is not stored', async () => {
+    await past('w', '2026-03-02 18:00', [...PUSH, { exercise: 'squat' }]);
+    expect(await place('w')).toBe('Workout at Gym A');
+    await deletePastSet(test.store, 'w-3');
+    expect(await place('w')).toBe('Push day at Gym A');
+    expect((await test.store.get<{ focus: string | null }>('workouts', 'w'))!.focus ?? null).toBeNull();
+  });
+
+  it('counts an exercise on two machines once', async () => {
+    for (const id of ['m', 'n']) await test.store.put('machines', { id, exercise_id: 'press', name: `Press ${id}` });
+    await past('w', '2026-03-02 18:00', [{ exercise: 'press', machine: 'm' }, { exercise: 'press', machine: 'n' }, { exercise: 'overhead' }]);
+    expect(await place('w')).toBe('Workout at Gym A');
+  });
+});
+
 describe('what a tap on the map opens', () => {
   // Days of 20 with 4 between them: the middle of the first is at 10.
   const SIZE = { width: 12 * 24 - 4, cell: 20, gap: 4 };

@@ -1,10 +1,11 @@
 // Looking back at earlier workouts, and correcting them.
 import { daysBetween, mondayOf, toLocal } from '../core/dates';
+import { dayType } from '../core/dayType';
 import { DEFAULT_STEP, setupFor } from '../core/setup';
 import type { ExerciseSetup, Setup } from '../core/setup';
-import type { LocalDate } from '../core/types';
+import type { LocalDate, Muscle } from '../core/types';
 import type { Machine } from '../data/machines';
-import type { PastWorkout } from '../data/past';
+import type { DoneIn, PastWorkout } from '../data/past';
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
 import { amountText, inUnit } from './amounts';
@@ -30,10 +31,17 @@ const longDate = (date: LocalDate, today: LocalDate): string => `${DAY_NAMES[day
 export const lengthOf = ({ imported, since, ended_at: end }: PastWorkout): number | null =>
   (imported ? null : minutesSince(since, end));
 
-/** Such as "Push day at Gym A". */
-function placeText({ gym_id: gymId, focus, imported }: PastWorkout, gyms: Gym[]): string {
-  if (imported && gymId === null) return 'Workout from FitNotes';
-  return dayText({ gymId, focus, gymName: gyms.find(({ id }) => id === gymId)?.name ?? null });
+/**
+ * Such as "Push day at Gym A". Without a type that was chosen, it is named after what was done when that is clear. This
+ * is worked out each time, so that a correction of the sets also corrects the name.
+ */
+function placeText({ id, gym_id: gymId, focus: chosen, imported }: PastWorkout, gyms: Gym[], done: DoneIn[], primaryOf: (exerciseId: string) => readonly Muscle[]): string {
+  // On two machines it is still one exercise.
+  const sets = new Map<string, number>();
+  for (const one of done) if (one.workoutId === id) sets.set(one.exerciseId, (sets.get(one.exerciseId) ?? 0) + one.sets);
+  const focus = chosen ?? dayType([...sets].map(([exerciseId, count]) => ({ primary: primaryOf(exerciseId), sets: count })));
+  const day = dayText({ gymId, focus, gymName: gyms.find((gym) => gym.id === gymId)?.name ?? null });
+  return imported && gymId === null ? `${day} from FitNotes` : day;
 }
 
 export interface PastExercise extends DoneExercise { sets: TodaySet[]; setup: Setup }
@@ -55,6 +63,8 @@ export async function readDay(
     listGyms(store), store.candidates(), store.machineNames(), settings(store).get('unit'),
   ]);
   const exercises = new Map(all.map((exercise) => [exercise.id, exercise]));
+  const doneIn = await store.doneIn({ workoutIds: workouts.map(({ id }) => id) });
+  const primaryOf = (id: string) => exercises.get(id)?.primary ?? [];
 
   async function withSetup(done: DoneExercise): Promise<PastExercise> {
     const [exercise, machine] = await Promise.all([
@@ -75,7 +85,7 @@ export async function readDay(
     workouts: await Promise.all(workouts.reverse().map(async (workout) => {
       const done = await readDone(store, await store.setsOf(workout.id), { beforeWorkoutId: workout.id }, { exercises, machines });
       return {
-        id: workout.id, place: placeText(workout, gyms), minutes: lengthOf(workout), exercises: await Promise.all(done.map(withSetup)),
+        id: workout.id, place: placeText(workout, gyms, doneIn, primaryOf), minutes: lengthOf(workout), exercises: await Promise.all(done.map(withSetup)),
       };
     })),
   };
@@ -97,11 +107,12 @@ export async function readPast(
 ): Promise<{ title: string; rows: PastRow[]; hasMore: boolean }> {
   const today = toLocal(now, timeZone).date;
   const [gyms, exercises, machines, defaultUnit] = await Promise.all([
-    listGyms(store), store.list<ExerciseSetup & { name: string }>('exercises'), store.machineNames(), settings(store).get('unit'),
+    listGyms(store), store.list<ExerciseSetup & { name: string; primary_muscles: string }>('exercises'), store.machineNames(), settings(store).get('unit'),
   ]);
-  const names = new Map(exercises.map(({ id, name }) => [id, name]));
+  const known = new Map(exercises.map((one) => [one.id, one]));
+  const primaryOf = (id: string): Muscle[] => JSON.parse(known.get(id)?.primary_muscles ?? '[]');
   const nameOf = machineNamer(machines);
-  const titleOf = ({ exerciseId, machineId }: Of) => nameOf(names.get(exerciseId) ?? 'Deleted exercise', machineId).title;
+  const titleOf = ({ exerciseId, machineId }: Of) => nameOf(known.get(exerciseId)?.name ?? 'Deleted exercise', machineId).title;
   const exercise = exercises.find(({ id }) => id === of?.exerciseId);
   const onMachine = usesMachines(exercise?.kind);
 
@@ -115,6 +126,7 @@ export async function readPast(
   } : page);
   const workouts = found.slice(0, limit);
 
+  const doneIn = await store.doneIn({ workoutIds: workouts.map(({ id }) => id) });
   const whats = new Map<string, string>();
   if (of) {
     const machine = of.machineId === null ? null : await store.get<Machine>('machines', of.machineId);
@@ -127,7 +139,7 @@ export async function readPast(
     }
   } else {
     const titles = new Map<string, Set<string>>();
-    for (const done of await store.doneIn({ workoutIds: workouts.map(({ id }) => id) })) {
+    for (const done of doneIn) {
       titles.set(done.workoutId, (titles.get(done.workoutId) ?? new Set()).add(titleOf(done)));
     }
     for (const [id, own] of titles) whats.set(id, [...own].join(', '));
@@ -140,7 +152,7 @@ export async function readPast(
       const minutes = lengthOf(workout);
       return {
         workoutId: id, date, title: longDate(date, today),
-        place: placeText(workout, gyms) + (minutes === null ? '' : `, ${minutes} min`), what: whats.get(id) ?? '',
+        place: placeText(workout, gyms, doneIn, primaryOf) + (minutes === null ? '' : `, ${minutes} min`), what: whats.get(id) ?? '',
       };
     }),
   };
