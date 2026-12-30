@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
 import type { TextInputInstance } from 'react-native';
 import { followValue, leave, show, startEntry, typeText } from '../view/entry';
@@ -21,10 +22,14 @@ interface StepperProps {
   start?: number;
   /** Null only while the value is null and what was typed is taken out again. Keep the new value at once. */
   onChange(value: number | null): void;
+  /** Shown in place of the label, which is still read out. */
+  caption?: string;
+  /** A choice above the label. */
+  children?: ReactNode;
 }
 
 /** A large number with minus and plus. Tapping the number opens the number keyboard. */
-export function Stepper({ label, value, unit, step, min, start, onChange }: StepperProps) {
+export function Stepper({ label, value, unit, step, min, start, onChange, caption, children }: StepperProps) {
   const input = useRef<TextInputInstance>(null);
   const [last, setEntry] = useState(() => startEntry(value));
   const [room, setRoom] = useState(0);
@@ -54,7 +59,8 @@ export function Stepper({ label, value, unit, step, min, start, onChange }: Step
 
   return (
     <View style={styles.box}>
-      <Text kind="strong" colour="quiet" lines={1}>{unit ? `${label}, ${unit}` : label}</Text>
+      {children}
+      <Text kind="strong" colour="quiet" lines={1}>{caption ?? (unit ? `${label}, ${unit}` : label)}</Text>
       <View style={styles.field}>
         <TextInput
           ref={input} value={shown} onChangeText={type} onBlur={() => setEntry(leave)}
@@ -93,7 +99,7 @@ function StepButton({ icon, label, size, style, onPress }: StepButtonProps) {
 }
 
 const styles = StyleSheet.create({
-  box: { flex: 1, alignItems: 'center', padding: 9, borderRadius: 18, backgroundColor: colours.card },
+  box: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', padding: 9, borderRadius: 18, backgroundColor: colours.card },
   // Cuts off the empty space above and below the digits, or the colour of selected text would cover the label.
   field: { alignSelf: 'stretch', height: 62, overflow: 'hidden' },
   number: {

@@ -1,0 +1,48 @@
+// The choice between added weight and help, for the exercises that have it, and how it is written.
+import { canHaveHelp } from '../core/help';
+import type { Unit } from '../core/types';
+import { formatNumber } from './numbers';
+
+/** A belt, or the assisted machine. */
+export type Side = 'added' | 'help';
+
+export interface Sides {
+  start: Side;
+  /** What was last done on the other side, or 0 with no reps. */
+  other: { weight: number; reps: number | null };
+}
+
+const loadText = (weight: number, unit: Unit): string => (
+  weight === 0 ? 'Body weight' : `${weight < 0 ? 'Help ' : '+'}${formatNumber(Math.abs(weight))} ${unit}`);
+
+/** Such as "Help 50 lb", or null for an exercise whose weight is written as a number. */
+export const loadOf = (exerciseId: string, weight: number, unit: Unit): string | null =>
+  (canHaveHelp(exerciseId) ? loadText(weight, unit) : null);
+
+const sideOf = (weight: number): Side | null => (weight < 0 ? 'help' : weight > 0 ? 'added' : null);
+
+/** Body weight alone is on the side of the last set that was on one. `sets` are all that were done, oldest first. */
+export function sidesFor(weight: number, sets: { weight: number; reps: number }[]): Sides {
+  const lastSide = sideOf(sets.findLast((set) => set.weight !== 0)?.weight ?? 0);
+  const start = sideOf(weight) ?? lastSide ?? 'added';
+  const last = sets.findLast((set) => (sideOf(set.weight) ?? start) !== start);
+  return { start, other: last ? { weight: last.weight, reps: last.reps } : { weight: 0, reps: null } };
+}
+
+/** A number as it is typed, as the weight that is saved. */
+export const signed = (side: Side, value: number): number => (side === 'help' && value > 0 ? -value : value);
+
+export interface Suggested { weight: number | null; reps: number | null; seconds: number | null; suggestedReps: number | null }
+
+/** What the boxes start with on a side. `suggestedReps` is null when the reps are only those that were in the box. */
+export function suggestedOn(
+  { startWeight, suggestion, sides }: {
+    startWeight: number | null; suggestion: { weight: number; reps: number } | { seconds: number } | null; sides: Sides | null;
+  }, side: Side | null,
+): Suggested {
+  const reps = suggestion && 'reps' in suggestion ? suggestion.reps : null;
+  const seconds = suggestion && 'seconds' in suggestion ? suggestion.seconds : null;
+  if (!sides || side === null || side === sides.start) return { weight: startWeight, reps, seconds, suggestedReps: reps };
+  const { other } = sides;
+  return { weight: other.weight, reps: other.reps ?? reps, seconds, suggestedReps: other.reps };
+}

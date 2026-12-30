@@ -17,6 +17,7 @@ import { HoldTimer } from '../../ui/HoldTimer';
 import { useKeyboardOpen } from '../../ui/keyboard';
 import { useLive } from '../../ui/live';
 import type { Live } from '../../ui/live';
+import { LoadStepper } from '../../ui/LoadStepper';
 import { MachinePicker } from '../../ui/MachinePicker';
 import { OldMachineSheet } from '../../ui/OldMachineSheet';
 import { useOnce } from '../../ui/once';
@@ -36,6 +37,8 @@ import { Toast } from '../../ui/Toast';
 import type { Message } from '../../ui/Toast';
 import { platesFor, readExercise } from '../../view/exercise';
 import type { ExerciseView, TodaySet } from '../../view/exercise';
+import { suggestedOn } from '../../view/help';
+import type { Side } from '../../view/help';
 import { deleteSet, editSet, logNext, undoDelete } from '../../view/logging';
 import type { Changed } from '../../view/logging';
 import { UNNAMED, answerSame } from '../../view/machines';
@@ -44,7 +47,7 @@ import { musclesText } from '../../view/names';
 import { scrollFor } from '../../view/scroll';
 
 /** What is in the boxes when it is not what is suggested. It counts for one set only. */
-interface Typed { key: string; weight?: number | null; reps?: number | null; seconds?: number | null }
+interface Typed { key: string; side?: Side; weight?: number | null; reps?: number | null; seconds?: number | null }
 
 /** A number typed for one machine, unit, empty weight or set must not be taken for another. */
 const keyOf = ({ machineId, setup, next }: ExerciseView): string => `${machineId} ${setup.unit} ${setup.emptyWeight ?? 0} ${next}`;
@@ -54,6 +57,7 @@ const DOUBLE_TAP_MS = 700;
 
 // The boxes, the rest timer and Log set, with the space around them.
 const BELOW_PLATES = 12 + 163 + 52 + 92;
+const SIDES = 44;
 const ABOVE_PLATES = 12;
 const SMALLEST_PLATES = 60;
 
@@ -125,17 +129,16 @@ export default function ExerciseScreen() {
 
   if (!view) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
-  const { title, setup, suggestion, today, next, muscles, reason, same } = view;
+  const { title, setup, sides, today, next, muscles, reason, same } = view;
   const key = keyOf(view);
   const own = typed?.key === key ? typed : null;
   // A setting is for one machine, so that has to be chosen first.
   const openSettings = () => setSheet(view.mustPick ? 'machine' : 'settings');
   const isHold = view.measure === 'time';
-  const suggested = {
-    weight: view.startWeight,
-    reps: suggestion && 'reps' in suggestion ? suggestion.reps : null,
-    seconds: suggestion && 'seconds' in suggestion ? suggestion.seconds : null,
-  };
+  const side = own?.side ?? sides?.start ?? null;
+  const { suggestedReps, ...suggested } = suggestedOn(view, side);
+  // Then the reason and the hint are about the other one.
+  const isOtherSide = side !== (sides?.start ?? null);
   const boxes = { ...suggested, ...own };
   const { weight, reps, seconds } = boxes;
   const type = (change: Omit<Typed, 'key'>) => setTyped({ ...own, key, ...change });
@@ -161,7 +164,7 @@ export default function ExerciseScreen() {
     setStartedAt(null);
     logNext(app.store, {
       workoutId, exerciseId: id, machineId: picked, number: next, unit: setup.unit,
-      weight: isHold ? 0 : weight!, reps: isHold ? null : reps, seconds: isHold ? seconds : null, suggestedReps: suggested.reps,
+      weight: isHold ? 0 : weight!, reps: isHold ? null : reps, seconds: isHold ? seconds : null, suggestedReps,
     }, app.now()).then((result) => {
       if (result === 'closed') over();
       else if (result === 'already') live.reload();
@@ -208,8 +211,8 @@ export default function ExerciseScreen() {
     once(async () => setPicked(await answerSame(app.store, { machineId: same.machineId, gymId, same: isSame })));
   };
 
-  const plates = isHold ? null : platesFor(setup, weight);
-  const room = Math.floor(height - top - bottom - contentHeight - ABOVE_PLATES - BELOW_PLATES - TIGHT);
+  const plates = isHold || side === 'help' ? null : platesFor(setup, weight);
+  const room = Math.floor(height - top - bottom - contentHeight - ABOVE_PLATES - BELOW_PLATES - (sides ? SIDES : 0) - TIGHT);
   const isReady = isHold ? !!seconds : weight !== null && !!reps;
 
   return (
@@ -246,11 +249,18 @@ export default function ExerciseScreen() {
                 />
               ) : (
                 <>
-                  <Stepper
-                    label={view.noWeight ? 'Added weight' : 'Weight'} unit={setup.unit} value={weight} step={setup.step} min={0}
-                    start={setup.emptyWeight ?? 0}
-                    onChange={(value) => type({ weight: value })}
-                  />
+                  {side ? (
+                    <LoadStepper
+                      side={side} weight={weight ?? 0} unit={setup.unit} step={setup.step} start={setup.emptyWeight ?? 0}
+                      onSide={(chosen) => setTyped({ key, side: chosen })} onChange={(value) => type({ weight: value })}
+                    />
+                  ) : (
+                    <Stepper
+                      label={view.noWeight ? 'Added weight' : 'Weight'} unit={setup.unit} value={weight} step={setup.step} min={0}
+                      start={setup.emptyWeight ?? 0}
+                      onChange={(value) => type({ weight: value })}
+                    />
+                  )}
                   <Stepper label="Reps" value={reps} step={1} min={1} onChange={(value) => type({ reps: value })} />
                 </>
               )}
@@ -276,7 +286,7 @@ export default function ExerciseScreen() {
         </View>
         <ExerciseAbout exerciseId={id} view={view} onNote={openSettings} onPicture={() => setSheet('picture')} />
         <SetTable
-          rows={view.rows}
+          rows={isOtherSide ? view.rows.map((row) => ({ ...row, hint: null })) : view.rows}
           onPress={(set, number) => {
             setEdited({ set, number });
             setSheet('edit');
@@ -287,7 +297,7 @@ export default function ExerciseScreen() {
             if (i === current) follow();
           }}
         />
-        {reason && <Text colour="quiet" lines={2} style={styles.reason}>{reason}</Text>}
+        {reason && !isOtherSide && <Text colour="quiet" lines={2} style={styles.reason}>{reason}</Text>}
       </Screen>
 
       <BestsSheet bests={view.bests} unit={setup.unit} name={title} reps={reps} open={sheet === 'bests'} onClose={close} />

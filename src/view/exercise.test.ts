@@ -459,9 +459,9 @@ describe('the best weights', () => {
     expect((await read('bench')).bests).toEqual({
       kind: 'weight',
       rows: [
-        { reps: 1, weight: 145, date: 'Mar 5', own: true },
-        { reps: 2, weight: 135, date: 'Dec 22, 2025', own: false },
-        { reps: 3, weight: 135, date: 'Dec 22, 2025', own: true },
+        { reps: 1, weight: 145, load: null, date: 'Mar 5', own: true },
+        { reps: 2, weight: 135, load: null, date: 'Dec 22, 2025', own: false },
+        { reps: 3, weight: 135, load: null, date: 'Dec 22, 2025', own: true },
       ],
     });
   });

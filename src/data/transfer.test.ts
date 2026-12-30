@@ -682,3 +682,20 @@ describe('exportCsv', () => {
     expect(await lines()).toEqual(["2026-03-01,'=Gym,Squat,'@Rack,1,100,lb,10,"]);
   });
 });
+
+describe('help on a pull-up, a weight below 0', () => {
+  const set = { id: 'help', workout_id: 'w1', exercise_id: 'Pullups', position: 1, weight: -52.5, unit: 'lb', reps: 8 };
+
+  it('is exported and imported as it is', async () => {
+    await fill(store);
+    await store.put('sets', set);
+    const other = await emptyDb();
+    await importJson(other, await exportJson(db));
+    expect(await one('sets', 'help', other)).toMatchObject({ weight: -52.5 });
+    expect(await exportCsv(other)).toContain(',-52.5,lb,8,');
+  });
+
+  it('is refused on any other exercise', async () => {
+    await refuses(await spoiled(({ tables }) => { tables.sets[0].weight = -5; }));
+  });
+});

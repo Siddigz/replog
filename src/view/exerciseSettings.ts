@@ -1,5 +1,6 @@
 // The settings of an exercise and of a machine, and adding an exercise.
 import { HOME, gymName, isHome } from '../core/home';
+import { canHaveHelp } from '../core/help';
 import { STEPS, canSetBar, setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
 import type { Kind, Measure, Muscle, Unit } from '../core/types';
@@ -109,7 +110,7 @@ async function readCurrent(store: Store, { exerciseId, machineId: given, gymId }
       canSetBar: canSetBar(exercise),
       // A barbell always had one, which its plates were counted with.
       asksEarlier: loaded.length > 0 && kind !== 'barbell' && !(machine?.empty_weight || exercise.bar_weight),
-      kind, canChangeKind: sets.length === 0, own: exercise.custom === 1, muscles: JSON.parse(exercise.primary_muscles) as Muscle[],
+      kind, canChangeKind: sets.length === 0 && !canHaveHelp(exerciseId), own: exercise.custom === 1, muscles: JSON.parse(exercise.primary_muscles) as Muscle[],
       sets: sets.length, machineSets: machine ? setsOn(sets, { exerciseId, machineId: machine.id }, onMachine, names).length : 0,
     },
   };
@@ -186,6 +187,7 @@ export function saveExerciseSettings(store: Store, of: SettingsOf, changes: Exer
 }
 
 async function changeKind(store: Store, { exerciseId, gymId }: SettingsOf, kind: Kind, view: ExerciseSettings): Promise<void> {
+  if (canHaveHelp(exerciseId)) throw new Error('This exercise keeps its kind');
   if (!view.canChangeKind) throw new Error('An exercise with sets keeps its kind');
   const isBar = kind === 'barbell';
   await store.put('exercises', {

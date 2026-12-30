@@ -3,11 +3,14 @@ import type { PastSession } from '../core/suggest';
 import type { Unit } from '../core/types';
 import { convert } from '../core/units';
 import type { LoggedSet } from '../data/store';
+import { loadOf } from './help';
 
 /** A set of the workout in progress. */
 export interface DoneSet {
   id: string;
   weight: number;
+  /** The weight in words, where it can be help. */
+  load: string | null;
   unit: Unit;
   reps: number | null;
   seconds: number | null;
@@ -26,8 +29,9 @@ export function withRecords(
   // The first day of an exercise has no records.
   const [knowsLifts, knowsHolds] = [lifted.some((set) => set.reps > 0), held.some((seconds) => seconds > 0)];
 
-  return sets.map(({ id, weight: saved, unit: ownUnit, reps, seconds }) => {
-    const set = { id, weight: saved ?? 0, unit: ownUnit ?? unit, reps, seconds };
+  return sets.map(({ id, exercise_id: exerciseId, weight: saved, unit: ownUnit, reps, seconds }) => {
+    const [weight, itsUnit] = [saved ?? 0, ownUnit ?? unit];
+    const set = { id, weight, load: seconds === null ? loadOf(exerciseId, weight, itsUnit) : null, unit: itsUnit, reps, seconds };
     if (seconds !== null) {
       const record = knowsHolds && isHoldRecord(held, seconds);
       held.push(seconds);

@@ -1,6 +1,7 @@
 // What each column may hold. Saving and importing check the same, so that whatever is stored can be restored.
 import { isLocalDate } from '../core/dates';
 import type { Focus } from '../core/groups';
+import { canHaveHelp } from '../core/help';
 import type { Kind, Measure, Muscle, Unit } from '../core/types';
 import type { Db } from './db';
 
@@ -87,6 +88,8 @@ const RULES: Record<string, Rule> = {
   primary_muscles: muscles,
   secondary_muscles: muscles,
   'workouts.date': isLocalDate,
+  // Below 0 it is help, which `problemWith` allows for some exercises only.
+  'sets.weight': () => true,
   'body_weights.date': isLocalDate,
   'body_weights.value': positive,
   'settings.value': (value) => parsed(value) !== null,
@@ -129,6 +132,9 @@ export function pairId(table: string, row: Record<string, unknown>): string | nu
 /** What is wrong with a whole row whose values are each valid, or null. */
 export function problemWith(table: string, row: Record<string, unknown>): string | null {
   if (table === 'sets' && (row.reps === null) === (row.seconds === null)) return 'a set has either reps or seconds';
+  if (table === 'sets' && (row.weight as number) < 0 && (row.reps === null || !canHaveHelp(row.exercise_id as string))) {
+    return 'a weight is below 0';
+  }
   if (table === 'exercises' && (row.rep_min as number) > (row.rep_max as number)) return 'rep_min is above rep_max';
   const id = pairId(table, row);
   if (id !== null && row.id !== id) return `the id ${row.id} should be ${id}`;
