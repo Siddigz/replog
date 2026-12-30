@@ -188,10 +188,11 @@ export const foundText = ({ workouts, sets, bodyWeights }: Imported): string =>
   ([[workouts, 'workout'], [sets, 'set'], [bodyWeights, 'body weight']] as const)
     .filter(([number]) => number > 0).map(([number, one]) => count(number, one)).join(', ');
 
-export function removalText({ sets, bodyWeights, changed }: Found): string {
+export function removalText({ sets, bodyWeights, changed, losesMachines }: Found): string {
   const what = [...(sets > 0 ? [`${sets > 1 ? 'all ' : ''}${setsText(sets)}`] : []), ...(bodyWeights > 0 ? [count(bodyWeights, 'body weight')] : [])];
-  const also = changed > 0 ? `, also ${changed.toLocaleString('en-US')} you changed since` : '';
-  return `This removes ${what.join(' and ')} from FitNotes${also}. What you logged in RepLog stays.`;
+  const also = changed > 0 ? `, including ${setsText(changed)} you changed since` : '';
+  const machines = losesMachines ? ' Names, notes and gyms you gave its machines go too, unless you logged sets on them.' : '';
+  return `This removes ${what.join(' and ')} from FitNotes${also}.${machines} What you logged in RepLog stays.`;
 }
 
 // Kept on this phone only, so that they are there again after Android closed the app, or for another import later.
