@@ -150,6 +150,26 @@ describe('two machines with one name', () => {
     // One alone needs nothing more.
     expect((await list(gymA, 'other')).yours.map(rowText)).toEqual(['Machine Chest Press']);
   });
+
+  it('for a timed exercise, by the holds on each', async () => {
+    await test.store.put('exercises', { id: 'press', measure: 'time' });
+    for (const id of ['m', 'n', 'o', 'p']) await machine(id, 'Red Press', gymA);
+    const hold = async (date: string, machineId: string, all: number[]) => {
+      const time = at(`${date} 18:00`);
+      const workoutId = await test.store.put('workouts', { date, started_at: time, ended_at: time });
+      for (const [position, seconds] of all.entries()) {
+        await test.store.put('sets', { workout_id: workoutId, exercise_id: 'press', machine_id: machineId, position, seconds, logged_at: time });
+      }
+    };
+    await hold('2026-03-01', 'm', [30, 35]);
+    await hold('2026-03-02', 'n', [60]);
+    await hold('2026-03-03', 'p', [50]);
+    // One that was merged into another counts for it.
+    await test.store.mergeMachines('p', 'm');
+    expect(Object.fromEntries((await list(gymA)).yours.map((row) => [row.machineId, rowText(row)]))).toEqual({
+      m: 'Machine Chest Press, last time 50 s', n: 'Machine Chest Press, last time 60 s', o: 'Machine Chest Press, no sets yet',
+    });
+  });
 });
 
 describe('the order', () => {

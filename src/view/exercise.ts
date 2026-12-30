@@ -93,7 +93,7 @@ export async function readExercise(
   const own = setsOn(sets, of, onMachine, names);
   // A new machine has no history yet, but it can start from another one.
   const history = onMachine && machineId === null ? [] : await store.history(of, unit);
-  const holds = exercise.measure === 'time' || own.some(({ seconds }) => seconds !== null) ? await store.holds(of) : [];
+  const holds = exercise.measure === 'time' || own.some(({ seconds }) => seconds !== null) ? await store.holds({ exerciseId, exceptWorkoutId: workoutId }) : [];
   const today: TodaySet[] = withRecords(own, history, holds, unit)
     .map((set) => ({ ...set, text: amountText({ ...set, weight: inUnit(set.weight, set.unit, unit) }) }));
 
