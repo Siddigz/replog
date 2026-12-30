@@ -107,6 +107,11 @@ export interface Store {
   machineNames(): Promise<Map<string, MachineName>>;                                       // by id, also of deleted ones
   availableAt(gymId: string | null): Promise<Candidate[]>;                                 // without a gym, what is everywhere; at Home, only what was added
   /**
+   * What the owner decided about a place, by the ids of the exercises: those they made, or put on its list by hand, and
+   * those they marked as not there. What logging a set put there is in neither.
+   */
+  listAt(gymId: string | null): Promise<{ added: Set<string>; hidden: Set<string> }>;
+  /**
    * "Not at this gym": takes a machine out of a gym, and hides the exercise there when none of its machines
    * is left, or when no machine is given. Logging a set undoes it, and so does `undoHide` with what this gives.
    */
@@ -125,7 +130,7 @@ export interface Store {
   candidates(): Promise<Candidate[]>;                                                      // every exercise
   /** Workouts with a set, oldest first. An imported one has no real start time. */
   workoutStarts(): Promise<WorkoutStart[]>;
-  done(since: LocalDate): Promise<DoneExercise[]>;
+  done(since: LocalDate, exceptWorkoutId?: string): Promise<DoneExercise[]>;
   /** The last day each exercise was done on, one for each machine. */
   lastDone(): Promise<{ exerciseId: string; machineId: string | null; date: LocalDate }[]>;
   /** Makes two machines count as one, known by the second. */
@@ -143,6 +148,9 @@ interface SetRow {
   seconds: number;
   suggested_reps: number | null;
 }
+
+/** What a set adds to a gym is dated 0, and a little later each time it changes. Any real time is after this. */
+const FIRST_BY_HAND = 1000;
 
 /** Whether a machine was made by using one that nobody had chosen or added. */
 export const isMadeByUse = (machineId: string): boolean => machineId.startsWith('um|');
@@ -326,6 +334,7 @@ function createSteps(db: Db, deps: Deps): Steps {
 
   // What a set adds to a gym, and taking it back, is dated just after the row's last change and not now. So it never
   // wins over what the owner did on another phone, and a set logged there brings back what was taken back here.
+  // That also tells it from what the owner put on the list of a gym by hand, which has the real time.
 
   /** Puts a machine in a gym, bringing back a removed link. */
   async function linkMachine(machineId: string, gymId: string): Promise<void> {
@@ -656,6 +665,18 @@ function createSteps(db: Db, deps: Deps): Steps {
         [isHome(gymId) ? 0 : 1, gymId, gymId]);
     },
 
+    async listAt(gymId) {
+      const made = await db.all<{ id: string }>('SELECT id FROM exercises WHERE custom = 1 AND deleted = 0');
+      const links = await db.all<{ exercise_id: string; available: number; updated_at: number }>(
+        'SELECT exercise_id, available, updated_at FROM exercise_gyms WHERE gym_id = ? AND deleted = 0', [gymId]);
+      // Home has nothing by itself, so all that is there was put there.
+      const byHand = links.filter((link) => link.available === 1 && (isHome(gymId) || link.updated_at >= FIRST_BY_HAND));
+      return {
+        added: new Set([...made.map(({ id }) => id), ...byHand.map((link) => link.exercise_id)]),
+        hidden: new Set(links.filter((link) => link.available === 0).map((link) => link.exercise_id)),
+      };
+    },
+
     hideAt(exerciseId, machineId, gymId) {
       return db.transaction(async (tx) => {
         const { get, write, remove, machinesAt } = createSteps(tx, deps);
@@ -750,14 +771,14 @@ function createSteps(db: Db, deps: Deps): Steps {
       return rows.map((row) => ({ ...row, imported: row.id.startsWith('fn-') }));
     },
 
-    done(since) {
+    done(since, exceptWorkoutId) {
       return db.all<DoneExercise>(
         `SELECT s.exercise_id AS exerciseId, w.date, COUNT(*) AS sets
          FROM sets s JOIN workouts w ON w.id = s.workout_id
-         WHERE s.deleted = 0 AND w.deleted = 0 AND w.date >= ?
+         WHERE s.deleted = 0 AND w.deleted = 0 AND w.date >= ? AND w.id IS NOT ?
          GROUP BY s.exercise_id, w.date
          ORDER BY w.date, s.exercise_id`,
-        [since]);
+        [since, exceptWorkoutId ?? null]);
     },
 
     lastDone: () => db.all<{ exerciseId: string; machineId: string | null; date: LocalDate }>(

@@ -966,6 +966,53 @@ describe('availableAt', () => {
   });
 });
 
+describe('listAt', () => {
+  const listed = async (gymId: string | null) => {
+    const { added, hidden } = await store.listAt(gymId);
+    return [[...added].sort(), [...hidden].sort()];
+  };
+
+  it('tells what was put there by hand from what logging put there, and from what is everywhere', async () => {
+    await workout('w1');
+    await log('w1', 'legPress');
+    await log('w1', 'bench');
+    await store.put('exercise_gyms', { exercise_id: 'pulldown', gym_id: 'gymA', available: 1 });
+    expect(await availableIds('gymA')).toEqual(['bench', 'hang', 'legPress', 'pulldown', 'pushUp']);
+    expect(await listed('gymA')).toEqual([['pulldown'], []]);
+    expect(await listed('gymB')).toEqual([[], []]);
+    expect(await listed(null)).toEqual([[], []]);
+  });
+
+  it('stays so when a set is taken back and logged again, or the workout moves', async () => {
+    await workout('w1');
+    await log('w1', 'legPress');
+    for (const gymId of ['gymB', 'gymA', 'gymB', 'gymA']) await store.moveWorkout('w1', gymId);
+    expect(await availableIds('gymA')).toContain('legPress');
+    expect(await listed('gymA')).toEqual([[], []]);
+  });
+
+  it('has the exercises they made, at every place', async () => {
+    await exercise('own', 'machine', 0, { custom: 1 });
+    expect(await listed('gymA')).toEqual([['own'], []]);
+    expect(await listed(null)).toEqual([['own'], []]);
+  });
+
+  it('has what was marked as not there, until that is undone', async () => {
+    const hidden = await store.hideAt('legPress', null, 'gymA');
+    expect(await listed('gymA')).toEqual([[], ['legPress']]);
+    expect(await listed('gymB')).toEqual([[], []]);
+    await store.undoHide(hidden);
+    expect(await listed('gymA')).toEqual([[], []]);
+  });
+
+  it('counts everything on the list of Home as put there', async () => {
+    await store.put('gyms', { id: 'home', name: 'Home' });
+    await workout('w1', 'home');
+    await log('w1', 'bench');
+    expect(await listed('home')).toEqual([['bench'], []]);
+  });
+});
+
 describe('availableAt without a gym', () => {
   it('has what is everywhere', async () => {
     await store.put('exercise_gyms', { exercise_id: 'legPress', gym_id: 'gymA', available: 1 });
@@ -1077,6 +1124,12 @@ describe('done', () => {
       { exerciseId: 'hang', date: '2026-03-01', sets: 1 },
       { exerciseId: 'bench', date: '2026-03-02', sets: 1 },
     ]);
+  });
+
+  it('can leave out the workout in progress, but not another one that day', async () => {
+    for (const id of ['w1', 'w2']) await log(await workout(id), 'bench');
+    await hold('w2', 30);
+    expect(await store.done('2026-03-01', 'w2')).toEqual([{ exerciseId: 'bench', date: '2026-03-01', sets: 1 }]);
   });
 
   it('leaves out deleted sets and workouts', async () => {
