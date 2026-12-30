@@ -113,6 +113,7 @@ class RestService : Service() {
   private val fire = Runnable { onTimeUp() }
   private var wakeLock: PowerManager.WakeLock? = null
   private var beeping = false
+  private var isShown = false
   private var lastStart = 0
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -120,7 +121,14 @@ class RestService : Service() {
   // Without an intent, Android had ended the app and started the service again.
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     lastStart = startId
-    if (intent?.action != STOP && !showCountdown()) return START_NOT_STICKY
+    if (intent?.action != STOP) {
+      isShown = showCountdown()
+      // Without the countdown it cannot stay, so the alarm beeps, and this only goes on for as long as that takes.
+      if (!isShown && intent?.action != ALARM) {
+        stopSelfResult(startId)
+        return START_NOT_STICKY
+      }
+    }
     if (intent?.action == ALARM) onTimeUp() else goOn()
     return START_STICKY
   }
@@ -155,7 +163,7 @@ class RestService : Service() {
     stayAwake(30_000)
     noteLate(this, due)
     beeping = true
-    Notices.manager(this).notify(Notices.REST_ID, notification(isOver = true))
+    if (isShown) Notices.manager(this).notify(Notices.REST_ID, notification(isOver = true))
     beep(this) {
       handler.post {
         beeping = false
@@ -184,7 +192,7 @@ class RestService : Service() {
     super.onDestroy()
   }
 
-  /** False when Android refuses. Then the alarm still beeps. */
+  /** False when Android refuses. */
   private fun showCountdown(): Boolean = try {
     startForeground(
       Notices.REST_ID, notification(isOver = Rest.end(this) == 0L), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
@@ -192,7 +200,6 @@ class RestService : Service() {
     true
   } catch (e: RuntimeException) {
     Log.w("RepLog", "Android refused the rest timer", e)
-    stopSelfResult(lastStart)
     false
   }
 

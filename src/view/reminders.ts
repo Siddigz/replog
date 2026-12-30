@@ -30,8 +30,8 @@ export interface ReminderPlan {
   days: PlannedDay[];
   /** For "In 1 hour". */
   once: ReminderText;
-  /** When the last workout began, also without a set yet. What was asked for or shown before that is no longer needed. */
-  startedAt: number | null;
+  /** When a workout last began or a set was logged. What was asked for or shown before that is no longer needed. */
+  busyAt: number | null;
 }
 
 const RECENT_STARTS = 15;
@@ -65,6 +65,8 @@ export async function readReminderPlan(
     }) : [];
   const begun = starts.slice(-RECENT_STARTS).map((start) => start.started_at);
   if (open) begun.push(open.started_at);
+  const newest = starts.at(-1);
+  const logged = newest ? (await store.setsOf(newest.id)).map((set) => set.logged_at ?? 0) : [];
 
   const last = dates.at(-1)!;
   const isMorning = fixedMinute === null && usual?.part === 'morning';
@@ -75,7 +77,7 @@ export async function readReminderPlan(
       text: `${whyText(why, Math.max(0, daysBetween(last, date)))} ${due}`,
     })),
     once: { title: 'Time to head to the gym', text: due },
-    startedAt: begun.length === 0 ? null : Math.max(...begun),
+    busyAt: begun.length === 0 ? null : Math.max(...begun, ...logged),
   };
 }
 

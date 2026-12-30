@@ -84,7 +84,7 @@ describe('the plan of reminders', () => {
     await addSet(test.store, today, NOW);
     const plan = await read();
     expect(planned(plan.days)[0].date).toBe('2026-03-09');
-    expect(plan.startedAt).toBe(NOW);
+    expect(plan.busyAt).toBe(NOW);
   });
 
   it('is silent today as soon as a workout is started, and counts the days from the last one with sets', async () => {
@@ -93,7 +93,16 @@ describe('the plan of reminders', () => {
     await test.store.put('workouts', { date: '2026-03-06', started_at: NOW });
     const plan = await read();
     expect(planned(plan.days)[0]).toMatchObject({ date: '2026-03-07', text: '6 days since your last workout. Legs are due.' });
-    expect(plan.startedAt).toBe(NOW);
+    expect(plan.busyAt).toBe(NOW);
+  });
+
+  it('knows of the last set, also of a workout that began long before it or is over', async () => {
+    const id = await test.store.put('workouts', { date: '2026-03-06', started_at: at('2026-03-06 07:00') });
+    await addSet(test.store, id, at('2026-03-06 07:10'));
+    await addSet(test.store, id, at('2026-03-06 08:55'));
+    expect((await read()).busyAt).toBe(at('2026-03-06 08:55'));
+    await test.store.put('workouts', { id, ended_at: NOW });
+    expect((await read()).busyAt).toBe(at('2026-03-06 08:55'));
   });
 
   it('leaves out a workout that ended without sets', async () => {
@@ -102,12 +111,12 @@ describe('the plan of reminders', () => {
     await test.store.put('workouts', { date: '2026-03-06', started_at: NOW, ended_at: NOW });
     const plan = await read();
     expect(planned(plan.days)[0].date).toBe('2026-03-06');
-    expect(plan.startedAt).toBe(at('2026-03-01 18:00'));
+    expect(plan.busyAt).toBe(at('2026-03-01 18:00'));
   });
 
   it('knows that the very first workout was started', async () => {
     await test.store.put('workouts', { date: '2026-03-06', started_at: NOW });
-    expect(await read()).toMatchObject({ days: [], startedAt: NOW });
+    expect(await read()).toMatchObject({ days: [], busyAt: NOW });
   });
 
   it('has the day after for Tomorrow, also when none is planned then', async () => {
@@ -128,7 +137,7 @@ describe('the plan of reminders', () => {
   });
 
   it('is empty without workouts or when switched off, and still has a text for 1 hour', async () => {
-    expect(await read()).toEqual({ days: [], once: { title: 'Time to head to the gym', text: '' }, startedAt: null });
+    expect(await read()).toEqual({ days: [], once: { title: 'Time to head to the gym', text: '' }, busyAt: null });
     await pastWorkout(test, '2026-03-01');
     await settings(test.store).set('remind', false);
     expect(await read()).toMatchObject({ days: [], once: { text: 'Legs are due.' } });

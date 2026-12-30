@@ -62,11 +62,12 @@ class PlanTest {
     assertEquals(listOf(15), plan.plannedDays())
   }
 
-  @Test fun `Remind in 1 h replaces a daily one within 2 hours after it`() {
-    fun left(onceAt: Long): List<Int> = plan(from = 6, planned = setOf(6, 7))
-      .apply { leaveOut(Shown(onceAt = onceAt), LocalDate.of(2026, 3, 6), ZONE) }.plannedDays()
-    assertEquals(listOf(6, 7), left(time(6, 17, 59)))
-    assertEquals(listOf(7), left(time(6, 18)))
+  @Test fun `Remind in 1 h replaces a daily one from the press until 2 hours after it comes`() {
+    fun left(askedAt: Long): List<Int> = plan(from = 6, planned = setOf(6, 7))
+      .apply { leaveOut(Shown(askedAt = askedAt, onceAt = askedAt + 3_600_000), LocalDate.of(2026, 3, 6), ZONE) }.plannedDays()
+    assertEquals(listOf(6, 7), left(time(6, 16, 59)))
+    assertEquals(listOf(7), left(time(6, 17)))
+    assertEquals(listOf(7), left(time(6, 19, 30)))
     assertEquals(listOf(7), left(time(6, 20)))
     assertEquals(listOf(6, 7), left(time(6, 20, 1)))
   }

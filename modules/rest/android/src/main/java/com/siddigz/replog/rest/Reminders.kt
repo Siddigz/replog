@@ -47,7 +47,7 @@ object Reminders {
   fun quietUntil(ctx: Context): String? = prefs(ctx).getString("quietUntil", null)
 
   private fun shown(ctx: Context) =
-    prefs(ctx).run { Shown(getString("shownOn", null), getString("quietUntil", null), getLong("onceAt", 0)) }
+    prefs(ctx).run { Shown(getString("shownOn", null), getString("quietUntil", null), getLong("askedAt", 0), getLong("onceAt", 0)) }
 
   @Synchronized
   fun replace(ctx: Context, planJson: String) {
@@ -56,13 +56,13 @@ object Reminders {
     plan(ctx)?.planned().orEmpty().filter { it.time() < now - MINUTE }
       .forEach { Problems.add(ctx, "reminder", it.time(), now - it.time()) }
     val plan = Plan(JSONObject(planJson))
-    val startedAt = if (plan.json.isNull("startedAt")) 0 else plan.json.getLong("startedAt")
-    if (startedAt > (json(ctx, "once")?.getLong("askedAt") ?: Long.MAX_VALUE)) {
+    val busyAt = if (plan.json.isNull("busyAt")) 0 else plan.json.getLong("busyAt")
+    if (busyAt > (json(ctx, "once")?.getLong("askedAt") ?: Long.MAX_VALUE)) {
       save(ctx, "once", null)
-      prefs(ctx).edit().remove("onceAt").commit()
+      prefs(ctx).edit().remove("askedAt").remove("onceAt").commit()
       Alarms.cancel(ctx, onceAlarm(ctx))
     }
-    if (startedAt > prefs(ctx).getLong("shownAt", Long.MAX_VALUE)) {
+    if (busyAt > prefs(ctx).getLong("shownAt", Long.MAX_VALUE)) {
       Notices.manager(ctx).cancel(Notices.REMINDER_ID)
       Notices.manager(ctx).cancel(Notices.ONCE_ID)
     }
@@ -82,9 +82,10 @@ object Reminders {
 
   @Synchronized
   fun remindAt(ctx: Context, at: Long, title: String, text: String) {
-    val once = JSONObject().put("at", at).put("askedAt", System.currentTimeMillis()).put("title", title).put("text", text)
+    val now = System.currentTimeMillis()
+    val once = JSONObject().put("at", at).put("askedAt", now).put("title", title).put("text", text)
     save(ctx, "once", once)
-    prefs(ctx).edit().putLong("onceAt", at).commit()
+    prefs(ctx).edit().putLong("askedAt", now).putLong("onceAt", at).commit()
     Alarms.set(ctx, AlarmManager.RTC_WAKEUP, at, onceAlarm(ctx))
     // It can take the place of a daily one.
     plan(ctx)?.let { change(ctx, it) }

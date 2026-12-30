@@ -15,7 +15,7 @@ interface RestModule {
   stopRest(exceptKey: string | null): void;
   /** Replaces the daily reminders with a ReminderPlan as JSON. */
   setReminders(plan: string): Promise<void>;
-  /** One at a time, in place of the one before, and of a daily reminder in the 2 hours after it. */
+  /** One at a time, in place of the one before, and of a daily reminder until 2 hours after it. */
   remindAt(at: number, title: string, text: string): Promise<void>;
   /** From "Not this week": no reminders before this day, such as "2026-03-09". */
   quietUntil(): string | null;

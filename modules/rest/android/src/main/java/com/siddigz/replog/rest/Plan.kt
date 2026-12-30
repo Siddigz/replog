@@ -13,7 +13,8 @@ class Shown(
   val shownOn: String? = null,
   /** From "Not this week". */
   val quietUntil: String? = null,
-  /** The time of the last "Remind in 1 h". */
+  /** When "Remind in 1 h" was last pressed, and when it comes. */
+  val askedAt: Long = 0,
   val onceAt: Long = 0,
 )
 
@@ -59,7 +60,7 @@ class Plan(val json: JSONObject) {
     // Travelling west can put it a day ahead. Further ahead, the clock was wrong when it came.
     shown.shownOn?.takeIf { it <= today.plusDays(1).toString() }?.let { last -> unplan { it.dateText <= last } }
     shown.quietUntil?.let { until -> unplan { it.dateText < until } }
-    unplan { it.time(zone) in shown.onceAt..shown.onceAt + 2 * HOUR }
+    unplan { it.time(zone) in shown.askedAt..shown.onceAt + 2 * HOUR }
   }
 
   private fun unplan(which: (PlanDay) -> Boolean) = days.filter(which).forEach { it.isPlanned = false }
