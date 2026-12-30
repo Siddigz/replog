@@ -207,15 +207,25 @@ describe('eight weeks of taking the first suggestion, and then again', () => {
   }, 60_000);
 
   it.each([
-    ['legs', ['legs', 'legs', 'legs', 'legs'], SMALL], ['pull', ['back', 'back', 'back', 'back'], ['biceps', 'traps', 'forearms']],
-    ['push', ['chest', 'chest', 'shoulders', 'shoulders'], ['triceps']], ['upper', ['back', 'back', 'chest', 'shoulders'], ['biceps', 'triceps', 'traps', 'forearms']],
+    ['legs', ['legs', 'legs', 'legs', 'legs'], SMALL], ['pull', ['back', 'back', 'back', 'back'], ['biceps']],
+    ['push', ['chest', 'chest', 'shoulders', 'shoulders'], ['triceps']], ['upper', ['back', 'back', 'chest', 'shoulders'], ['biceps', 'triceps', 'chest', 'shoulders']],
   ] as const)('a %s day has %j first, and then another', async (focus, big, others) => {
     // The same muscles were trained three or four days before.
     const taken = await play([...USUAL, ...MORE_SMALL, 'Romanian_Deadlift', 'Pullups'], [0, 3], 5, { focuses: [focus, focus] });
     for (const day of new Set(taken.map((one) => one.day))) {
       const areas = taken.filter((one) => one.day === day).map(({ area }) => area);
       expect(areas.slice(0, 4).sort(), `day ${day}`).toEqual(big);
-      if (focus !== 'upper') expect(others, `day ${day}`).toContain(areas[4]);
+      expect(others, `day ${day}`).toContain(areas[4]);
+    }
+  }, 60_000);
+
+  // Three days are too few for an arm to be past its gap, so with Monday and Thursday the first week has only one.
+  it.each([[[0, 4], 0], [[1, 4], 0], [[0, 3], 10]] as const)('upper days on %j have biceps and triceps at most 7 days apart, from day %i', async (weekdays, from) => {
+    const taken = await play([...USUAL, ...MORE_SMALL], weekdays, 5, { focuses: ['upper', 'upper'] });
+    for (const area of ['biceps', 'triceps'] as const) {
+      const days = taken.filter((one) => one.area === area && one.day >= from).map(({ day }) => day);
+      expect(days[0] - from, area).toBeLessThanOrEqual(7);
+      for (let i = 1; i < days.length; i++) expect(days[i] - days[i - 1], area).toBeLessThanOrEqual(7);
     }
   }, 60_000);
 

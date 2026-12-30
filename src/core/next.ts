@@ -406,7 +406,9 @@ export function suggestNext({
       const open = areas.filter((area) => optionsFor(area).length > 0 && need(area).isDue);
       const isHeld = open.some((area) => rowOf(area) === BIG_ROW && need(area).overdue <= HELD_DAYS);
       const hadSmall = areas.some((area) => rowOf(area) === SMALL_ROW && timesToday.get(area)! > 0);
-      const [first] = open.filter((area) => rowOf(area) === ARM_ROW || (rowOf(area) === SMALL_ROW && !hadSmall))
+      // On a day for some muscles its arms come before its small ones.
+      const isArmLeft = isForMuscles && areas.some((area) => rowOf(area) === ARM_ROW && optionsFor(area).length > 0 && timesToday.get(area) === 0);
+      const [first] = open.filter((area) => rowOf(area) === ARM_ROW || (rowOf(area) === SMALL_ROW && !hadSmall && !isArmLeft))
         .sort(byNumbers((area) => [-need(area).overdue, rowOf(area)]));
       if (first && !isHeld) take(first, [-1]);
     }
@@ -429,7 +431,14 @@ export function suggestNext({
       if (!area) break;
       take(area, isForMuscles ? [0] : [Number(isWaiting(area)) * 3 + restPlace(area), rowOf(area), times.get(area)!, -need(area).score]);
     }
-    return found.sort(byNumbers(({ shown }) => shown)).map(({ pick }) => pick);
+    const known = found.sort(byNumbers(({ shown }) => shown)).map(({ pick }) => pick);
+    // A push day does not open with the rear shoulders while it has another one for the chest or the shoulders.
+    const isRear = ({ exerciseId }: NextPick): boolean => targets.get(exerciseId)!.has('rear shoulders');
+    if (focus === 'push' && known[0] && isRear(known[0]) && !timesToday.get('chest') && !timesToday.get('shoulders')) {
+      const press = known.findIndex((pick) => !isRear(pick) && (['chest', 'shoulders'] as const).some((area) => targets.get(pick.exerciseId)!.has(area)));
+      if (press > 0) known.unshift(...known.splice(press, 1));
+    }
+    return known;
   }
 }
 

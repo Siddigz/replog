@@ -302,6 +302,24 @@ describe('a day for some muscles', () => {
     expect(day('full', [], 3)).toEqual([BENCH, 'pulldown', 'squat']);
   });
 
+  it('has an arm before a small one that is further past its gap, once a workout', () => {
+    const lately = more.flatMap(({ id }) => did(id, ...(['shrug', 'wrist'].includes(id) ? [20, 27] : [3, 10])));
+    const pull = ['pulldown', 'row', 'pullUp', 'cableRow'];
+    const next = (current: string[], available = more) => ids(run({ all: more, available, done: lately, focus: 'pull', current }))[0];
+    expect(['curl', 'hammer']).toContain(next(pull));
+    expect(['shrug', 'wrist']).toContain(next([...pull, 'curl']));
+    expect(['shrug', 'wrist']).toContain(next(pull, more.filter(({ primary }) => !primary.includes('biceps'))));
+  });
+
+  it('for push does not open with the rear shoulders while there is another one for the chest or the shoulders', () => {
+    const done = [...did(BENCH, 4, 8), ...did(PRESS, 6, 9), ...did(REAR, 12, 15), ...did('pushdown', 5, 9)];
+    const push = (current: string[], available = list) => ids(run({ done, available, focus: 'push', current }));
+    expect(push([])).toEqual([BENCH, REAR, PRESS]);
+    expect(push([BENCH])[0]).toBe(REAR);
+    expect(push([], only(REAR, 'pushdown'))).toEqual([REAR, 'pushdown']);
+    expect(ids(run({ done, focus: 'upper' }))[0]).toBe(REAR);
+  });
+
   it('does not begin with a muscle only tried long ago', () => {
     const done = [...did('squat', 3, 6), ...did('legCurl', 200), ...did('pulldown', 2, 5), ...did('row', 200), ...did('calfRaise', 3, 9)];
     expect(ids(run({ done, focus: 'legs' }))[0]).toBe('squat');
@@ -327,7 +345,7 @@ describe('what is passed over', () => {
   it('comes back first once it was done', () => {
     const early = [...did(REAR, 80, 83), ...did(RAISE, 79, 82), ...did(PRESS, 78, 81)];
     const done = [...early, ...workouts(9, (n) => [n === 6 ? REAR : n % 2 ? PRESS : RAISE])];
-    expect(run({ done, focus: 'push' })[0].exerciseId).toBe(REAR);
+    expect(run({ done, focus: 'upper' })[0].exerciseId).toBe(REAR);
   });
 
   it('of an area that they leave out gives way to the others there, and does not hold back small ones', () => {
