@@ -115,6 +115,7 @@ class RestService : Service() {
   private var beeping = false
   private var isShown = false
   private var lastStart = 0
+  private var isDestroyed = false
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -137,6 +138,8 @@ class RestService : Service() {
 
   /** Counts the rest there is. Without one it ends, after a beep that is still sounding. */
   private fun goOn() {
+    // A beep can end after Android has stopped this. The alarm, or the next service, has the rest from there.
+    if (isDestroyed) return
     if (Rest.end(this) != 0L) schedule() else if (!beeping) finish()
   }
 
@@ -187,7 +190,8 @@ class RestService : Service() {
   }
 
   override fun onDestroy() {
-    handler.removeCallbacks(fire)
+    isDestroyed = true
+    handler.removeCallbacksAndMessages(null)
     release()
     super.onDestroy()
   }

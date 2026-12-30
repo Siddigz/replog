@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { addDays } from '../core/dates';
 import { chooseGym } from './gyms';
 import { startWorkout } from './home';
-import { offerSleepSettings, problemText, readReminderPlan, setTold, stepMinute, timeText, wasTold } from './reminders';
+import { offerSleepSettings, problemText, readOnce, readReminderPlan, setTold, stepMinute, timeText, wasTold } from './reminders';
 import type { PlannedDay } from './reminders';
 import { settings } from './settings';
 import { ZONE, addSet, at, openTestStore, pastWorkout } from './testStore';
@@ -109,6 +109,17 @@ describe('the plan of reminders', () => {
     expect((await read()).busyAt).toBe(at('2026-03-06 08:55'));
   });
 
+  it('does not take the made-up noon of an imported workout for a start or a set', async () => {
+    await pastWorkout(test, '2026-03-04');
+    const noon = at('2026-03-06 12:00');
+    const id = await test.store.put('workouts', { id: 'fn-w-2026-03-06', date: '2026-03-06', started_at: noon, ended_at: noon });
+    await addSet(test.store, id, noon);
+    const plan = await read(at('2026-03-06 13:00'));
+    expect(plan.busyAt).toBe(at('2026-03-04 18:00'));
+    // It is still a workout of that day.
+    expect(planned(plan.days)[0].date).toBe('2026-03-08');
+  });
+
   it('leaves out a workout that ended without sets', async () => {
     await pastWorkout(test, '2026-03-01');
     await settings(test.store).set('fixedMinute', 1200);
@@ -180,6 +191,8 @@ describe('what a reminder says to train', () => {
   });
 
   it('is what Do next offers first on the day it is about', async () => {
+    // Chest is trained the most, so it comes first once it has rested.
+    for (const day of ['02-25', '02-27', '03-01', '03-03', '03-05']) await pastWorkout(test, `2026-${day}`);
     const { days, once } = await read();
     expect(once.text).toMatch(new RegExp(`^${await doNext('2026-03-06')} (is|are) due\\.$`));
     const seen = new Set<string>();
@@ -188,7 +201,30 @@ describe('what a reminder says to train', () => {
       expect(day.text).toMatch(new RegExp(` ${first} (is|are) due\\.$`));
       seen.add(first);
     }
-    expect(seen.size).toBeGreaterThan(0);
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
+  it('pauses before each day that is worked out', async () => {
+    let pauses = 0;
+    const plan = await readReminderPlan(test.store, NOW, ZONE, null, async () => { pauses++; });
+    expect(plan).toEqual(await read());
+    // The last workout was on Feb 24, and 14 days after it the answer stays.
+    expect(pauses).toBe(5);
+  });
+
+  it('names nothing when that fails, and still reminds', async () => {
+    const whole = await read();
+    const plan = await readReminderPlan({ ...test.store, candidates: () => Promise.reject(new Error('broken')) }, NOW, ZONE, null);
+    expect(plan.once.text).toBe('');
+    expect(plan.days.map(({ date, isPlanned }) => [date, isPlanned])).toEqual(whole.days.map(({ date, isPlanned }) => [date, isPlanned]));
+    expect(plan.days[0].text).toMatch(/^\d+ days since your last workout\.$/);
+    // One exercise that cannot be judged.
+    const odd = { ...test.store, candidates: async () => [...await test.store.candidates(), { id: 'odd' } as never] };
+    expect((await readReminderPlan(odd, NOW, ZONE, null)).days[0].text).toBe(plan.days[0].text);
+  });
+
+  it('gives the text for 1 hour alone, the same as the plan', async () => {
+    expect(await readOnce(test.store, NOW, ZONE)).toEqual((await read()).once);
   });
 
   it('goes by the gym that is chosen, and names nothing where nothing can be suggested', async () => {

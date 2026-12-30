@@ -9,6 +9,7 @@ import type { Store } from '../data/store';
 import { currentGym, listGyms } from './gyms';
 import { capital, dateText } from './names';
 import { readNextStart } from './next';
+import type { Pause } from './planning';
 import { settings } from './settings';
 
 export interface ReminderText { title: string; text: string }
@@ -39,33 +40,54 @@ const RECENT_STARTS = 15;
 /** After this many days off everything has rested, so what comes first hardly changes, and is not worked out again. */
 const ALL_RESTED = 14;
 
-/** Gives what to train on a day, as Do next would show it first at the chosen gym. The only place where the reminders ask that. */
-async function readDue(store: Store): Promise<(date: LocalDate) => string> {
-  const start = await readNextStart(store, await currentGym(store, await listGyms(store)));
-  const last = start.done.at(-1)?.date;
-  if (last === undefined) return () => '';
+type Due = (date: LocalDate) => Promise<string>;
+
+/**
+ * Gives what to train on a day, as Do next would show it first at the chosen gym. The only place where the reminders ask
+ * that. It pauses before each day it works out, and names nothing when that fails: a reminder matters more than its muscle.
+ */
+async function readDue(store: Store, pause: Pause): Promise<Due> {
+  const start = await currentStart(store).catch(() => null);
+  const last = start?.done.at(-1)?.date;
+  if (!start || last === undefined) return async () => '';
+  const rested = addDays(last, ALL_RESTED);
   const texts = new Map<LocalDate, string>();
-  return (date) => {
-    const rested = addDays(last, ALL_RESTED);
+  return async (date) => {
     const day = date > rested ? rested : date;
-    let text = texts.get(day);
-    if (text === undefined) {
+    const known = texts.get(day);
+    if (known !== undefined) return known;
+    await pause();
+    let text = '';
+    try {
       const [first] = suggestNext({ ...start, started: day, today: day });
-      text = first ? `${capital(first.target)} ${/[^s]$/.test(first.target) ? 'is' : 'are'} due.` : '';
-      texts.set(day, text);
+      if (first) text = `${capital(first.target)} ${/[^s]$/.test(first.target) ? 'is' : 'are'} due.`;
+    } catch {
+      // Without a muscle.
     }
+    texts.set(day, text);
     return text;
   };
 }
 
+const currentStart = async (store: Store) => readNextStart(store, await currentGym(store, await listGyms(store)));
+
+const onceText = async (due: Due, today: LocalDate): Promise<ReminderText> => ({ title: 'Time to head to the gym', text: await due(today) });
+
+const noPause: Pause = async () => {};
+
+/** For "Remind in 1 h", without the rest of the plan. */
+export const readOnce = async (store: Store, now: number, timeZone: string): Promise<ReminderText> =>
+  onceText(await readDue(store, noPause), toLocal(now, timeZone).date);
+
 export async function readReminderPlan(
-  store: Store, now: number, timeZone: string, quietUntil: LocalDate | null,
+  store: Store, now: number, timeZone: string, quietUntil: LocalDate | null, pause: Pause = noPause,
 ): Promise<ReminderPlan> {
   const { get } = settings(store);
   const today = toLocal(now, timeZone);
   const [starts, open, due, isOn, weeklyGoal, daysOff, fixedMinute] = await Promise.all([
-    store.workoutStarts(), store.openWorkout(), readDue(store), get('remind'), get('weeklyGoal'), get('daysOff'), get('fixedMinute'),
+    store.workoutStarts(), store.openWorkout(), readDue(store, pause), get('remind'), get('weeklyGoal'), get('daysOff'), get('fixedMinute'),
   ]);
+  // Imported ones have a made-up time, so only their days count.
   const own = starts.filter(({ imported }) => !imported).slice(-RECENT_STARTS);
   const usual = usualTime(own.map((start) => toLocal(start.started_at, timeZone).minute));
   // They come oldest first. Only the last one and those of this week matter.
@@ -75,20 +97,24 @@ export async function readReminderPlan(
       now: today, workoutDates: dates, usual, settings: { weeklyGoal, daysOff, fixedMinute }, quietUntil,
       startedOn: open && toLocal(open.started_at, timeZone).date,
     }) : [];
-  const begun = starts.slice(-RECENT_STARTS).map((start) => start.started_at);
+  const begun = own.map((start) => start.started_at);
   if (open) begun.push(open.started_at);
-  const newest = starts.at(-1);
+  const newest = own.at(-1);
   const logged = newest ? (await store.setsOf(newest.id)).map((set) => set.logged_at ?? 0) : [];
 
   const last = dates.at(-1)!;
   const isMorning = fixedMinute === null && usual?.part === 'morning';
-  return {
-    days: days.map(({ date, minute, forDate, isDue, isPlanned, ...why }) => ({
+  const texts: PlannedDay[] = [];
+  for (const { date, minute, forDate, isDue, isPlanned, ...why } of days) {
+    texts.push({
       date, minute, isDue, isPlanned, isEvening: forDate > date, quietUntil: addDays(mondayOf(forDate), 7),
       title: forDate === date ? 'Gym today?' : isMorning ? 'Gym tomorrow morning?' : 'Gym tomorrow?',
-      text: `${whyText(why, Math.max(0, daysBetween(last, date)))} ${due(forDate)}`.trimEnd(),
-    })),
-    once: { title: 'Time to head to the gym', text: due(today.date) },
+      text: `${whyText(why, Math.max(0, daysBetween(last, date)))} ${await due(forDate)}`.trimEnd(),
+    });
+  }
+  return {
+    days: texts,
+    once: await onceText(due, today.date),
     busyAt: begun.length === 0 ? null : Math.max(...begun, ...logged),
   };
 }

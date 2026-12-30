@@ -1,11 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { toLocal } from '../core/dates';
 import { askForNotifications, notificationsOn } from '../device/notifications';
 import { planReminders, quietUntil, remindAt } from '../device/reminders';
 import { keepPlanning } from '../view/planning';
-import { readReminderPlan, setTold, timeText, wasTold } from '../view/reminders';
+import type { Pause } from '../view/planning';
+import { readOnce, readReminderPlan, setTold, timeText, wasTold } from '../view/reminders';
 import { useApp } from './app';
 import { Toast } from './Toast';
 import type { Message } from './Toast';
@@ -32,14 +33,12 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
   const app = useApp();
   const [message, setMessage] = useState<Message | null>(null);
 
-  const readPlan = useCallback(() => readReminderPlan(app.store, app.now(), app.timeZone, quietUntil()), [app]);
-
   useEffect(() => {
     let sent = '';
     let turn = 0;
-    const plan = async () => {
+    const plan = async (pause: Pause) => {
       const own = ++turn;
-      const next = await readPlan();
+      const next = await readReminderPlan(app.store, app.now(), app.timeZone, quietUntil(), pause);
       const text = JSON.stringify(next);
       if (own !== turn || text === sent) return;
       sent = text;
@@ -47,13 +46,13 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
     };
     const isInFront = () => AppState.currentState === 'active';
     // The next change or opening tries again.
-    const planning = keepPlanning(app.changes, () => { plan().catch(() => { sent = ''; }); }, isInFront());
+    const planning = keepPlanning(app.changes, (pause) => { plan(pause).catch(() => { sent = ''; }); }, isInFront());
     const listener = AppState.addEventListener('change', () => planning.show(isInFront()));
     return () => {
       planning.stop();
       listener.remove();
     };
-  }, [app, readPlan]);
+  }, [app]);
 
   const phone = useMemo((): Phone => ({
     async askOnce() {
@@ -67,10 +66,10 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
       await setTold(app.db, 'notifications');
       if (!isAllowed) return null;
       const at = app.now() + HOUR_MS;
-      await remindAt(at, (await readPlan()).once);
+      await remindAt(at, await readOnce(app.store, app.now(), app.timeZone));
       return timeText(toLocal(at, app.timeZone).minute);
     },
-  }), [app, readPlan]);
+  }), [app]);
 
   return (
     <PhoneContext value={phone}>
