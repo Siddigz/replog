@@ -203,13 +203,13 @@ it('a deleted exercise is not listed, nor are its machines', async () => {
 });
 
 it('goes by the gym of the workout in progress, or else by the chosen one', async () => {
-  expect(await readPlace(test.store)).toEqual({ id: gymA, name: 'Gym A' });
+  expect(await readPlace(test.store)).toEqual({ gym: { id: gymA, name: 'Gym A' }, hasGyms: true });
   await startWorkout(test.store, NOW, ZONE);
   await chooseGym(test.store, gymB, NOW);
-  expect(await readPlace(test.store)).toEqual({ id: gymB, name: 'Gym B' });
+  expect(await readPlace(test.store)).toEqual({ gym: { id: gymB, name: 'Gym B' }, hasGyms: true });
   await test.store.remove('gyms', gymA);
   await test.store.remove('gyms', gymB);
-  expect(await readPlace(test.store)).toBeNull();
+  expect(await readPlace(test.store)).toEqual({ gym: null, hasGyms: false });
 });
 
 it('says what was not found', () => {

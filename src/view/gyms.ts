@@ -16,6 +16,15 @@ export async function currentGym(store: Store, gyms: Gym[]): Promise<string | nu
   return (gyms.find(({ id }) => id === last) ?? gyms[0])?.id ?? null;
 }
 
+/** Where the owner is: at the gym of the workout in progress, which can be none, or else at the one that is chosen. */
+export async function placeOf(store: Store, gyms: Gym[]): Promise<string | null> {
+  const open = await store.openWorkout();
+  return open ? open.gym_id : currentGym(store, gyms);
+}
+
+/** Says where to set the gym when the owner is at none. */
+export const noGymText = (hasGyms: boolean, why: string): string => `${hasGyms ? 'Choose' : 'Add'} your gym on the first screen to ${why}.`;
+
 /** Sets where the owner is. A workout in progress moves along whole: it was started with the wrong gym, or without one. */
 export function chooseGym(store: Store, gymId: string, now: number): Promise<void> {
   return store.transaction(async (inside) => {
@@ -53,7 +62,15 @@ export function renameGym(store: Store, id: string, name: string): Promise<void>
 }
 
 /** Its workouts and machines keep pointing at it, so that all is as before when it comes back. */
-export const deleteGym = (store: Store, id: string): Promise<void> => store.remove('gyms', id);
+export function deleteGym(store: Store, id: string, now: number): Promise<void> {
+  return store.transaction(async (inside) => {
+    await closeStaleWorkouts(inside, now);
+    if ((await inside.openWorkouts()).some((workout) => workout.gym_id === id)) {
+      throw new Refused('A workout is going on there. End it or move it to another gym first');
+    }
+    await inside.remove('gyms', id);
+  });
+}
 
 export async function bringBackGym(store: Store, id: string): Promise<void> {
   await store.put('gyms', { id });

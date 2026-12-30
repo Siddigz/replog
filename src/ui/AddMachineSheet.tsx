@@ -29,7 +29,7 @@ interface AddMachineSheetProps {
 
 export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFailedLate }: AddMachineSheetProps) {
   const app = useApp();
-  const { failed, isBusy, clear, once } = useOnce();
+  const { failed, refusal, isBusy, clear, once } = useOnce();
   const [name, setName] = useState('');
   const [text, setText] = useState('');
   const [types, setTypes] = useState<MachineType[] | null>(null);
@@ -37,6 +37,8 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
   const [isNewType, setNewType] = useState(false);
   const [question, setQuestion] = useState<SameQuestion | null>(null);
   const [different, setDifferent] = useState<string[]>([]);
+  // The new name, when another one here has the first.
+  const [apart, setApart] = useState<string | null>(null);
 
   const read = () => {
     clear();
@@ -50,19 +52,21 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
     setNewType(false);
     setQuestion(null);
     setDifferent([]);
+    setApart(null);
     read();
   }, [open]);
 
   const wanted = name.trim();
   const close = () => { if (!isBusy()) onClose(); };
   const add = (answer: { same?: string; different?: string[] }) => {
-    if (!wanted || !type) return;
+    const called = apart === null ? wanted : apart.trim();
+    if (!called || !type) return;
     once(async () => {
-      const result = await addMachine(app.store, { name: wanted, exerciseId: type.id, gymId, ...answer });
-      if ('ask' in result) {
-        setDifferent(answer.different ?? []);
-        setQuestion(result.ask);
-      } else onAdded(wanted);
+      const result = await addMachine(app.store, { name: called, exerciseId: type.id, gymId, renamed: apart !== null, ...answer });
+      if ('id' in result) return onAdded(called);
+      setDifferent(answer.different ?? []);
+      setQuestion('ask' in result ? result.ask : null);
+      if ('rename' in result) setApart(result.rename);
     });
   };
 
@@ -72,6 +76,17 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
         exerciseId={type.id} question={question} open={open} failed={failed} onClose={close}
         onAnswer={(same) => add(same ? { same: question.machineId } : { different: [...different, question.machineId] })}
       />
+    );
+  }
+  const notSaved = failed && <Text style={styles.failed}>{refusal ?? 'That was not saved. Try again.'}</Text>;
+  if (apart !== null) {
+    return (
+      <Sheet title="What do you call this one?" open={open} onClose={close}>
+        <Field label="Name" value={apart} onChange={setApart} />
+        <Text colour="quiet">There is a {wanted} here already. Another name tells them apart.</Text>
+        {notSaved}
+        <Button kind="main" text="Add" disabled={!apart.trim()} style={styles.add} onPress={() => add({ different })} />
+      </Sheet>
     );
   }
   if (isNewType) {
@@ -108,7 +123,7 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
           <Row title="It is another type" onPress={() => setNewType(true)} />
         </>
       )}
-      {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
+      {notSaved}
       {(!wanted || !type) && <Text colour="quiet" style={styles.failed}>It needs a name and a type.</Text>}
       <Button kind="main" text="Add" disabled={!wanted || !type} style={styles.add} onPress={() => add({})} />
     </Sheet>

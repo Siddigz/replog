@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { readExercise } from './exercise';
-import { addMachine, closestTypes, machineTypes, readGym, rowText, tick, untick } from './gymList';
+import { addMachine, closestTypes, inOrder, machineTypes, readGym, rowText, tick, untick } from './gymList';
 import type { GymRow } from './gymList';
 import { addGym, chooseGym, deleteGym } from './gyms';
 import { startWorkout } from './home';
 import { joinMachines } from './joining';
 import { logNext } from './logging';
 import { UNNAMED, answerSame, sameTitle } from './machines';
+import { Refused } from './refused';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
 
@@ -73,23 +74,23 @@ describe('the list of a gym', () => {
     ]);
   });
 
-  it('has the own machines first, by name, with their type and where they are', async () => {
+  it('has the own machines first, the ticked ones before the others and by name, with their type and where they are', async () => {
     await machine('m', 'Red Press', gymA);
     await machine('n', 'Blue Press', gymB);
     await machine('fn-m-1', 'Old Press', null);
     await machine('o', 'Lost Press', null);
     const { yours, others } = await list(gymA);
     expect(lines(yours)).toEqual([
-      ['Blue Press', 'Machine Chest Press, at Gym B', false], ['Lost Press', 'Machine Chest Press', false],
-      ['Old Press', 'Machine Chest Press, from FitNotes', false], ['Red Press', 'Machine Chest Press', true],
+      ['Red Press', 'Machine Chest Press', true], ['Blue Press', 'Machine Chest Press, at Gym B', false],
+      ['Lost Press', 'Machine Chest Press', false], ['Old Press', 'Machine Chest Press, from FitNotes', false],
     ]);
-    expect(yours[0].elsewhere).toEqual(['Gym B']);
+    expect(yours[1].elsewhere).toEqual(['Gym B']);
     // Its type is there by its machines.
     expect(others.map(({ title }) => title)).toEqual(['Cable Row', 'Hip Abductor']);
   });
 
   it('is null for a gym that is gone', async () => {
-    await deleteGym(test.store, gymA);
+    await deleteGym(test.store, gymA, NOW);
     expect(await readGym(test.store, gymA, { text: '', group: null })).toBeNull();
   });
 
@@ -131,6 +132,58 @@ describe('the list of a gym', () => {
     await machine('n', 'Red Press', gymA);
     await untick(test.store, { exerciseId: 'press', machineId: 'n' }, gymA);
     expect((await list(gymA)).yours.map(({ machineId, on }) => [machineId, on])).toEqual([['m', true], ['n', false]]);
+  });
+});
+
+describe('two machines with one name', () => {
+  it('have what tells them apart', async () => {
+    await machine('m', 'Red Press', gymA);
+    await machine('n', 'red press', gymA);
+    await test.store.put('machine_gyms', { machine_id: 'n', gym_id: gymB });
+    await machine('o', 'Other Press', gymA);
+    await earlier('2026-03-02', 'n', [100]);
+    const texts = async (gymId: string) => (await list(gymId)).yours.map((row) => [row.machineId, rowText(row)]);
+    expect(await texts(gymA)).toEqual([
+      ['o', 'Machine Chest Press'], ['n', 'Machine Chest Press, at Gym B, last time 100 lb, 10 reps'],
+      ['m', 'Machine Chest Press, no sets yet'],
+    ]);
+    // One alone needs nothing more.
+    expect((await list(gymA, 'other')).yours.map(rowText)).toEqual(['Machine Chest Press']);
+  });
+});
+
+describe('the order', () => {
+  const ids = (rows: GymRow[]) => rows.map(({ machineId }) => machineId);
+  beforeEach(async () => {
+    await machine('m', 'Red Press', gymA);
+    await machine('n', 'Blue Press', gymA);
+    await machine('o', 'Low Press', gymB);
+    await machine('p', 'Any Press', null);
+  });
+
+  it('stays as it was when rows are ticked, answered and unticked', async () => {
+    const before = ids((await list(gymA)).yours);
+    expect(before).toEqual(['n', 'm', 'p', 'o']);
+    const now = async () => ids(inOrder((await list(gymA)).yours, before, gymA).rows);
+    await tick(test.store, { exerciseId: 'press', machineId: 'p' }, gymA);
+    await untick(test.store, { exerciseId: 'press', machineId: 'n' }, gymA);
+    expect(await now()).toEqual(before);
+    // Another machine takes the place of the one it is different from.
+    const id = await answerSame(test.store, { machineId: 'o', gymId: gymA, same: false });
+    expect(await now()).toEqual(['n', 'm', 'p', id]);
+  });
+
+  it('has a new one first, and one that came back at its place', async () => {
+    const before = ids((await list(gymA)).yours);
+    await machine('q', 'Zed Press', gymA);
+    await test.store.remove('machines', 'm');
+    const next = inOrder((await list(gymA)).yours, before, gymA);
+    expect(ids(next.rows)).toEqual(['q', 'n', 'p', 'o']);
+    await test.store.put('machines', { id: 'm' });
+    // The new one does not move from then on either.
+    await untick(test.store, { exerciseId: 'press', machineId: 'q' }, gymA);
+    await machine('r', 'Yet Another', gymA);
+    expect(ids(inOrder((await list(gymA)).yours, next.order, gymA).rows)).toEqual(['r', 'q', 'n', 'm', 'p', 'o']);
   });
 });
 
@@ -239,7 +292,7 @@ describe('ticking', () => {
     await test.store.hideAt('press', null, gymA);
     expect((await list(gymA)).yours.map(({ on }) => on)).toEqual([false, false]);
     await tick(test.store, await find(gymA, 'Red Press'), gymA);
-    expect((await list(gymA)).yours.map(({ title, on }) => [title, on])).toEqual([['Blue Press', false], ['Red Press', true]]);
+    expect((await list(gymA)).yours.map(({ title, on }) => [title, on])).toEqual([['Red Press', true], ['Blue Press', false]]);
   });
 
   it('changes nothing for a deleted machine, exercise or gym', async () => {
@@ -251,7 +304,7 @@ describe('ticking', () => {
     await test.store.remove('exercises', 'press');
     await expect(tick(test.store, row, gymA)).rejects.toThrow('deleted');
     await test.store.put('exercises', { id: 'press' });
-    await deleteGym(test.store, gymA);
+    await deleteGym(test.store, gymA, NOW);
     await expect(tick(test.store, row, gymA)).rejects.toThrow('deleted');
   });
 });
@@ -343,10 +396,51 @@ describe('adding a machine', () => {
     const asked = await add();
     if (!('ask' in asked)) throw new Error('Not asked');
     expect(sameTitle(asked.ask)).toBe('Is this the Red Press that is here already?');
-    expect(await add({ different: ['m'] })).toHaveProperty('id');
-    expect(await test.store.machinesAt('press', gymA)).toHaveLength(2);
-    expect(await add({ different: (await machines()).map(({ id }) => id) })).toHaveProperty('id');
-    expect(await test.store.machinesAt('press', gymA)).toHaveLength(3);
+    expect(await add({ different: ['m'] })).toEqual({ rename: 'Red Press 2' });
+    expect(await machines()).toHaveLength(1);
+    await Promise.all([1, 2].map(() => add({ name: 'Red Press 2', different: ['m'], renamed: true }).catch(() => null)));
+    expect((await list(gymA)).yours.map(({ title }) => title)).toEqual(['Red Press', 'Red Press 2']);
+    // The next free number, and never "Red Press 2 2".
+    const [, second] = (await list(gymA)).yours;
+    expect(await add({ name: 'red press 2', different: [second.machineId!] })).toEqual({ rename: 'red press 3' });
+    expect(await add({ different: ['m'] })).toEqual({ rename: 'Red Press 3' });
+  });
+
+  it('the new name cannot be that of another one here either', async () => {
+    await machine('m', 'Red Press', gymA, { step: 10, step_unit: 'lb' });
+    for (const name of ['red press', ' Red Press ']) {
+      await expect(add({ name, different: ['m'], renamed: true })).rejects.toThrow(Refused);
+    }
+    // At another gym it can, and it is asked about.
+    await machine('n', 'Blue Press', gymB);
+    expect(await add({ name: 'Blue Press', different: ['m'], renamed: true })).toMatchObject({ ask: { machineId: 'n' } });
+    const { id } = await add({ name: 'Left Press', different: ['m'], renamed: true }) as { id: string };
+    expect(await test.store.get('machines', id)).toMatchObject({ name: 'Left Press', step: 10 });
+  });
+
+  it('asks about those at other gyms before it needs a name', async () => {
+    await machine('m', 'Red Press', gymA);
+    await machine('n', 'Red Press', gymB, { step: 10, step_unit: 'lb' });
+    expect(await add({ different: ['m'] })).toMatchObject({ ask: { machineId: 'n' } });
+    expect(await add({ different: ['m', 'n'] })).toEqual({ rename: 'Red Press 2' });
+    const { id } = await add({ name: 'Red Press 2', different: ['m', 'n'], renamed: true }) as { id: string };
+    expect(await test.store.get('machines', id)).toMatchObject({ name: 'Red Press 2', step: 10 });
+    // It is not asked about again from the list.
+    expect(await list(gymA).then(({ yours }) => yours.map(({ machineId }) => machineId))).toEqual(['m', id]);
+  });
+
+  it('a number that belongs to the name stays', async () => {
+    await machine('m', 'Series 9000', gymA);
+    expect(await add({ name: 'Series 9000', different: ['m'] })).toEqual({ rename: 'Series 9000 2' });
+  });
+
+  it('one that comes back gets the name that was typed', async () => {
+    await machine('m', 'Red Press', gymB);
+    const before = await answerSame(test.store, { machineId: 'm', gymId: gymA, same: false });
+    await test.store.put('machines', { id: before, name: 'Old Name' });
+    await test.store.remove('machines', before);
+    expect(await add({ name: 'RED press', different: ['m'] })).toEqual({ id: before });
+    expect(await test.store.get('machines', before)).toMatchObject({ name: 'RED press' });
   });
 
   it('asks about each one with that name, one after the other', async () => {

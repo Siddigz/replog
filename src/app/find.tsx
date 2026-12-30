@@ -25,6 +25,7 @@ import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
 import { MUSCLES, find, nothingText, readPlace, searchKey } from '../view/find';
 import type { Found } from '../view/find';
+import { noGymText } from '../view/gyms';
 import { startWorkout } from '../view/home';
 import { agoText, capital } from '../view/names';
 import { currentWorkout } from '../view/openWorkout';
@@ -43,9 +44,9 @@ export default function FindScreen() {
   const [muscle, setMuscle] = useState<Muscle | null>(null);
   const [onlyHere, setOnlyHere] = useState(true);
   const live = useLive(async () => {
-    const gym = await readPlace(app.store);
+    const { gym, hasGyms } = await readPlace(app.store);
     const query = { text, muscle, onlyHere, gymId: gym?.id ?? null };
-    return { gym, query, results: await find(app.store, query, app.now(), app.timeZone) };
+    return { gym, hasGyms, query, results: await find(app.store, query, app.now(), app.timeZone) };
   }, JSON.stringify([text, muscle, onlyHere]));
   const [sheet, setSheet] = useState<'new' | 'start' | null>(null);
   // This stays while its sheet closes.
@@ -58,7 +59,7 @@ export default function FindScreen() {
   if (!value) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
   // The words go with the results on screen, which can be of a moment ago.
-  const { gym, query, results } = value;
+  const { gym, hasGyms, query, results } = value;
   const { main, little, elsewhere } = results;
   const isSearch = searchKey(query.text) !== '';
   const nothing = nothingText(query, query.onlyHere ? gym?.name ?? null : null, results);
@@ -134,7 +135,7 @@ export default function FindScreen() {
           )}
         </View>
         {nothing && <Text colour="quiet" style={styles.nothing}>{nothing}</Text>}
-        {!gym && <Text colour="quiet" style={styles.nothing}>Add your gym on the first screen to see only what it has.</Text>}
+        {!gym && <Text colour="quiet" style={styles.nothing}>{noGymText(hasGyms, 'see only what it has')}</Text>}
       </Screen>
 
       <NewExerciseSheet

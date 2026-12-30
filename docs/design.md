@@ -36,9 +36,12 @@ consistently and lifting heavier over time.
 | Same name at two gyms | Two machines unless said otherwise | Assuming one: mixed numbers are hard to separate |
 | Taking a machine out of a gym | Its history is kept, and ticking it again brings it back | Deleting it: a slip would cost the history |
 | Adding a machine with a name that is taken | Asks whether it is the same one | Refusing it: two gyms, or one, can have two of a kind |
+| Two machines with one name at one gym | A new one gets a name of its own, with a free one filled in. Where names are still equal, the lists add what was done last | Leaving them equal: sets would go to the wrong one |
+| Order of a gym's machines | Ticked ones first, set when the list opens | Sorting after each tick: rows would move under the finger |
 | Joining machines | Can be undone right after, as a whole | Undoing it at any time: sets logged since could not be told apart |
 | Deleting a machine | Offers joining it first, and it can come back later | Deleting for good: its history would be lost |
 | Deleting a gym | Its workouts and machines are kept | Deleting them too: the history is worth more than the gym |
+| Deleting the gym of an open workout | Refused until the workout is over or moved. If another phone deletes it, the workout has no gym | Allowing it: sets and questions would point at a gym that is gone |
 | Changing an exercise's name or muscles | Only for exercises added in the app | The library's too: its pictures and suggestions go by them |
 | Old FitNotes machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |

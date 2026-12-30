@@ -1,11 +1,12 @@
 // Finding an exercise by its name, by the name on a machine, or by a muscle.
 import { daysBetween, toLocal } from '../core/dates';
+import { byName } from '../core/names';
 import type { Kind, LocalDate, Muscle } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
-import { currentGym, listGyms } from './gyms';
+import { listGyms, placeOf } from './gyms';
 import type { Gym } from './gyms';
-import { byName, KINDS, capital, listText, machineNamer, musclesText } from './names';
+import { KINDS, capital, listText, machineNamer, musclesText } from './names';
 
 export interface Query {
   text: string;
@@ -117,10 +118,10 @@ export async function find(
 }
 
 /** The gym of the workout in progress, or else the one that is chosen. */
-export async function readPlace(store: Store): Promise<Gym | null> {
-  const [open, gyms] = await Promise.all([store.openWorkout(), listGyms(store)]);
-  const gymId = open ? open.gym_id : await currentGym(store, gyms);
-  return gyms.find(({ id }) => id === gymId) ?? null;
+export async function readPlace(store: Store): Promise<{ gym: Gym | null; hasGyms: boolean }> {
+  const gyms = await listGyms(store);
+  const gymId = await placeOf(store, gyms);
+  return { gym: gyms.find(({ id }) => id === gymId) ?? null, hasGyms: gyms.length > 0 };
 }
 
 /** What to say in place of the main results when there are none. `gym` is given only when just that one counts. */

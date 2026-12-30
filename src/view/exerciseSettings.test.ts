@@ -458,6 +458,15 @@ describe('the weight with no plates on', () => {
     expect(await weights()).toEqual([140, 145]);
   });
 
+  it('nor does one that was logged before Undo', async () => {
+    const added = (await answerNo('press', 'iso', 50))!;
+    await log('press', 'iso', 145);
+    await undoEmptyWeight(test.store, added);
+    expect(await weights()).toEqual([90, 145]);
+    expect(addedText((await answerNo('press', 'iso', 50))!)).toBe('Added 50 lb to 1 older set');
+    expect(await weights()).toEqual([140, 145]);
+  });
+
   it('nor does one that was deleted meanwhile and came back', async () => {
     const setId = await log('press', 'iso', 100);
     const added = (await answerNo('press', 'iso', 50))!;

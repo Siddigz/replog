@@ -7,6 +7,7 @@ import type { Candidate } from '../core/next';
 import type { Kind, LocalDate } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { LoggedSet, Store } from '../data/store';
+import { listGyms } from './gyms';
 import { machineNamer, musclesText } from './names';
 import type { Title } from './names';
 import { stillOpen } from './openWorkout';
@@ -36,6 +37,7 @@ export interface Workout {
   minutes: number;
   gymId: string | null;
   gymName: string | null;
+  hasGyms: boolean;
   focus: Focus | null;
   rest: GroupRest[];
   next: NextExercise[];
@@ -43,7 +45,7 @@ export interface Workout {
   done: DoneExercise[];
 }
 
-interface WorkoutRow { gym_id: string | null; started_at: number; ended_at: number | null; focus: Focus | null }
+interface WorkoutRow { started_at: number; ended_at: number | null; focus: Focus | null }
 
 const BEGINNING: LocalDate = '0000-01-01';
 
@@ -57,11 +59,11 @@ export async function readWorkout(
 ): Promise<Workout | null> {
   const workout = await store.get<WorkoutRow>('workouts', workoutId);
   if (!workout || workout.ended_at !== null) return null;
-  const { gym_id: gymId, started_at: startedAt, focus } = workout;
+  const { started_at: startedAt, focus } = workout;
+  const gymId = await store.gymOf(workoutId);
   const today = toLocal(now, timeZone).date;
-  const [gym, all, available, history, sets, machines, rows] = await Promise.all([
-    gymId === null ? null : store.get<{ name: string }>('gyms', gymId),
-    store.candidates(), store.availableAt(gymId), store.done(BEGINNING), store.setsOf(workoutId), store.machineNames(),
+  const [gyms, all, available, history, sets, machines, rows] = await Promise.all([
+    listGyms(store), store.candidates(), store.availableAt(gymId), store.done(BEGINNING), store.setsOf(workoutId), store.machineNames(),
     store.list<{ id: string; kind: Kind }>('exercises'),
   ]);
   const onMachine = new Set(rows.filter(({ kind }) => usesMachines(kind)).map(({ id }) => id));
@@ -105,7 +107,8 @@ export async function readWorkout(
   }
 
   return {
-    startedAt, minutes: minutesSince(startedAt, now), gymId, gymName: gym?.name ?? null, focus,
+    startedAt, minutes: minutesSince(startedAt, now), gymId, focus,
+    gymName: gyms.find(({ id }) => id === gymId)?.name ?? null, hasGyms: gyms.length > 0,
     rest: groupRest(all, history, today),
     next: await Promise.all(picks.map(({ exerciseId }) => toNext(exercises.get(exerciseId)!))),
     done: await Promise.all([...cards.values()].map(toDone)),

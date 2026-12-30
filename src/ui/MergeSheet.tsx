@@ -35,6 +35,8 @@ export function MergeSheet({ machineId, title, deletes, sets, open, onClose, onJ
   const read = () => once(async () => setOthers(await joinable(app.store, machineId)));
   useEffect(read, [machineId]);
 
+  // The second tap of a double one must not press what comes next.
+  const choose = (one: JoinOption | null) => once(async () => setChosen(one));
   const close = () => { if (!isBusy()) onClose(); };
   const problem = (text: string) => failed && <Text style={styles.space}>{text}</Text>;
   const notSaved = problem('That was not saved. Try again.');
@@ -98,7 +100,7 @@ export function MergeSheet({ machineId, title, deletes, sets, open, onClose, onJ
         <View style={styles.answers}>
           {notSaved}
           <Button kind="main" text="Join" onPress={() => join(chosen.id)} />
-          <Button kind="other" text="Choose another" onPress={() => setChosen(null)} />
+          <Button kind="other" text="Choose another" onPress={() => choose(null)} />
         </View>
         <Text colour="quiet">You can undo it right after, but not later.</Text>
       </Sheet>
@@ -106,7 +108,7 @@ export function MergeSheet({ machineId, title, deletes, sets, open, onClose, onJ
   }
   return (
     <Sheet title="Which one is the same machine?" subtitle={title} open={open} onClose={close}>
-      {others.map((one) => <Row key={one.id} title={one.name} detail={one.detail ?? undefined} onPress={() => setChosen(one)} />)}
+      {others.map((one) => <Row key={one.id} title={one.name} detail={one.detail ?? undefined} onPress={() => choose(one)} />)}
       {others.length === 0 && <Text>There is no other machine of this type.</Text>}
     </Sheet>
   );

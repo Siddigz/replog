@@ -1,4 +1,5 @@
 // What a gym has: a list to tick, and adding a machine to it.
+import { byName } from '../core/names';
 import type { Kind, Muscle } from '../core/types';
 import { likeness, words } from '../data/fitnotes';
 import type { Machine } from '../data/machines';
@@ -6,9 +7,11 @@ import { usesMachines } from '../data/store';
 import type { HiddenRow, Store } from '../data/store';
 import { searchKey } from './find';
 import { listGyms } from './gyms';
-import { answerSame, askAbout, askSame, differentAt, differentId, isOld, placeAt, settingsOf } from './machines';
+import {
+  answerSame, apartText, askAbout, askSame, differentAt, differentId, isOld, placeAt, sameNames, settingsOf,
+} from './machines';
 import type { Of, SameQuestion } from './machines';
-import { byName, capital, listText, plain } from './names';
+import { capital, listText, plain } from './names';
 import { Refused } from './refused';
 import { settings } from './settings';
 
@@ -37,21 +40,28 @@ export interface GymRow {
   elsewhere: string[];
   /** Imported, and in no gym yet. */
   isOld: boolean;
+  /** What tells it from another one with its title. */
+  apart: string | null;
   /** The exercise was added by the owner. */
   own: boolean;
 }
 
 export interface GymList { name: string; yours: GymRow[]; others: GymRow[] }
 
+export type MachineOrder = readonly (string | null)[];
+
 /** What stands under the title. */
-export function rowText({ type, on, elsewhere, isOld: fromFitNotes }: GymRow): string {
-  const place = on ? '' : elsewhere.length > 0 ? `at ${listText(elsewhere)}` : fromFitNotes ? 'from FitNotes' : '';
-  return [type, place].filter(Boolean).join(', ');
+export function rowText({ type, on, elsewhere, isOld: fromFitNotes, apart }: GymRow): string {
+  const place = !on && fromFitNotes ? 'from FitNotes' : on || apart || elsewhere.length === 0 ? '' : `at ${listText(elsewhere)}`;
+  return [type, place, apart].filter(Boolean).join(', ');
 }
 
 interface ExerciseRow { id: string; name: string; kind: Kind; common: number; custom: number; primary_muscles: string }
 
-/** The owner's machines by name, then the types they have none of. Free weights only come up in a search. Null without the gym. */
+/**
+ * The owner's machines, those at the gym first and then by name, and after them the types they have none of. Free weights
+ * only come up in a search. Null without the gym.
+ */
 export async function readGym(
   store: Store, gymId: string, { text, group }: { text: string; group: Part | null },
 ): Promise<GymList | null> {
@@ -100,7 +110,7 @@ export async function readGym(
     const primary = JSON.parse(primary_muscles) as Muscle[];
     if (muscles && !primary.some((muscle) => muscles.includes(muscle))) continue;
     const row = (machineId: string | null, more: Partial<GymRow>): GymRow => ({
-      exerciseId, machineId, title: name, type: capital(listText(primary)), on: isShown.has(exerciseId), elsewhere: [], isOld: false,
+      exerciseId, machineId, title: name, type: capital(listText(primary)), on: isShown.has(exerciseId), elsewhere: [], isOld: false, apart: null,
       own: custom === 1, ...more,
     });
     const own = usesMachines(kind) ? [...machinesOf.get(exerciseId) ?? []].filter(isKnown) : [];
@@ -117,8 +127,26 @@ export async function readGym(
     const isMarked = isShown.has(exerciseId) && !own.some((id) => here.has(id));
     if (usesMachines(kind) ? (own.length === 0 || isMarked) && matches(name) : wanted && matches(name)) others.push(row(null, {}));
   }
-  yours.sort((a, b) => byName(a.title, b.title) || byName(a.elsewhere.join(), b.elsewhere.join()));
+  yours.sort((a, b) => Number(b.on) - Number(a.on) || byName(a.title, b.title) || byName(a.elsewhere.join(), b.elsewhere.join()));
+  const twins = sameNames(yours.map(({ title }) => title));
+  const unit = await settings(store).get('unit');
+  for (const one of yours) if (twins.has(plain(one.title))) one.apart = await apartText(store, one, one.elsewhere, unit);
   return { name: gym.name, yours, others };
+}
+
+/**
+ * Keeps the rows where they were, so that none moves when it is ticked. `before` is the order this gave last, with machines
+ * that are gone too, in case they come back. One that is different from another takes its place, and a new one comes first.
+ */
+export function inOrder(rows: GymRow[], before: MachineOrder, gymId: string): { rows: GymRow[]; order: MachineOrder } {
+  const placeOf = ({ machineId }: GymRow): number => {
+    const place = before.indexOf(machineId);
+    return place >= 0 ? place : before.findIndex((id) => id !== null && differentId(id, gymId) === machineId);
+  };
+  return {
+    rows: [...rows].sort((a, b) => placeOf(a) - placeOf(b)),
+    order: [...rows.filter((row) => placeOf(row) < 0).map(({ machineId }) => machineId), ...before],
+  };
 }
 
 async function check(store: Store, { exerciseId, machineId }: Of, gymId: string): Promise<void> {
@@ -159,12 +187,28 @@ interface NewMachine {
   same?: string;
   /** Those it is not. */
   different?: string[];
+  /** The name was given to tell it from one that is here. */
+  renamed?: boolean;
 }
 
-/** Adds one to a gym. It asks about each one of that type and name first, until the answer is in `same` or `different`. */
+/** The next name with a number, such as "Press 2". `taken` has names as `plain` gives them. */
+function freeName(name: string, taken: Set<string>): string {
+  const short = name.replace(/ \d+$/, '');
+  const base = taken.has(plain(short)) ? short : name;
+  let number = 2;
+  while (taken.has(plain(`${base} ${number}`))) number++;
+  return `${base} ${number}`;
+}
+
+export type AddResult = { id: string } | { ask: SameQuestion } | { rename: string };
+
+/**
+ * Adds one to a gym. It asks about each one of that type and name first, until the answer is in `same` or `different`. When
+ * another one here has the name, it needs a name of its own, and `rename` is one to offer.
+ */
 export function addMachine(
-  store: Store, { name, exerciseId, gymId, same, different = [] }: NewMachine,
-): Promise<{ id: string } | { ask: SameQuestion }> {
+  store: Store, { name, exerciseId, gymId, same, different = [], renamed = false }: NewMachine,
+): Promise<AddResult> {
   const wanted = name.trim();
   return store.transaction(async (inside) => {
     await check(inside, { exerciseId, machineId: same ?? null }, gymId);
@@ -177,20 +221,24 @@ export function addMachine(
     const names = await inside.machineNames();
     const all = await inside.list<Parameters<typeof settingsOf>[0]>('machines');
     const here = (await inside.machinesAt(exerciseId, gymId)).map(({ id }) => id);
-    const alike = all.filter(({ id, exercise_id }) => {
-      const machine = names.get(id)!;
-      return exercise_id === exerciseId && machine.id === id && machine.name !== null && plain(machine.name) === plain(wanted);
-    }).filter(({ id }) => !different.includes(id));
-    if (alike.length > 0) {
-      const { id } = alike.find((one) => here.includes(one.id)) ?? alike[0];
-      const ask = await askAbout(inside, { exerciseId, machineId: id }, names, await settings(inside).get('unit'));
-      return { ask: here.includes(id) ? { ...ask, isHere: true } : ask };
+    const named = all.filter(({ id, exercise_id }) => exercise_id === exerciseId && names.get(id)!.id === id && names.get(id)!.name !== null);
+    const alike = named.filter(({ name: other }) => plain(other!) === plain(wanted));
+    const alikeHere = alike.filter(({ id }) => here.includes(id));
+    if (renamed && alikeHere.length > 0) throw new Refused(`There is already one called ${wanted} here`);
+    const next = [...alikeHere, ...alike].find(({ id }) => !different.includes(id));
+    if (next) {
+      const ask = await askAbout(inside, { exerciseId, machineId: next.id }, names, await settings(inside).get('unit'));
+      return { ask: alikeHere.includes(next) ? { ...ask, isHere: true } : ask };
     }
-    const first = all.find(({ id }) => id === different[0]);
+    if (alikeHere.length > 0) return { rename: freeName(wanted, new Set(named.map(({ name: other }) => plain(other!)))) };
+    // One at another gym is the one to note as different.
+    const first = all.find(({ id }) => different.includes(id) && !here.includes(id)) ?? all.find(({ id }) => id === different[0]);
     const known = first && names.get(differentId(first.id, gymId));
     // As from the list, so that it is not asked again when the first one is opened here.
     if (first && !here.includes(first.id) && (!known || known.deleted)) {
-      return { id: await answerSame(inside, { machineId: first.id, gymId, same: false }) };
+      const id = await answerSame(inside, { machineId: first.id, gymId, same: false });
+      // One that was there before comes back with the name it has now.
+      return { id: await inside.put('machines', { id, name: wanted }) };
     }
     const id = await inside.put('machines', { ...(first && settingsOf(first)), exercise_id: exerciseId, name: wanted });
     await placeAt(inside, { exerciseId, machineId: id }, gymId);

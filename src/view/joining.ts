@@ -1,12 +1,13 @@
 // Joining two machines that are the same one, and deleting machines and bringing them back.
+import { byName } from '../core/names';
 import type { Kind, Unit } from '../core/types';
 import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
 import type { MachineName, Store } from '../data/store';
 import { addToSets, loadedSets, takeOffSets } from './emptyWeight';
 import type { AddedWeight } from './emptyWeight';
-import { isOld, lastOn } from './machines';
-import { byName, capital, listText, plain } from './names';
+import { allSetsOn, isOld, lastOn, placeAt } from './machines';
+import { capital, listText, plain } from './names';
 import { settings } from './settings';
 
 const WITHOUT_NAME = 'Without a name';
@@ -16,7 +17,13 @@ export interface Joined {
   machineId: string;
   name: string;
   /** Null when they were joined already. */
-  undo: { from: string; before: Partial<Machine>; added: AddedWeight | null } | null;
+  undo: {
+    from: string;
+    /** What the settings that were changed on the other one were and are, by what goes together. */
+    changed: { before: Partial<Machine>; after: Partial<Machine> }[];
+    /** Set when only one of them had a weight with no plates on. It is about the other one. */
+    added: AddedWeight | null;
+  } | null;
 }
 
 /** Whether the earlier weights of one of the two, `name`, include what the other weighs with no plates on. */
@@ -46,20 +53,25 @@ async function join(store: Store, { from, into, earlierIncluded, keepsNew }: Joi
   // The sets of one that has it entered include it. Those of the other one may not.
   const [entered, other] = has(first, 'empty_weight') ? [first, second] : [second, first];
   const isOpen = has(entered, 'empty_weight') && !has(other, 'empty_weight') && !exercise.bar_weight;
-  const loaded = !isOpen ? [] : await loadedSets(
-    store, await store.everySetOf(exerciseId), { exerciseId, machineId: other.id, kind: exercise.kind }, true, await store.machineNames());
+  const names = await store.machineNames();
+  const of = { exerciseId, machineId: other.id };
+  const loaded = !isOpen ? [] : await loadedSets(store, await store.everySetOf(exerciseId), { ...of, kind: exercise.kind }, true, names);
   const weight = entered.empty_weight ?? 0;
   const unit = entered.empty_unit ?? await settings(store).get('unit');
   if (loaded.length > 0 && earlierIncluded === undefined) return { asks: { name: other.name ?? exercise.name, weight, unit } };
 
+  const added = !isOpen ? null : {
+    ...of, weight, unit, known: (await allSetsOn(store, of, true, names)).map(({ id }) => id),
+    sets: earlierIncluded === false ? await addToSets(store, loaded, weight, unit) : [],
+  };
   await store.mergeMachines(from, into);
-  const columns = SETTINGS.filter(([column]) => has(first, column) && (keepsNew || !has(second, column))).flat();
-  const pick = (machine: Machine) => Object.fromEntries(columns.map((column) => [column, machine[column]]));
-  if (columns.length > 0) await store.put('machines', { id: into, ...pick(first) });
-  const added = loaded.length > 0 && earlierIncluded === false
-    ? { exerciseId, machineId: other.id, weight, unit, sets: await addToSets(store, loaded, weight, unit) } : null;
+  const changed = SETTINGS.filter(([column]) => has(first, column) && (keepsNew || !has(second, column))).map((columns) => {
+    const pick = (machine: Machine): Partial<Machine> => Object.fromEntries(columns.map((column) => [column, machine[column]]));
+    return { before: pick(second), after: pick(first) };
+  });
+  for (const { after } of changed) await store.put('machines', { ...after, id: into });
   const { name } = (await store.get<Machine>('machines', into))!;
-  return { machineId: into, name: name ?? WITHOUT_NAME, undo: { from, before: pick(second), added } };
+  return { machineId: into, name: name ?? WITHOUT_NAME, undo: { from, changed, added } };
 }
 
 const already = (machine: MachineName): Joined => ({ machineId: machine.id, name: machine.name ?? WITHOUT_NAME, undo: null });
@@ -95,13 +107,20 @@ export function attachOld(
   });
 }
 
-/** Parts them again, each with its own settings and weights. */
+/** Parts them again, each with its own settings and weights. What was changed since stays. */
 export function undoJoin(store: Store, { machineId: into, undo }: Joined): Promise<void> {
   return store.transaction(async (inside) => {
     if (!undo || (await inside.get<Machine>('machines', undo.from))?.merged_into !== into) return;
     await inside.put('machines', { id: undo.from, merged_into: null });
-    if (Object.keys(undo.before).length > 0 && await inside.get('machines', into)) await inside.put('machines', { ...undo.before, id: into });
-    if (undo.added) await takeOffSets(inside, undo.added.sets);
+    const now = await inside.get<Machine>('machines', into);
+    let losesWeight = undo.added?.machineId === undo.from;
+    for (const { before, after } of undo.changed) {
+      const columns = Object.keys(after) as (keyof Machine)[];
+      if (!now || columns.some((column) => now[column] !== after[column])) continue;
+      await inside.put('machines', { ...before, id: into });
+      losesWeight ||= columns.includes('empty_weight');
+    }
+    if (undo.added && losesWeight) await takeOffSets(inside, undo.added, undo.added);
   });
 }
 
@@ -154,9 +173,16 @@ export function bringBack(store: Store, machineId: string): Promise<void> {
     const names = await inside.machineNames();
     const end = names.get(machineId);
     if (!end?.deleted) return;
+    const { exercise_id: exerciseId, updated_at: deletedAt } = (await inside.listDeleted<Machine & { updated_at: number }>('machines'))
+      .find(({ id }) => id === end.id)!;
     await inside.put('machines', { id: end.id });
-    const { exercise_id } = (await inside.get<Machine>('machines', end.id))!;
-    for (const gym_id of await gymsOf(inside, end.id, names)) await inside.put('exercise_gyms', { exercise_id, gym_id, available: 1 });
+    const shown = await inside.list<{ exercise_id: string; gym_id: string; available: number; updated_at: number }>('exercise_gyms');
+    for (const gymId of await gymsOf(inside, end.id, names)) {
+      const link = shown.find((one) => one.exercise_id === exerciseId && one.gym_id === gymId);
+      // Where the exercise was hidden before that, it stays hidden.
+      if (link?.available === 0 && link.updated_at < deletedAt) continue;
+      await placeAt(inside, { exerciseId, machineId: end.id }, gymId);
+    }
   });
 }
 

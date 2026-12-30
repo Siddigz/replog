@@ -22,6 +22,7 @@ import { Failure, Start } from '../ui/Start';
 import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
+import { noGymText } from '../view/gyms';
 import { agoText } from '../view/names';
 import { dayText, endWorkout, minutesSince, readWorkout, setFocus } from '../view/workout';
 import type { NextExercise, Workout } from '../view/workout';
@@ -50,7 +51,7 @@ export default function WorkoutScreen() {
   const { value: workout, error } = live;
   if (!workout) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
-  const { gymId, gymName, focus, rest, next, done } = workout;
+  const { gymId, gymName, hasGyms, focus, rest, next, done } = workout;
   const close = () => setSheet(null);
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
   const choose = (chosen: Focus | null) => { setFocus(app.store, id, chosen, app.now()).catch(failed); };
@@ -116,7 +117,7 @@ export default function WorkoutScreen() {
               );
             })}
             {next.length === 0 && <Text colour="quiet">Nothing left to suggest for this kind of day.</Text>}
-            {gymId === null && <Text colour="quiet">Add your gym on the first screen to get its machines here too.</Text>}
+            {gymId === null && <Text colour="quiet">{noGymText(hasGyms, 'get its machines here too')}</Text>}
             <Button kind="find" icon="search" text="Find another exercise" onPress={() => { void go('/find'); }} />
           </View>
         </View>

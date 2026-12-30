@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addGym, bringBackGym, chooseGym, deleteGym, renameGym } from './gyms';
+import { readExercise } from './exercise';
+import { readPlace } from './find';
+import { addGym, bringBackGym, chooseGym, deleteGym, noGymText, renameGym } from './gyms';
 import { readHome, startWorkout } from './home';
+import { answerSame } from './machines';
 import { Refused } from './refused';
 import { addSet, at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
@@ -101,7 +104,7 @@ describe('renaming and deleting', () => {
   it('refuses an empty name and one that another gym has', async () => {
     await expect(renameGym(test.store, gymA, ' ')).rejects.toThrow(Refused);
     await expect(renameGym(test.store, gymA, 'gym b')).rejects.toThrow('already');
-    await deleteGym(test.store, gymB);
+    await deleteGym(test.store, gymB, NOW);
     await renameGym(test.store, gymA, 'Gym B');
     await expect(renameGym(test.store, gymB, 'Gym D')).rejects.toThrow('deleted');
   });
@@ -113,8 +116,8 @@ describe('renaming and deleting', () => {
     const time = at('2026-03-02 18:00');
     const workoutId = await test.store.put('workouts', { gym_id: gymB, date: '2026-03-02', started_at: time, ended_at: time });
     await addSet(test.store, workoutId, time);
-    await deleteGym(test.store, gymB);
-    await deleteGym(test.store, gymB);
+    await deleteGym(test.store, gymB, NOW);
+    await deleteGym(test.store, gymB, NOW);
     expect(await home()).toMatchObject({ gyms: [{ name: 'Gym A' }], gymId: gymA, daysSince: 3 });
     expect((await test.store.machinesAt('press', null)).map(({ id }) => id)).toEqual(['m']);
     await bringBackGym(test.store, gymB);
@@ -122,21 +125,71 @@ describe('renaming and deleting', () => {
     expect((await test.store.machinesAt('press', gymB)).map(({ id }) => id)).toEqual(['m']);
   });
 
-  it('a workout in progress there goes on, and can be moved', async () => {
+  it('the gym of a workout in progress stays until it is over or moved', async () => {
     const workoutId = await startWorkout(test.store, NOW, ZONE);
     await addSet(test.store, workoutId, NOW);
-    await deleteGym(test.store, gymB);
-    expect(await readWorkout(test.store, workoutId, NOW, ZONE)).toMatchObject({ gymName: null, done: [{ sets: [{ weight: 100 }] }] });
-    await test.store.logSet({
-      workoutId, exerciseId: 'bench', machineId: null, weight: 100, unit: 'lb', reps: 8, seconds: null, suggestedReps: null,
-    });
+    await expect(deleteGym(test.store, gymB, NOW)).rejects.toThrow(Refused);
+    expect((await home()).gyms).toHaveLength(2);
+    await deleteGym(test.store, gymA, NOW);
+    await bringBackGym(test.store, gymA);
     await chooseGym(test.store, gymA, NOW);
-    expect(await readWorkout(test.store, workoutId, NOW, ZONE)).toMatchObject({ gymName: 'Gym A', done: [{ sets: [{}, {}] }] });
+    await deleteGym(test.store, gymB, NOW);
+    // Hours later it has ended by itself.
+    await deleteGym(test.store, gymA, NOW + 5 * 3_600_000);
+    expect((await home()).gyms).toEqual([]);
+  });
+
+  describe('deleted on another phone during a workout there', () => {
+    let workoutId: string;
+    const log = () => test.store.logSet({
+      workoutId, exerciseId: 'press', machineId: null, weight: 100, unit: 'lb', reps: 8, seconds: null, suggestedReps: null,
+    });
+    beforeEach(async () => {
+      await test.store.put('exercises', { id: 'press', name: 'Press', kind: 'machine', everywhere: 0 });
+      workoutId = await startWorkout(test.store, NOW, ZONE);
+      await log();
+      await test.store.remove('gyms', gymB);
+    });
+
+    it('it counts as no gym', async () => {
+      expect(await test.store.openWorkout()).toMatchObject({ gym_id: null });
+      expect(await home()).toMatchObject({ gyms: [{ name: 'Gym A' }], gymId: null });
+      expect(await readPlace(test.store)).toEqual({ gym: null, hasGyms: true });
+      expect(noGymText(true, 'see it')).toBe('Choose your gym on the first screen to see it.');
+      expect(noGymText(false, 'see it')).toBe('Add your gym on the first screen to see it.');
+      expect(await readWorkout(test.store, workoutId, NOW, ZONE))
+        .toMatchObject({ gymId: null, gymName: null, hasGyms: true, done: [{ sets: [{ weight: 100 }] }] });
+      expect(await readExercise(test.store, { exerciseId: 'press', machineId: null, workoutId }, NOW, ZONE)).toMatchObject({ gymId: null });
+    });
+
+    it('no question is asked and nothing is put there', async () => {
+      await test.store.put('machines', { id: 'm', exercise_id: 'press', name: 'Red Press' });
+      await test.store.put('machine_gyms', { machine_id: 'm', gym_id: gymA });
+      const read = (machineId: string) => readExercise(test.store, { exerciseId: 'press', machineId, workoutId }, NOW, ZONE);
+      expect(await read('m')).toMatchObject({ same: null });
+      const before = await test.db.all('SELECT * FROM machine_gyms');
+      await log();
+      await test.store.logSet({
+        workoutId, exerciseId: 'press', machineId: 'm', weight: 100, unit: 'lb', reps: 8, seconds: null, suggestedReps: null,
+      });
+      expect(await test.db.all('SELECT * FROM machine_gyms')).toEqual(before);
+      await expect(answerSame(test.store, { machineId: 'm', gymId: gymB, same: false })).rejects.toThrow('deleted');
+    });
+
+    it('it can be moved to another gym, and is at the first one again when that comes back', async () => {
+      await bringBackGym(test.store, gymB);
+      expect(await home()).toMatchObject({ gymId: gymB });
+      await test.store.remove('gyms', gymB);
+      await log();
+      await chooseGym(test.store, gymA, NOW);
+      const { gymName, done } = (await readWorkout(test.store, workoutId, NOW, ZONE))!;
+      expect([gymName, done.length, done[0].sets.length]).toEqual(['Gym A', 1, 2]);
+    });
   });
 
   it('the only gym can go, and a new one can have its name', async () => {
-    await deleteGym(test.store, gymA);
-    await deleteGym(test.store, gymB);
+    await deleteGym(test.store, gymA, NOW);
+    await deleteGym(test.store, gymB, NOW);
     expect(await home()).toMatchObject({ gyms: [], gymId: null });
     const again = await addGym(test.store, 'Gym A', NOW);
     expect(again).not.toBe(gymA);

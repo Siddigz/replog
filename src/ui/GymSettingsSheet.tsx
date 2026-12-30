@@ -26,7 +26,7 @@ interface GymSettingsSheetProps {
 /** The name is saved when its field or the sheet is left. */
 export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted, onFailedLate }: GymSettingsSheetProps) {
   const app = useApp();
-  const { failed, isBusy, clear, once } = useOnce();
+  const { failed, refusal, isBusy, clear, once } = useOnce();
   const [name, setName] = useState(saved);
   const [problem, setProblem] = useState<string | null>(null);
   const [page, setPage] = useState<'all' | 'deleted' | 'delete'>('all');
@@ -72,7 +72,7 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
     clear();
     setPage(next);
   };
-  const notDone = failed && <Text style={styles.space}>That did not work. Try again.</Text>;
+  const notDone = failed && <Text style={styles.space}>{refusal ?? 'That did not work. Try again.'}</Text>;
 
   if (page === 'deleted') {
     return (
@@ -108,7 +108,7 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
             onPress={() => once(async () => {
               isLeaving.current = true;
               try {
-                await deleteGym(app.store, gymId);
+                await deleteGym(app.store, gymId, Date.now());
               } catch (error) {
                 isLeaving.current = false;
                 throw error;

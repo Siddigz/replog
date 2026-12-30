@@ -80,6 +80,15 @@ describe('joining', () => {
     expect(await yours(gymA)).toEqual([['a', true], ['b', false]]);
   });
 
+  it('Undo leaves what was changed after joining', async () => {
+    await machine('c', 'Third', gymB);
+    const result = await joined('a', 'c');
+    expect(await row('c')).toMatchObject({ note: 'Seat 4', step: 10 });
+    await test.store.put('machines', { id: 'c', name: 'New Name', note: 'Seat 5' });
+    await undoJoin(test.store, result);
+    expect(await row('c')).toMatchObject({ name: 'New Name', note: 'Seat 5', step: null, step_unit: null });
+  });
+
   it('is refused with itself and across types', async () => {
     await expect(join('a', 'a')).rejects.toThrow('itself');
     await test.store.put('machines', { id: 'f', exercise_id: 'fly', name: 'Fly' });
@@ -167,6 +176,50 @@ describe('joining when only one has a weight with no plates on', () => {
     expect(await weights()).toEqual([110, 120, 115]);
   });
 
+  it.each([[true, 'Yes'], [false, 'No']])('a set logged before Undo includes it, and does not get it again: %s', async (included) => {
+    const result = await joined('a', 'b', included);
+    await sets('b', [115]);
+    const [gone] = await sets('b', [120]);
+    await test.store.remove('sets', gone);
+    await undoJoin(test.store, result);
+    expect(await history('b')).toEqual([90, 95, 115]);
+    await joined('a', 'b', false);
+    await test.store.put('sets', { id: gone });
+    expect(await history('b')).toEqual([110, 110, 115, 115, 120]);
+  });
+
+  it('nor when the one that lacked it had no sets before', async () => {
+    await machine('c', 'Third', gymB);
+    const result = await joined('a', 'c');
+    await sets('c', [115]);
+    await undoJoin(test.store, result);
+    // There is nothing to ask about.
+    expect(await join('a', 'c')).toMatchObject({ machineId: 'c' });
+    expect(await history('c')).toEqual([110, 115]);
+  });
+
+  it('nor one that was logged after attaching', async () => {
+    await machine('fn-m-1', 'Old', null);
+    await sets('fn-m-1', [70]);
+    await machine('um|press|x', null, gymA, { empty_weight: 20, empty_unit: 'lb' });
+    const [setId] = await sets('um|press|x', [100]);
+    const attach = async () => await attachOld(test.store, { setId, oldId: 'fn-m-1', earlierIncluded: false }) as Joined;
+    const result = await attach();
+    await sets('fn-m-1', [105]);
+    await undoJoin(test.store, result);
+    expect(await history('fn-m-1')).toEqual([70, 105]);
+    await attach();
+    expect(await history('fn-m-1')).toEqual([90, 100, 105]);
+  });
+
+  it('Undo keeps a weight that was entered after joining, and the sets go with it', async () => {
+    const result = await joined('a', 'b', false);
+    await test.store.put('machines', { id: 'b', empty_weight: 25 });
+    await undoJoin(test.store, result);
+    expect(await row('b')).toMatchObject({ empty_weight: 25, merged_into: null });
+    expect(await history('b')).toEqual([110, 115]);
+  });
+
   it('attaching one from FitNotes asks about its sets, and is undone whole', async () => {
     await machine('fn-m-1', 'Old', null);
     await sets('fn-m-1', [70]);
@@ -226,6 +279,25 @@ describe('deleting', () => {
     expect(await available(gymA)).toBe(true);
   });
 
+  it('comes back without showing the exercise at a gym where it was hidden before', async () => {
+    await test.store.put('machine_gyms', { machine_id: 'a', gym_id: gymB });
+    await test.store.hideAt('press', null, gymA);
+    test.clock.now += 1000;
+    await deleteMachine(test.store, 'a');
+    await bringBack(test.store, 'a');
+    expect(await available(gymA)).toBe(false);
+    expect(await yours(gymB)).toEqual([['a', true], ['b', true]]);
+  });
+
+  it('comes back alone where the exercise was hidden since', async () => {
+    await machine('c', 'Third', gymA);
+    await deleteMachine(test.store, 'a');
+    test.clock.now += 1000;
+    await test.store.hideAt('press', null, gymA);
+    await bringBack(test.store, 'a');
+    expect(await yours(gymA)).toEqual([['a', true], ['b', false], ['c', false]]);
+  });
+
   it('one that others were joined into takes them along, and brings them back', async () => {
     await joined('a', 'b');
     await deleteMachine(test.store, 'b');
@@ -245,10 +317,10 @@ describe('deleting', () => {
 
   it('one in a deleted gym comes back in no gym', async () => {
     await deleteMachine(test.store, 'a');
-    await deleteGym(test.store, gymA);
+    await deleteGym(test.store, gymA, NOW);
     expect(await deletedMachines(test.store)).toEqual([{ id: 'a', name: 'First', detail: 'Press' }]);
     await bringBack(test.store, 'a');
-    expect(await yours(gymB)).toEqual([['a', false], ['b', true]]);
+    expect(await yours(gymB)).toEqual([['b', true], ['a', false]]);
   });
 
   it('lists none of a deleted exercise, nor one without a name and sets', async () => {

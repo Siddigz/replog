@@ -1,3 +1,4 @@
+import { byName } from '../core/names';
 import type { Candidate, DoneExercise } from '../core/next';
 import { shareMuscle } from '../core/suggest';
 import type { PastSession } from '../core/suggest';
@@ -63,6 +64,8 @@ export interface Store {
   /** Saves all of the work or none of it. Inside, use only the store it is given. */
   transaction<T>(work: (store: Store) => Promise<T>): Promise<T>;
   openWorkout(): Promise<OpenWorkout | null>;                                              // the newest one
+  /** The gym of a workout, or null when that was deleted. It counts as no gym until it comes back. */
+  gymOf(workoutId: string): Promise<string | null>;
   openWorkouts(): Promise<OpenWorkout[]>;                                                  // newest first
   logSet(set: LogSet): Promise<string>;
   /**
@@ -413,7 +416,7 @@ function createSteps(db: Db, deps: Deps): Steps {
       .filter((group) => !group.end.deleted && isHere(group))
       .map(({ end: { exercise_id, merged_into, deleted, ...choice } }) => choice)
       .sort((a, b) => Number(a.name !== null) - Number(b.name !== null)
-        || (a.name ?? '').localeCompare(b.name ?? '', 'en')
+        || byName(a.name ?? '', b.name ?? '')
         || (a.id < b.id ? -1 : 1));
   };
 
@@ -464,8 +467,12 @@ function createSteps(db: Db, deps: Deps): Steps {
   const saveAdded = (workoutId: string, rows: Added[]): Promise<void> => db.run(
     "INSERT OR REPLACE INTO local (key, value) VALUES ('added', ?)", [JSON.stringify({ workoutId, rows })]);
 
+  // A gym can be deleted on another phone during a workout there.
+  const liveGym = 'CASE WHEN EXISTS (SELECT 1 FROM gyms g WHERE g.id = w.gym_id AND g.deleted = 1) THEN NULL ELSE w.gym_id END';
+  const gymOf = async (workoutId: string): Promise<string | null> => (
+    await db.all<{ gym_id: string | null }>(`SELECT ${liveGym} AS gym_id FROM workouts w WHERE w.id = ?`, [workoutId]))[0]?.gym_id ?? null;
   const openWorkouts = (): Promise<OpenWorkout[]> => db.all<OpenWorkout>(
-    `SELECT w.id, w.gym_id, w.started_at,
+    `SELECT w.id, ${liveGym} AS gym_id, w.started_at,
        (SELECT MAX(s.logged_at) FROM sets s WHERE s.workout_id = w.id AND s.deleted = 0) AS last_set_at
      FROM workouts w WHERE w.ended_at IS NULL AND w.deleted = 0
      ORDER BY w.started_at DESC`);
@@ -485,14 +492,14 @@ function createSteps(db: Db, deps: Deps): Steps {
     remove,
     transaction: (work) => db.transaction((tx) => work(createStore(tx, deps))),
 
+    gymOf,
     openWorkouts,
     openWorkout: async () => (await openWorkouts())[0] ?? null,
 
     logSet(set) {
       return db.transaction(async (tx) => {
-        const { get, put, useAt, added, readAdded, saveAdded } = createSteps(tx, deps);
-        const workout = await get<{ gym_id: string | null }>('workouts', set.workoutId);
-        if (!workout) throw new Error(`No workout ${set.workoutId}`);
+        const { get, put, gymOf, useAt, added, readAdded, saveAdded } = createSteps(tx, deps);
+        if (!await get('workouts', set.workoutId)) throw new Error(`No workout ${set.workoutId}`);
         const exercise = await get<{ kind: Kind }>('exercises', set.exerciseId);
         if (!exercise) throw new Error(`No exercise ${set.exerciseId}`);
         if (set.machineId !== null) {
@@ -501,7 +508,7 @@ function createSteps(db: Db, deps: Deps): Steps {
             throw new Error(`No machine ${set.machineId} for exercise ${set.exerciseId}`);
           }
         }
-        const machineId = await useAt({ ...set, usesMachine: usesMachines(exercise.kind) }, workout.gym_id);
+        const machineId = await useAt({ ...set, usesMachine: usesMachines(exercise.kind) }, await gymOf(set.workoutId));
         if (added.length > 0) await saveAdded(set.workoutId, [...await readAdded(set.workoutId), ...added]);
 
         const [{ position }] = await tx.all<{ position: number }>(

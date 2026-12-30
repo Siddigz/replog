@@ -7,7 +7,7 @@ import { usesMachines } from '../data/store';
 import type { LoggedSet, Store } from '../data/store';
 import { addToSets, loadedSets } from './emptyWeight';
 import type { AddedWeight } from './emptyWeight';
-import { UNNAMED, chooseMachine, setsOn } from './machines';
+import { UNNAMED, allSetsOn, chooseMachine, setsOn } from './machines';
 import { USUAL_REST } from './rest';
 import { settings } from './settings';
 
@@ -171,8 +171,9 @@ export function saveExerciseSettings(store: Store, of: SettingsOf, changes: Exer
     }
     const machineId = machine?.id ?? null;
     if (!emptyWeight || !view.asksEarlier || earlierIncluded !== false) return { machineId, added: null };
+    const known = (await allSetsOn(inside, { exerciseId, machineId }, view.onMachine, await inside.machineNames())).map(({ id }) => id);
     const sets = await addToSets(inside, loaded, emptyWeight, unit);
-    return { machineId, added: { exerciseId, machineId, weight: emptyWeight, unit, sets } };
+    return { machineId, added: { exerciseId, machineId, weight: emptyWeight, unit, sets, known } };
   });
 }
 

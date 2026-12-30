@@ -71,27 +71,25 @@ export async function readExercise(
   store: Store, { exerciseId, machineId: wanted, workoutId }: Of & { workoutId: string }, now: number, timeZone: string,
 ): Promise<ExerciseView | null> {
   const [workout, exercise] = await Promise.all([
-    store.get<{ gym_id: string | null; date: LocalDate; ended_at: number | null }>('workouts', workoutId),
+    store.get<{ date: LocalDate; ended_at: number | null }>('workouts', workoutId),
     store.get<ExerciseRow>('exercises', exerciseId),
   ]);
   if (!workout || workout.ended_at !== null) return null;
   if (!exercise) throw new Error('This exercise was deleted');
 
-  const { gym_id: gymId } = workout;
+  const gymId = await store.gymOf(workoutId);
   const onMachine = usesMachines(exercise.kind);
   const [sets, names, defaultUnit] = await Promise.all([
     store.setsOf(workoutId), store.machineNames(), settings(store).get('unit'),
   ]);
   const { machineId, mustPick } = onMachine
     ? await chooseMachine(store, { exerciseId, machineId: wanted }, gymId, names) : { machineId: null, mustPick: false };
-  const [machine, options] = await Promise.all([
-    machineId === null ? null : store.get<Machine>('machines', machineId),
-    onMachine ? readMachines(store, exerciseId, gymId) : null,
-  ]);
+  const machine = machineId === null ? null : await store.get<Machine>('machines', machineId);
 
   const of = { exerciseId, machineId, exceptWorkoutId: workoutId };
   const setup = setupFor(exercise, machine, defaultUnit);
   const { unit } = setup;
+  const options = onMachine ? await readMachines(store, { exerciseId, gymId }, names, unit) : null;
   const own = setsOn(sets, of, onMachine, names);
   // A new machine has no history yet, but it can start from another one.
   const history = onMachine && machineId === null ? [] : await store.history(of, unit);

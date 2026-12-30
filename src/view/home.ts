@@ -2,7 +2,7 @@
 import { addDays, daysBetween, mondayOf, toLocal } from '../core/dates';
 import type { LocalDate } from '../core/types';
 import type { OpenWorkout, Store } from '../data/store';
-import { currentGym, listGyms } from './gyms';
+import { currentGym, listGyms, placeOf } from './gyms';
 import type { Gym } from './gyms';
 import { closeStaleWorkouts } from './openWorkout';
 import { settings } from './settings';
@@ -11,6 +11,7 @@ export interface MapDay { date: LocalDate; trained: boolean; future: boolean; to
 
 export interface Home {
   gyms: Gym[];
+  /** Where the owner is. */
   gymId: string | null;
   /** Null without any workout. */
   daysSince: number | null;
@@ -28,7 +29,7 @@ export async function readHome(store: Store, now: number, timeZone: string): Pro
   const today = toLocal(now, timeZone).date;
   const gyms = await listGyms(store);
   const [gymId, goal, open, starts] = await Promise.all([
-    currentGym(store, gyms), settings(store).get('weeklyGoal'), store.openWorkout(), store.workoutStarts(),
+    placeOf(store, gyms), settings(store).get('weeklyGoal'), store.openWorkout(), store.workoutStarts(),
   ]);
   // Travelling west can leave a workout dated after today, which counts as today.
   const trained = new Set(starts.map(({ date }) => (date > today ? today : date)));

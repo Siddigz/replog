@@ -617,6 +617,20 @@ describe('machines', () => {
     expect((await read('press')).machines.map(({ id: key, detail }) => [key, detail])).toContainEqual(['fn-m-1', 'From FitNotes']);
   });
 
+  it('tells machines of one name apart in the list to pick from', async () => {
+    await machine('m', 'Red Press');
+    await machine('n', 'red press');
+    await machine('o', 'Blue Press');
+    const gymB = await test.store.put('gyms', { name: 'Gym B' });
+    await test.store.put('machine_gyms', { machine_id: 'n', gym_id: gymB });
+    await machine('fn-m-1', 'Red Press', null);
+    await earlier('2026-03-01', 'press', [[100, 10]], { machineId: 'n' });
+    expect((await read('press')).machines.map(({ id: key, detail }) => [key, detail])).toEqual([
+      ['o', null], ['n', 'At Gym B, last time 100 lb, 10 reps'], ['m', 'No sets yet'], ['fn-m-1', 'From FitNotes, no sets yet'],
+      [UNNAMED, 'Not added yet'],
+    ]);
+  });
+
   describe('after an answer about old machines', () => {
     beforeEach(() => oldMachine('fn-m-1', 'Chest Fly'));
     const first = async () => {

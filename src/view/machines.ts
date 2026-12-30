@@ -4,7 +4,7 @@ import type { Machine } from '../data/machines';
 import { isMadeByUse } from '../data/store';
 import type { LoggedSet, MachineChoice, MachineName, Store } from '../data/store';
 import { shown } from './amounts';
-import { capital, dateText, listText } from './names';
+import { capital, dateText, listText, plain } from './names';
 import { formatNumber } from './numbers';
 
 /** Given as a machine: the one here without a name, which the first set logged on it makes. */
@@ -70,26 +70,54 @@ export function setsOn(sets: LoggedSet[], { exerciseId, machineId }: Of, onMachi
     && (!onMachine || (machineId !== null && endOf(set.machine_id) === machineId)));
 }
 
+/** Every set there ever was on it, since a deleted one can come back. */
+export const allSetsOn = async (store: Store, of: Of, onMachine: boolean, names: Map<string, MachineName>): Promise<LoggedSet[]> =>
+  setsOn([...await store.everySetOf(of.exerciseId), ...await store.listDeleted<LoggedSet>('sets')], of, onMachine, names);
+
 /** The import gives them these ids. One that was only taken out of its gym is in no gym either. */
 export const isOld = ({ id }: Pick<MachineChoice, 'id'>): boolean => id.startsWith('fn-m-');
 
 /** The machines to pick from. `known` leaves out the one still to be made. */
-export async function readMachines(store: Store, exerciseId: string, gymId: string | null): Promise<{ all: MachineOption[]; known: number }> {
+export async function readMachines(
+  store: Store, { exerciseId, gymId }: { exerciseId: string; gymId: string | null }, names: Map<string, MachineName>, unit: Unit,
+): Promise<{ all: MachineOption[]; known: number }> {
   const here = await store.machinesAt(exerciseId, gymId);
   const old = gymId === null ? [] : (await store.machinesAt(exerciseId, null)).filter(isOld);
-  const options = [...here, ...old].map((machine): MachineOption => ({
-    id: machine.id, name: machine.name ?? 'Without a name', detail: old.includes(machine) ? 'From FitNotes' : null,
+  const gym = gymId === null ? null : await store.get<{ name: string }>('gyms', gymId);
+  const twins = sameNames([...here, ...old].map(({ name }) => name ?? ''));
+  const options = await Promise.all([...here, ...old].map(async (machine): Promise<MachineOption> => {
+    const { id, name } = machine;
+    const parts = old.includes(machine) ? ['from FitNotes'] : [];
+    if (twins.has(plain(name ?? ''))) {
+      parts.push(await apartText(store, { exerciseId, machineId: id }, names.get(id)!.gyms.filter((other) => other !== gym?.name), unit));
+    }
+    return { id, name: name ?? 'Without a name', detail: capital(parts.join(', ')) || null };
   }));
   if (here.some(({ name }) => name === null)) return { all: options, known: options.length };
   return { all: [...options, { id: UNNAMED, name: 'Another machine', detail: 'Not added yet' }], known: options.length };
 }
 
-/** The heaviest set of a machine's last workout, such as "90 lb, 10 reps". */
+/** The heaviest set of a machine's last workout, such as "90 lb, 10 reps", or the longest one held. */
 export async function lastOn(store: Store, of: Of, unit: Unit): Promise<{ date: LocalDate; text: string } | null> {
   const last = (await store.history({ exerciseId: of.exerciseId, machineId: of.machineId }, unit)).at(-1);
-  if (!last) return null;
+  if (!last) {
+    const held = (await store.holds(of)).at(-1);
+    return held ? { date: held.date, text: `${Math.max(...held.seconds)} s` } : null;
+  }
   const top = last.sets.reduce((heaviest, set) => (set.weight > heaviest.weight ? set : heaviest));
   return { date: last.date, text: `${formatNumber(shown(top))} ${unit}, ${top.reps} ${top.reps === 1 ? 'rep' : 'reps'}` };
+}
+
+/** The names that more than one has, as `plain` gives them. */
+export function sameNames(all: string[]): Set<string> {
+  const names = all.map(plain);
+  return new Set(names.filter((name, i) => names.indexOf(name) !== i));
+}
+
+/** What tells a machine from another one with its name: its other gyms, and what was done on it last. */
+export async function apartText(store: Store, of: Of, gyms: string[], unit: Unit): Promise<string> {
+  const last = await lastOn(store, of, unit);
+  return [...(gyms.length > 0 ? [`at ${listText(gyms)}`] : []), last ? `last time ${last.text}` : 'no sets yet'].join(', ');
 }
 
 export async function askAbout(
@@ -162,6 +190,7 @@ export function answerSame(
   return store.transaction(async (inside) => {
     const machine = await inside.get<MachineRow>('machines', machineId);
     if (!machine) throw new Error(`No machine ${machineId}`);
+    if (!await inside.get('gyms', gymId)) throw new Error('This gym was deleted');
     const exerciseId = machine.exercise_id;
     const names = await inside.machineNames();
     const settled = await differentAt(inside, { exerciseId, machineId }, gymId, names)
@@ -186,8 +215,7 @@ export async function canBeOld(
   if (taken === null) return true;
   const end = names.get(taken)?.id ?? taken;
   if (!isMadeByUse(end) || [...names].some(([id, one]) => one.id === end && isOld({ id }))) return false;
-  const sets = [...await store.everySetOf(exerciseId), ...await store.listDeleted<LoggedSet>('sets')];
-  return setsOn(sets, { exerciseId, machineId: end }, true, names).length === 0;
+  return (await allSetsOn(store, { exerciseId, machineId: end }, true, names)).length === 0;
 }
 
 export async function oldMachines(store: Store, exerciseId: string, unit: Unit, today: LocalDate): Promise<OldMachine[]> {

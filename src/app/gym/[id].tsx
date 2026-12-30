@@ -22,12 +22,13 @@ import { Tick } from '../../ui/Tick';
 import { Toast } from '../../ui/Toast';
 import type { Message } from '../../ui/Toast';
 import { searchKey } from '../../view/find';
-import { PARTS, readGym, rowText, tick, untick } from '../../view/gymList';
-import type { GymList, GymRow, Part } from '../../view/gymList';
+import { PARTS, inOrder, readGym, rowText, tick, untick } from '../../view/gymList';
+import type { GymList, GymRow, MachineOrder, Part } from '../../view/gymList';
 import { answerSame } from '../../view/machines';
 import type { SameQuestion } from '../../view/machines';
 
 type Item = { heading: string } | GymRow;
+interface Shown { list: GymList; order: MachineOrder; filter: string; isSearch: boolean }
 const ALL = 'All';
 
 export default function GymScreen() {
@@ -37,11 +38,16 @@ export default function GymScreen() {
   const [text, setText] = useState('');
   const [group, setGroup] = useState<Part | null>(null);
   // What was last on screen stays when the gym was deleted, until this screen is left.
-  const live: { value: { list: GymList; isSearch: boolean } | null; error: Error | null; reload(): void } = useLive(async () => {
+  const filter = JSON.stringify([text, group]);
+  const live: { value: Shown | null; error: Error | null; reload(): void } = useLive(async () => {
     const list = await readGym(app.store, gymId, { text, group });
     if (!list && !live.value) throw new Error('This gym was deleted');
-    return list ? { list, isSearch: searchKey(text) !== '' } : live.value!;
-  }, JSON.stringify([text, group]));
+    if (!list) return live.value!;
+    // The order is set when the list opens or another part of it is shown.
+    const held = live.value?.filter === filter ? live.value.order : list.yours.map(({ machineId }) => machineId);
+    const { rows, order } = inOrder(list.yours, held, gymId);
+    return { list: { ...list, yours: rows }, order, filter, isSearch: searchKey(text) !== '' };
+  }, filter);
   const [sheet, setSheet] = useState<'add' | 'gym' | 'row' | 'same' | null>(null);
   // These stay while their sheet closes.
   const [row, setRow] = useState<GymRow | null>(null);

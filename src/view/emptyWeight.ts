@@ -4,7 +4,7 @@ import { convert } from '../core/units';
 import type { Machine } from '../data/machines';
 import type { LoggedSet, MachineName, Store } from '../data/store';
 import { round } from './amounts';
-import { setsOn } from './machines';
+import { allSetsOn, setsOn } from './machines';
 import type { Of } from './machines';
 import { formatNumber } from './numbers';
 
@@ -14,11 +14,14 @@ export interface AddedWeight {
   machineId: string | null;
   weight: number;
   unit: Unit;
+  /** Can be none, when they include it already. */
   sets: { id: string; before: number; after: number }[];
+  /** Every set that was there. A later one is logged with this weight in it. */
+  known: string[];
 }
 
-// A set that had it added and was changed before that was undone still includes it. Its weight is noted under its id,
-// and the note counts until the set has another weight.
+// A set that had it added and was changed before that was undone still includes it, and so does one logged in between. Its
+// weight is noted under its id, and the note counts until the set has another weight.
 const NOTE = 'includes-empty|';
 
 /** The earlier sets that had plates on, or could have had, and do not include it already. */
@@ -38,27 +41,34 @@ export async function addToSets(store: Store, loaded: LoggedSet[], weight: numbe
   return sets;
 }
 
-/** Takes it off the sets that still have the weight it gave them. */
-export async function takeOffSets(store: Store, sets: AddedWeight['sets']): Promise<void> {
+const note = (store: Store, id: string, weight: number | null) => store.put('settings', { id: NOTE + id, value: JSON.stringify(weight) });
+
+/** Takes it off the sets that still have the weight it gave them. `of` is the machine that loses it. */
+export async function takeOffSets(store: Store, of: Of, { sets, known }: Pick<AddedWeight, 'sets' | 'known'>): Promise<void> {
   for (const { id, before, after } of sets) {
     const set = await store.get<{ weight: number | null }>('sets', id);
     if (set?.weight === after) await store.put('sets', { id, weight: before });
     // A deleted one can still come back as it was.
-    else await store.put('settings', { id: NOTE + id, value: JSON.stringify(set ? set.weight : after) });
+    else await note(store, id, set ? set.weight : after);
+  }
+  const before = new Set(known);
+  for (const { id, weight } of await allSetsOn(store, of, of.machineId !== null, await store.machineNames())) {
+    if (!before.has(id)) await note(store, id, weight);
   }
 }
 
 /** Such as "Added 50 lb to 12 older sets". */
-export const addedText = ({ weight, unit, sets }: AddedWeight): string =>
+export const addedText = ({ weight, unit, sets }: Pick<AddedWeight, 'weight' | 'unit' | 'sets'>): string =>
   `Added ${formatNumber(weight)} ${unit} to ${sets.length} older ${sets.length === 1 ? 'set' : 'sets'}`;
 
 /** Takes it off the sets again. The weight with no plates on is then not entered. */
-export function undoEmptyWeight(store: Store, { exerciseId, machineId, weight, sets }: AddedWeight): Promise<void> {
+export function undoEmptyWeight(store: Store, added: AddedWeight): Promise<void> {
+  const { exerciseId, machineId, weight } = added;
   return store.transaction(async (inside) => {
     if (machineId === null) {
       // Undone already.
       if (!(await inside.get<{ bar_weight: number | null }>('exercises', exerciseId))?.bar_weight) return;
-      await takeOffSets(inside, sets);
+      await takeOffSets(inside, { exerciseId, machineId }, added);
       await inside.put('exercises', { id: exerciseId, bar_weight: null, bar_unit: null });
       return;
     }
@@ -71,7 +81,7 @@ export function undoEmptyWeight(store: Store, { exerciseId, machineId, weight, s
       machines.push(machine);
     }
     if (!machines[0].empty_weight) return;
-    await takeOffSets(inside, sets);
+    await takeOffSets(inside, { exerciseId, machineId: end }, added);
     for (const { id, empty_weight } of machines) {
       if (id === machineId || empty_weight === weight) await inside.put('machines', { id, empty_weight: null, empty_unit: null });
     }
