@@ -42,10 +42,10 @@ const BOTH = new Set(`abdominal abduction adduction bicep cable convergent decli
 
 /** French words on labels, without accents. */
 const FRENCH = new Set(`a abdominale abdominaux abducteur adducteur allonge allongee arriere assis assise assiste assistee au aux avant avec barre bas basse
-  bassin bras cheville convergente couche couchee croise croisee cuisse d de debout declinee deltoide des developpe divergente dorsale dorsaux dos du ecarte
-  elevation en epaule et exterieur fente fessier flexion genou guidee hanche haut haute horizontale inclinee interieur inverse inversee ischio jambe jambier l
-  la laterale les leve levee lombaire militaire mollet nuque oiseau papillon par pectorale pectoraux posterieur poitrine pour poulie poussee presse pupitre
-  rame rameur repulsion rotative souleve soulevee sur tirage torse tronc unilaterale verticale`.split(/\s+/));
+  bassin bras ceinture cheville convergente couche couchee croise croisee cuisse d de debout declinee deltoide des developpe divergente dorsale dorsaux dos du ecarte
+  elevation en epaule et exterieur fente fessier flexion genou guidee hanche haussement haut haute horizontale inclinee interieur inverse inversee ischio jambe jambier l
+  la laterale les leve levee lombaire militaire mollet nuque oiseau papillon par pendulaire pectorale pectoraux posterieur poitrine pour poulie poussee presse pupitre
+  rame rameur repulsion rotative souleve soulevee sur tirage torse torsion tronc unilaterale verticale`.split(/\s+/));
 
 /** What is done. These say little without the part of the body, which stands before them in English. */
 const NEEDS_MUSCLE = new Set(['press', 'extension', 'curl', 'raise', 'fly', 'flye', 'abduction', 'adduction', 'abductor', 'adductor', 'crunch']);
@@ -248,6 +248,8 @@ function languages(row: LabelLine, known: Set<string>): Row[] {
       if (!before) found.push({ ...row, text: found.length === 0 ? mark.trimStart() + text : text, language });
       // The French "extension triceps" after the English "triceps extension".
       else if (isSame(before.text, text)) before.text = endsWell(before.text) ? before.text : text;
+      // What is left of "squat à ceinture" says nothing new.
+      else if ([...terms(text)].every((word) => terms(before.text).has(word))) continue;
       else Object.assign(before, { text: `${before.text}${mark || ' '}${text}`, language: before.language === language ? language : 'english' });
       mark = '';
     }
@@ -322,7 +324,10 @@ export function readLabel<T extends { name: string }>(lines: LabelLine[], types:
   const clean = (some: LabelLine[]) => some.map((line) => ({ ...line, text: cleaned(line.text, known) })).filter(({ text }) => text !== '');
   // Once more when joined, for a brand or a warning that was read in parts.
   const all = clean(joined(clean(lines))).flatMap((row) => languages(row, known));
-  const { rows, isEnglish } = inOneLanguage(all, known);
+  const { rows: found, isEnglish } = inOneLanguage(all, known);
+  // Without those that another one says in full, such as what is left of "squat pendulaire" beside "pendulum squat".
+  const rows = found.filter((row) => !found.some((one) => isAsLarge(one, row)
+    && terms(one.text).size > terms(row.text).size && [...terms(row.text)].every((word) => terms(one.text).has(word))));
 
   const isKnown = (row: LabelLine) => parts(row.text).some((part) => isIn(known, part) || isIn(FRENCH, part));
   const isExercise = (row: LabelLine) => parts(row.text).some((part) => isIn(EXERCISES, part));

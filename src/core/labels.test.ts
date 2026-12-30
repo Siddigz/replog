@@ -157,6 +157,8 @@ describe('a label in English and French', () => {
     expect(readLabel([at('HACK SQUAT SQUAT HACK', 100, 100)], types)).toEqual(alone('HACK SQUAT'));
     expect(readLabel([at('ASSISTED CHIN DIP TRACTION RÉPULSION', 100, 100), at('ASSISTÉE', 1300, 180)], types)).toEqual(alone('ASSISTED CHIN DIP'));
     expect(readLabel([at('VERTICAL TRACTION', 100, 100), at('TRACTION VERTICALE', 100, 210)], types)).toEqual(alone('VERTICAL TRACTION'));
+    expect(readLabel([at('BELT SQUAT / SQUAT À CEINTURE', 100, 100)], types)).toEqual(alone('BELT SQUAT'));
+    expect(readLabel([at('SQUAT PENDULAIRE', 100, 100), at('PENDULUM SQUAT', 100, 210)], types)).toEqual(alone('PENDULUM SQUAT'));
     // Two columns that stand less than a letter's height apart.
     expect(readLabel([at('BACK', 100, 100), at('EXTENSION DU', 566, 100), at('EXTENSION', 100, 210), at('DOS', 566, 210)], types)).toEqual(alone('BACK EXTENSION'));
   });
