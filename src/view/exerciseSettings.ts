@@ -1,6 +1,6 @@
 // The settings of an exercise and of a machine, and adding an exercise.
 import { HOME, gymName, isHome } from '../core/home';
-import { STEPS, setupFor } from '../core/setup';
+import { STEPS, canSetBar, setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
 import type { Kind, Measure, Muscle, Unit } from '../core/types';
 import type { Machine } from '../data/machines';
@@ -34,6 +34,8 @@ export interface ExerciseSettings {
   plates: boolean;
   /** With no plates on. 0 when it was not entered. */
   emptyWeight: number;
+  /** For an EZ bar, whose weight `emptyWeight` then is. */
+  canSetBar: boolean;
   /** Entering that weight needs an answer first: whether it was part of the weights logged so far. */
   asksEarlier: boolean;
   kind: Kind;
@@ -104,6 +106,7 @@ async function readCurrent(store: Store, { exerciseId, machineId: given, gymId }
       exerciseName: exercise.name, gymName: gym && gymName(gym), onMachine, name: machine?.name ?? null, note: machine?.note ?? exercise.note ?? '', measure,
       rest: rest === USUAL_REST ? usualRest : rest, usualRest, reps: { min: exercise.rep_min, max: exercise.rep_max },
       unit: setup.unit, step: setup.step, plates: (machine?.plates ?? exercise.plates) === 1, emptyWeight: setup.emptyWeight ?? 0,
+      canSetBar: canSetBar(exercise),
       // A barbell always had one, which its plates were counted with.
       asksEarlier: loaded.length > 0 && kind !== 'barbell' && !(machine?.empty_weight || exercise.bar_weight),
       kind, canChangeKind: sets.length === 0, own: exercise.custom === 1, muscles: JSON.parse(exercise.primary_muscles) as Muscle[],
@@ -151,7 +154,10 @@ export function saveExerciseSettings(store: Store, of: SettingsOf, changes: Exer
     if (Object.values(own).every((value) => value === undefined)) return { machineId: machine?.id ?? null, added: null };
 
     const { name, unit = view.unit, note, step, plates, emptyWeight } = own;
-    if (emptyWeight !== undefined && view.kind === 'barbell') throw new Error('A barbell keeps the weight of its bar');
+    if (emptyWeight !== undefined && view.kind === 'barbell') {
+      if (!view.canSetBar) throw new Error('A barbell keeps the weight of its bar');
+      if (emptyWeight === 0) throw new Error('A bar weighs something');
+    }
     const shared = {
       ...(note !== undefined && { note: note.trim() }),
       ...(step !== undefined && { step, step_unit: unit }),

@@ -56,11 +56,13 @@ consistently and lifting heavier over time.
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
 | Weight and reps | Always at the same place, right above Log set; only the sets above them scroll | Scrolling with the rest: after many sets they would be out of sight |
 | Weight of a machine without plates | When older sets did not include it, it is added to those sets once, with Undo | Adding it each time they are read: it went wrong when machines were joined or a workout moved, and was missing from exports |
-| Weight of a bar | Always 45 lb (20 kg), or 20 lb for an EZ bar | A setting: it never differs, and it was one more line to read |
+| Weight of a bar | Always 45 lb (20 kg). Only an EZ bar has a setting, 20 lb at first, since those weigh 14 to 31 lb | A setting for each: other bars do not differ, and it was one more line to read |
+| A suggested weight that the bar cannot make | The nearest one it can, such as 47 or 52 lb with a bar of 22 | The weight as it is: the plates would make something else |
 | Settings entered before the first set | The machine from FitNotes is still offered after that set, and gets those settings | Making no offer: the old sets would stay apart |
 | Searching at a gym | What other gyms have comes last, under its own heading | Hiding it: a machine that is new at this gym would seem to be missing |
 | Several muscles chosen in Find | Exercises that work all of them, mostly or a little. If none do, those that work some | Any of them at once: a longer list than for one muscle |
-| Muscle buttons | All 17 in sight, in the order of the plates | One row to scroll: most of them went unnoticed |
+| Muscle buttons | Six groups, the most used first. One opens at a time, right under its row on the same background as its button | All 17 in sight: too much at once. One row to scroll: most went unnoticed. A small point at the button: easy to miss |
+| Muscles that no exercise works together | Hidden once something is chosen, worked out from the exercises. In a row that still has buttons their places stay empty, and an empty row goes | Closing every gap: buttons would change places. Keeping empty rows: a blank band above the only button left |
 | Opening an exercise without a workout | Asks to start one | Starting it at once: just looking would count as a workout |
 | Exercise settings | Each change is saved at once | A Save button: one more tap, and changes lost when it is forgotten |
 | Kind of an exercise | Fixed after its first set | Always free: machines have their own history and barbells do not, so sets would be out of sight |

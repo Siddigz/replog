@@ -39,8 +39,8 @@ export function EarlierWeights({ name, weight, open, failed, onAnswer, onClose }
   );
 }
 
-/** Enters what is lifted with no plates on. The first time, it asks about the sets that are there already. */
-export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier }, open, onSave, onClose }: EmptyWeightProps) {
+/** Enters what is lifted with no plates on, which for an EZ bar is the bar. The first time, it asks about the sets that are there already. */
+export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier, canSetBar }, open, onSave, onClose }: EmptyWeightProps) {
   const [value, setValue] = useState(emptyWeight);
   const [isAsking, setAsking] = useState(false);
   const weight = `${formatNumber(value)} ${unit}`;
@@ -54,12 +54,12 @@ export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier 
     );
   }
   return (
-    <Sheet title="Weight with no plates on" subtitle={title} open={open} onClose={onClose}>
+    <Sheet title={canSetBar ? 'Weight of the bar' : 'Weight with no plates on'} subtitle={title} open={open} onClose={onClose}>
       <View style={styles.number}>
-        <Stepper label="Weight" unit={unit} value={value} step={unit === 'lb' ? 5 : 2.5} min={0} onChange={(next) => setValue(next ?? 0)} />
+        <Stepper label="Weight" unit={unit} value={value} step={(unit === 'lb' ? 5 : 2.5) / (canSetBar ? 5 : 1)} min={0} onChange={(next) => setValue(next ?? 0)} />
       </View>
       <Button
-        kind="main" text="Save"
+        kind="main" text="Save" disabled={canSetBar && value === 0}
         onPress={() => (asksEarlier && value > 0 ? setAsking(true) : onSave({ emptyWeight: value }))}
       />
     </Sheet>

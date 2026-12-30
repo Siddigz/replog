@@ -280,6 +280,28 @@ it('steps through the usual reps and weight steps, from any number', () => {
   expect(nextStep(0.5, -1, 'kg')).toBe(0.5);
 });
 
+describe('the weight of the bar', () => {
+  beforeEach(() => test.store.put('exercises', { id: 'EZ-Bar_Curl', name: 'EZ-Bar Curl', kind: 'barbell', everywhere: 1, plates: 1 }));
+
+  it('is a setting of an EZ bar only, 20 lb until it is entered', async () => {
+    expect(await read('EZ-Bar_Curl')).toMatchObject({ canSetBar: true, emptyWeight: 20 });
+    expect(await read('bench')).toMatchObject({ canSetBar: false, emptyWeight: 45 });
+    await expect(save('bench', null, { emptyWeight: 35 })).rejects.toThrow('keeps the weight of its bar');
+    await save('EZ-Bar_Curl', null, { emptyWeight: 14 });
+    expect((await read('EZ-Bar_Curl')).emptyWeight).toBe(14);
+    expect(await screen('EZ-Bar_Curl')).toMatchObject({ startWeight: 14, setup: { emptyWeight: 14 } });
+    await expect(save('EZ-Bar_Curl', null, { emptyWeight: 0 })).rejects.toThrow('weighs something');
+  });
+
+  it('leaves earlier sets as they are, and does not ask about them', async () => {
+    await earlier('2026-03-02', 'EZ-Bar_Curl', null, [50]);
+    expect((await read('EZ-Bar_Curl')).asksEarlier).toBe(false);
+    const { added } = await saveExerciseSettings(test.store, { exerciseId: 'EZ-Bar_Curl', machineId: null, gymId: gymA }, { emptyWeight: 25 });
+    expect(added).toBeNull();
+    expect((await screen('EZ-Bar_Curl')).rows[0].last).toBe('50 × 10');
+  });
+});
+
 describe('the weight with no plates on', () => {
   const weights = async () => (await test.db.all<{ weight: number | null }>('SELECT weight FROM sets ORDER BY rowid')).map(({ weight }) => weight);
 

@@ -3,8 +3,8 @@ import type { Kind, Unit } from './types';
 import { convert, roundToStep } from './units';
 
 // Named as they are stored, so that a saved exercise or machine can be passed as it is.
-// `plates` is 0 or 1. The bar and the empty weight are both what is lifted with no plates on. A barbell has the bar of the
-// library, whatever is stored: it could be changed once.
+// `plates` is 0 or 1. The bar and the empty weight are both what is lifted with no plates on. A barbell has the usual
+// bar, whatever is stored: it could be changed once. Only that of an EZ bar can be set.
 export interface ExerciseSetup {
   id: string; kind: Kind; step: number | null; step_unit: Unit | null;
   plates: number; bar_weight: number | null; bar_unit: Unit | null;
@@ -50,9 +50,13 @@ function stepIn(step: number, from: Unit | null, to: Unit): number {
 // Those that are not the usual one, such as an EZ bar.
 const BARS = new Map(library.flatMap(({ id, bar_weight: weight, bar_unit: unit }) => (weight === null ? [] : [[id, { weight, unit: unit as Unit }]])));
 
-function barWeight(exerciseId: string, unit: Unit): number {
-  const bar = BARS.get(exerciseId);
-  return bar ? inUnit(bar.weight, bar.unit, unit) : DEFAULT_BAR[unit];
+/** EZ bars differ from gym to gym. Other bars weigh what they weigh. */
+export const canSetBar = ({ id, kind }: Pick<ExerciseSetup, 'id' | 'kind'>): boolean => kind === 'barbell' && BARS.has(id);
+
+function barWeight({ id, bar_weight: own, bar_unit: ownUnit }: ExerciseSetup, unit: Unit): number {
+  const bar = BARS.get(id);
+  if (!bar) return DEFAULT_BAR[unit];
+  return own === null ? inUnit(bar.weight, bar.unit, unit) : inUnit(own, ownUnit, unit);
 }
 
 function emptyWeight(exercise: ExerciseSetup, machine: MachineSetup | null, unit: Unit): number {
@@ -69,6 +73,6 @@ export function setupFor(exercise: ExerciseSetup, machine: MachineSetup | null, 
     unit,
     step: stepped.step === null ? DEFAULT_STEP[unit] : stepIn(stepped.step, stepped.step_unit, unit),
     plates,
-    emptyWeight: exercise.kind === 'barbell' ? barWeight(exercise.id, unit) : plates ? emptyWeight(exercise, machine, unit) : null,
+    emptyWeight: exercise.kind === 'barbell' ? barWeight(exercise, unit) : plates ? emptyWeight(exercise, machine, unit) : null,
   };
 }
