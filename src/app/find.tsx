@@ -1,7 +1,6 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import type { Muscle } from '../core/types';
 import { useApp } from '../ui/app';
 import { Button } from '../ui/Button';
 import { useDone } from '../ui/done';
@@ -10,13 +9,14 @@ import { useGo } from '../ui/go';
 import { Header } from '../ui/Header';
 import { useKeyboardOpen } from '../ui/keyboard';
 import { useLive } from '../ui/live';
-import { MusclePicker } from '../ui/MusclePicker';
+import { FindMuscles } from '../ui/MusclePicker';
 import { NewExerciseSheet } from '../ui/NewExerciseSheet';
 import { readProblem } from '../ui/Problem';
 import { Screen } from '../ui/Screen';
 import { Search } from '../ui/Search';
 import { Sheet } from '../ui/Sheet';
 import { Failure, Start } from '../ui/Start';
+import { useStill } from '../ui/still';
 import { Switch } from '../ui/Switch';
 import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
@@ -25,6 +25,8 @@ import { find, headings, nothingText, readPlace, searchKey } from '../view/find'
 import type { Found } from '../view/find';
 import { noGymText, wordsAt } from '../view/gyms';
 import { startWorkout } from '../view/home';
+import { NOTHING, areasOf, groupToOpen, mainMusclesOf, readGroupOrder, readWorks } from '../view/muscleGroups';
+import type { MuscleGroup } from '../view/muscleGroups';
 import { agoText } from '../view/names';
 import { currentWorkout } from '../view/openWorkout';
 
@@ -39,12 +41,20 @@ export default function FindScreen() {
   const go = useGo();
   const router = useRouter();
   const [text, setText] = useState('');
-  const [muscles, setMuscles] = useState<Muscle[]>([]);
+  const [picked, setPicked] = useState(NOTHING);
+  const muscles = areasOf(picked);
   const [onlyHere, setOnlyHere] = useState(true);
+  // Read once, so that the buttons stay where they are.
+  const order = useRef<MuscleGroup[] | null>(null);
+  const still = useStill();
   const live = useLive(async () => {
     const { gym, hasGyms } = await readPlace(app.store);
     const query = { text, muscles, onlyHere, gymId: gym?.id ?? null };
-    return { gym, hasGyms, query, results: await find(app.store, query, app.now(), app.timeZone) };
+    order.current ??= await readGroupOrder(app.store);
+    return {
+      gym, hasGyms, query, order: order.current, works: await readWorks(app.store),
+      results: await find(app.store, query, app.now(), app.timeZone),
+    };
   }, JSON.stringify([text, muscles, onlyHere]));
   const [sheet, setSheet] = useState<'new' | 'start' | null>(null);
   // This stays while its sheet closes.
@@ -88,7 +98,7 @@ export default function FindScreen() {
   };
 
   return (
-    <>
+    <View style={styles.all} {...still.catcher}>
       <Screen
         problem={readProblem(live)}
         rows={{
@@ -104,7 +114,7 @@ export default function FindScreen() {
           )),
           ListFooterComponent: (
             <View style={styles.end}>
-              {isEmpty && isSearch && query.muscles.length > 0 && <Button kind="other" text="Search every muscle" onPress={() => setMuscles([])} />}
+              {isEmpty && isSearch && query.muscles.length > 0 && <Button kind="other" text="Search every muscle" onPress={() => setPicked(NOTHING)} />}
               {isEmpty && !isSearch && query.onlyHere && gym && (
                 <Button kind="main" text={wordsAt(gym.id).showAll} onPress={() => setOnlyHere(false)} />
               )}
@@ -120,7 +130,10 @@ export default function FindScreen() {
         <View style={styles.search}><Search value={text} onChange={setText} placeholder="Exercise or machine name" /></View>
         {results.isHomeEmpty && <Text colour="quiet" style={styles.nothing}>Home is empty. Log an exercise to add it.</Text>}
         {/* While searching, the results need the room. */}
-        <MusclePicker colour="card" chosen={muscles} onChange={setMuscles} hasBody={!isTyping && !searchKey(text)} onlyChosen={isTyping} />
+        <FindMuscles
+          picked={picked} onChange={setPicked} works={value.works} order={value.order}
+          hasBody={!isTyping && !searchKey(text)} isTyping={isTyping} onMoved={still.hold}
+        />
         <View style={styles.heading}>
           <View style={styles.title}>
             <Heading {...headingSize}>{heading.main}</Heading>
@@ -137,7 +150,7 @@ export default function FindScreen() {
       </Screen>
 
       <NewExerciseSheet
-        start={{ name: text.trim(), muscles }} gymId={gym?.id ?? null} open={sheet === 'new'} onClose={close}
+        start={{ name: text.trim(), muscles: mainMusclesOf(picked), group: groupToOpen(picked) }} gymId={gym?.id ?? null} open={sheet === 'new'} onClose={close}
         onAdded={({ id, name }) => open({ exerciseId: id, machineId: null, title: name, detail: '' })}
         onFailedLate={(name) => setMessage({ text: `${name} was not saved. Try again.` })}
       />
@@ -147,11 +160,12 @@ export default function FindScreen() {
       </Sheet>
       {/* It would not be seen under a sheet, so it waits. */}
       <Toast message={sheet ? null : message} onDone={() => setMessage(null)} />
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  all: { flex: 1 },
   search: { flexDirection: 'row', marginTop: 12, marginBottom: 18 },
   heading: { minHeight: 48, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 14 },
   title: { flex: 1 },

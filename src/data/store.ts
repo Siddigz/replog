@@ -112,13 +112,23 @@ export interface Store extends Past {
   machineNames(): Promise<Map<string, MachineName>>;                                       // by id, also of deleted ones
   availableAt(gymId: string | null): Promise<Candidate[]>;                                 // without a gym, what is everywhere; at Home, only what was added
   /**
+   * What the owner decided about a place, by the ids of the exercises: those they put on its list by hand, those they
+   * marked as not there, and those they made, which are the same everywhere. What logging a set put there is in none.
+   */
+  listAt(gymId: string | null): Promise<{ added: Set<string>; hidden: Set<string>; made: Set<string> }>;
+  /**
    * "Not at this gym": takes a machine out of a gym, and hides the exercise there when none of its machines
    * is left, or when no machine is given. Logging a set undoes it, and so does `undoHide` with what this gives.
    */
   hideAt(exerciseId: string, machineId: string | null, gymId: string): Promise<HiddenRow[]>;
   undoHide(hidden: HiddenRow[]): Promise<void>;
-  /** Puts an exercise at a gym without a set. With the workout in progress there too, `moveWorkout` takes it along. */
+  /** Puts an exercise at a gym without a set. With the workout in progress there too, `moveWorkout` takes it along, and back. */
   addAt(exerciseId: string, gymId: string): Promise<void>;
+  /**
+   * The last arrival at a gym after one moment and until another, for a workout that started then. Null when there is
+   * none, or when another workout that started before was still going on at it.
+   */
+  arrivalFor(workoutId: string, gymId: string, time: { after: number; until: number }): Promise<number | null>;
   /** Whether a workout ended by itself, after 2 hours without a set. An empty one was then removed. */
   wasLeftOpen(workoutId: string): Promise<boolean>;
   setsOf(workoutId: string): Promise<LoggedSet[]>;                                         // in the order logged
@@ -130,7 +140,11 @@ export interface Store extends Past {
   candidates(): Promise<Candidate[]>;                                                      // every exercise
   /** Workouts with a set, oldest first. An imported one has no real start time. */
   workoutStarts(): Promise<WorkoutStart[]>;
-  done(since: LocalDate): Promise<DoneExercise[]>;
+  done(since: LocalDate, exceptWorkoutId?: string): Promise<DoneExercise[]>;
+  /** How many sets there are of each exercise. */
+  setCounts(): Promise<Map<string, number>>;
+  /** The gyms each exercise was ever done at. One done in a workout without a gym, such as an imported one, has null too. */
+  placesOf(): Promise<Map<string, Set<string | null>>>;
   /** The last day each exercise was done on, one for each machine. */
   lastDone(): Promise<{ exerciseId: string; machineId: string | null; date: LocalDate }[]>;
   /** Makes two machines count as one, known by the second. */
@@ -148,6 +162,9 @@ interface SetRow {
   seconds: number;
   suggested_reps: number | null;
 }
+
+/** What a set adds to a gym is dated 0, and a little later each time it changes. Any real time is after this. */
+const FIRST_BY_HAND = 1000;
 
 /** Whether a machine was made by using one that nobody had chosen or added. */
 export const isMadeByUse = (machineId: string): boolean => machineId.startsWith('um|');
@@ -183,8 +200,8 @@ interface Added {
 /** What a workout in progress added to its gym. */
 interface AddedBy {
   rows: Added[];
-  /** The exercises that `addAt` put there. */
-  exercises: string[];
+  /** What `addAt` put at a place, which can be another one than where the workout is now. */
+  made: { exerciseId: string; gymId: string }[];
 }
 
 interface Deps { now(): number; newId(): string }
@@ -331,6 +348,7 @@ function createSteps(db: Db, deps: Deps): Steps {
 
   // What a set adds to a gym, and taking it back, is dated just after the row's last change and not now. So it never
   // wins over what the owner did on another phone, and a set logged there brings back what was taken back here.
+  // That also tells it from what the owner put on the list of a gym by hand, which has the real time.
 
   /** Puts a machine in a gym, bringing back a removed link. */
   async function linkMachine(machineId: string, gymId: string): Promise<void> {
@@ -487,8 +505,8 @@ function createSteps(db: Db, deps: Deps): Steps {
   // What the workout in progress has added is kept on this phone only, for the last workout that added something.
   async function readAdded(workoutId: string): Promise<AddedBy> {
     const [row] = await db.all<{ value: string }>("SELECT value FROM local WHERE key = 'added'");
-    const last: { workoutId: string; rows: Added[]; exercises?: string[] } | null = row ? JSON.parse(row.value) : null;
-    return last?.workoutId === workoutId ? { rows: last.rows, exercises: last.exercises ?? [] } : { rows: [], exercises: [] };
+    const last: { workoutId: string; rows: Added[]; made?: AddedBy['made'] } | null = row ? JSON.parse(row.value) : null;
+    return last?.workoutId === workoutId ? { rows: last.rows, made: last.made ?? [] } : { rows: [], made: [] };
   }
   const saveAdded = (workoutId: string, by: AddedBy): Promise<void> => db.run(
     "INSERT OR REPLACE INTO local (key, value) VALUES ('added', ?)", [JSON.stringify({ workoutId, ...by })]);
@@ -575,17 +593,21 @@ function createSteps(db: Db, deps: Deps): Steps {
           if (deleted) await write('sets', { id, machine_id: now, deleted }, 0);
           else await put('sets', { id, machine_id: now });
         }
-        const exercises: string[] = [];
-        for (const id of old.exercises) {
-          // One that was hidden since, or has a machine there by now, stays as it is.
-          const link = { exercise_id: id, gym_id: workout.gym_id };
-          if (!(await get<{ available: number }>('exercise_gyms', pairId('exercise_gyms', link)!))?.available) continue;
-          if ((await machinesAt(id, workout.gym_id)).length > 0) continue;
-          await makeAvailable(id, gymId);
-          exercises.push(id);
+        // What was made here goes along, unless it was hidden here since, or has a machine here that stays.
+        const isMadeHere = (one: AddedBy['made'][number]): boolean => one.gymId === workout.gym_id;
+        const hidden = new Set<string>();
+        for (const { exerciseId } of old.made.filter(isMadeHere)) {
+          const link = pairId('exercise_gyms', { exercise_id: exerciseId, gym_id: workout.gym_id })!;
+          if (!(await get<{ available: number }>('exercise_gyms', link))?.available) hidden.add(exerciseId);
         }
         await takeBack(old.rows);
-        await saveAdded(workoutId, { rows: added, exercises });
+        const made: AddedBy['made'] = [];
+        for (const one of old.made) {
+          if (isMadeHere(one) && (hidden.has(one.exerciseId) || (await machinesAt(one.exerciseId, workout.gym_id)).length > 0)) continue;
+          await makeAvailable(one.exerciseId, gymId);
+          made.push(one);
+        }
+        await saveAdded(workoutId, { rows: added, made });
       });
     },
 
@@ -665,6 +687,19 @@ function createSteps(db: Db, deps: Deps): Steps {
         [isHome(gymId) ? 0 : 1, gymId, gymId]);
     },
 
+    async listAt(gymId) {
+      const made = await db.all<{ id: string }>('SELECT id FROM exercises WHERE custom = 1 AND deleted = 0');
+      const links = await db.all<{ exercise_id: string; available: number; updated_at: number }>(
+        'SELECT exercise_id, available, updated_at FROM exercise_gyms WHERE gym_id = ? AND deleted = 0', [gymId]);
+      // Home has nothing by itself, so all that is there was put there.
+      const byHand = links.filter((link) => link.available === 1 && (isHome(gymId) || link.updated_at >= FIRST_BY_HAND));
+      return {
+        made: new Set(made.map(({ id }) => id)),
+        added: new Set(byHand.map((link) => link.exercise_id)),
+        hidden: new Set(links.filter((link) => link.available === 0).map((link) => link.exercise_id)),
+      };
+    },
+
     hideAt(exerciseId, machineId, gymId) {
       return db.transaction(async (tx) => {
         const { get, write, remove, machinesAt } = createSteps(tx, deps);
@@ -706,7 +741,7 @@ function createSteps(db: Db, deps: Deps): Steps {
         if (open?.gym_id !== gymId) return;
         await noteAdded('exercise_gyms', id, held?.available === 0);
         const before = await readAdded(open.id);
-        await saveAdded(open.id, { rows: [...before.rows, ...added], exercises: [...before.exercises, exerciseId] });
+        await saveAdded(open.id, { rows: [...before.rows, ...added], made: [...before.made, { exerciseId, gymId }] });
       });
     },
 
@@ -720,6 +755,16 @@ function createSteps(db: Db, deps: Deps): Steps {
           else await remove(table, id);
         }
       });
+    },
+
+    async arrivalFor(workoutId, gymId, { after, until }) {
+      const [{ arrived_at: arrivedAt }] = await db.all<{ arrived_at: number | null }>(
+        `SELECT MAX(arrived_at) AS arrived_at FROM visits v
+         WHERE deleted = 0 AND gym_id = ? AND arrived_at > ? AND arrived_at <= ? AND NOT EXISTS (
+           SELECT 1 FROM workouts w WHERE w.deleted = 0 AND w.id <> ? AND w.started_at <= ?
+             AND (w.ended_at IS NULL OR w.ended_at >= v.arrived_at))`,
+        [gymId, after, until, workoutId, until]);
+      return arrivedAt;
     },
 
     async wasLeftOpen(workoutId) {
@@ -759,14 +804,30 @@ function createSteps(db: Db, deps: Deps): Steps {
       return rows.map((row) => ({ ...row, imported: isImported(row.id) }));
     },
 
-    done(since) {
+    done(since, exceptWorkoutId) {
       return db.all<DoneExercise>(
-        `SELECT s.exercise_id AS exerciseId, w.date, COUNT(*) AS sets
+        `SELECT s.exercise_id AS exerciseId, w.date
          FROM sets s JOIN workouts w ON w.id = s.workout_id
-         WHERE s.deleted = 0 AND w.deleted = 0 AND w.date >= ?
+         WHERE s.deleted = 0 AND w.deleted = 0 AND w.date >= ? AND w.id IS NOT ?
          GROUP BY s.exercise_id, w.date
          ORDER BY w.date, s.exercise_id`,
-        [since]);
+        [since, exceptWorkoutId ?? null]);
+    },
+
+    async setCounts() {
+      const rows = await db.all<{ id: string; count: number }>(
+        `SELECT s.exercise_id AS id, COUNT(*) AS count FROM sets s JOIN workouts w ON w.id = s.workout_id
+         WHERE s.deleted = 0 AND w.deleted = 0 GROUP BY s.exercise_id`);
+      return new Map(rows.map(({ id, count }) => [id, count]));
+    },
+
+    async placesOf() {
+      const rows = await db.all<{ exercise_id: string; gym_id: string | null }>(
+        `SELECT DISTINCT s.exercise_id, w.gym_id FROM sets s JOIN workouts w ON w.id = s.workout_id
+         WHERE s.deleted = 0 AND w.deleted = 0`);
+      const places = new Map<string, Set<string | null>>();
+      for (const { exercise_id: id, gym_id: gymId } of rows) places.set(id, (places.get(id) ?? new Set()).add(gymId));
+      return places;
     },
 
     lastDone: () => db.all<{ exerciseId: string; machineId: string | null; date: LocalDate }>(

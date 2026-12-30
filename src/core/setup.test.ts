@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { setupFor } from './setup';
+import { canSetBar, setupFor } from './setup';
 import type { ExerciseSetup, MachineSetup } from './setup';
 
 const barbell: ExerciseSetup = {
@@ -50,11 +50,15 @@ describe('setupFor', () => {
     expect(setupFor(ezBar, null, 'kg').emptyWeight).toBe(9);
   });
 
-  it('ignores another weight that is stored for a bar', () => {
-    const stored = { bar_weight: 35, bar_unit: 'lb' as const };
+  it('takes the weight entered for an EZ bar, and ignores one that is stored for another bar', () => {
+    const stored = { bar_weight: 25, bar_unit: 'lb' as const };
+    const ezBar = { ...barbell, id: 'EZ-Bar_Curl' };
+    expect(setupFor({ ...ezBar, ...stored }, null, 'lb').emptyWeight).toBe(25);
+    expect(setupFor({ ...ezBar, ...stored, plates: 0 }, null, 'lb').emptyWeight).toBe(25);
+    expect(setupFor({ ...ezBar, bar_weight: 10, bar_unit: 'kg' }, null, 'lb').emptyWeight).toBe(22);
+    expect(setupFor(ezBar, null, 'lb').emptyWeight).toBe(20);
     expect(setupFor({ ...barbell, ...stored }, null, 'lb').emptyWeight).toBe(45);
-    expect(setupFor({ ...barbell, ...stored, id: 'EZ-Bar_Curl' }, null, 'lb').emptyWeight).toBe(20);
-    expect(setupFor({ ...barbell, id: 'EZ-Bar_Curl' }, null, 'lb').emptyWeight).toBe(20);
+    expect([canSetBar(ezBar), canSetBar(barbell), canSetBar({ ...ezBar, kind: 'dumbbell' })]).toEqual([true, false, false]);
   });
 
   it('keeps the bar of a barbell when plates are off', () => {

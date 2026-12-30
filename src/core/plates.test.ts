@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PLATES, platesPerSide } from './plates';
+import { DEFAULT_PLATES, pairFor, platesPerSide } from './plates';
 
 describe('platesPerSide', () => {
   it('uses one plate when one is enough', () => {
@@ -51,5 +51,15 @@ describe('platesPerSide', () => {
 
   it('gives the bar alone when there are no plates', () => {
     expect(platesPerSide(135, 45, [])).toEqual({ plates: [], total: 45 });
+  });
+});
+
+describe('pairFor', () => {
+  it('is what the lightest plates add', () => {
+    expect([pairFor('lb', 5), pairFor('lb', 10), pairFor('kg', 2.5)]).toEqual([5, 5, 2.5]);
+  });
+
+  it('is the step when that is smaller, as there must be smaller plates then', () => {
+    expect([pairFor('lb', 2.5), pairFor('kg', 1)]).toEqual([2.5, 1]);
   });
 });

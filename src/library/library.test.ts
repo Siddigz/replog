@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MAIN_MUSCLES } from '../core/next';
 import type { Kind, Measure, Muscle } from '../core/types';
 import library from './exercises.json';
+import parts from './parts.json';
 import picks from './picks.json';
 
 const MUSCLES: Record<Muscle, true> = {
@@ -9,6 +9,9 @@ const MUSCLES: Record<Muscle, true> = {
   forearms: true, glutes: true, hamstrings: true, lats: true, 'lower back': true, 'middle back': true,
   neck: true, quadriceps: true, shoulders: true, traps: true, triceps: true,
 };
+
+/** What a workout is made of. */
+const MAIN_MUSCLES: Muscle[] = ['chest', 'lats', 'middle back', 'quadriceps', 'hamstrings', 'glutes', 'shoulders', 'biceps', 'triceps', 'abdominals', 'calves'];
 
 const KINDS: Record<Kind, true> = {
   barbell: true, dumbbell: true, bodyweight: true, machine: true, cable: true, other: true,
@@ -53,6 +56,13 @@ describe('exercise library', () => {
     for (const muscle of MAIN_MUSCLES) expect(count(muscle), muscle).toBeGreaterThanOrEqual(4);
   });
 
+  it('gives each exercise for the chest or the shoulders one part', () => {
+    for (const muscle of ['chest', 'shoulders']) {
+      const listed = Object.entries(parts).filter(([part]) => part.endsWith(muscle)).flatMap(([, ids]) => ids);
+      expect(listed.sort()).toEqual(library.filter((e) => e.primary_muscles.includes(muscle)).map((e) => e.id).sort());
+    }
+  });
+
   it('has no stretching, cardio or assisted entries', () => {
     const unwanted = /stretch|treadmill|bicycl|elliptical|jogging|running|stair|rowing|skipping|assisted/i;
     expect(library.filter((e) => unwanted.test(`${e.id} ${e.name}`))).toEqual([]);
@@ -70,6 +80,15 @@ describe('exercise library', () => {
     for (const e of library) {
       expect([e.bar_weight, e.bar_unit], e.id).toEqual(ezBar.includes(e.id) ? [20, 'lb'] : [null, null]);
     }
+  });
+
+  it('has the back extension on a bench and on a machine', () => {
+    const of = (id: string) => library.find((e) => e.id === id);
+    expect(of('Hyperextensions_Back_Extensions')).toMatchObject({ name: 'Back Extension', kind: 'other' });
+    expect(of('Machine_Back_Extension')).toMatchObject({
+      name: 'Back Extension Machine', kind: 'machine', primary_muscles: ['lower back'], secondary_muscles: ['glutes', 'hamstrings'],
+      image: null, everywhere: false,
+    });
   });
 
   it('times the holds, dead hang among them', () => {

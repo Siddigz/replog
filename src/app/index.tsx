@@ -15,6 +15,7 @@ import { Failure, Start } from '../ui/Start';
 import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
+import { UpdateLine } from '../ui/UpdateSheet';
 import { useApp } from '../ui/app';
 import { useOpenDay } from '../ui/day';
 import { useGo } from '../ui/go';
@@ -88,6 +89,7 @@ export default function Home() {
           </View>
 
           <Bar week={{ done: week.days, goal: week.goal }} />
+          <UpdateLine />
 
           <View>
             <View style={styles.title}>
@@ -98,7 +100,7 @@ export default function Home() {
           </View>
         </View>
       </Screen>
-      <NewGymSheet open={sheet === 'gym'} onClose={close} onFailedLate={failedLate} />
+      <NewGymSheet open={sheet === 'gym'} onClose={close} onFailedLate={failedLate} onPlace={(text) => setMessage({ text })} />
       <BodyWeightSheet
         open={sheet === 'weight'} onClose={close} onFailedLate={failedLate}
         onSaved={(weight) => setMessage({ text: `Saved ${weight}`, icon: 'scale' })}

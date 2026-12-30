@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Muscle } from '../core/types';
-import { MUSCLES, find, headings, nothingText, toggled, readPlace, searchKey } from './find';
+import { find, headings, nothingText, readPlace, searchKey } from './find';
 import type { Found, Query } from './find';
 import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
@@ -204,16 +204,38 @@ describe('several muscles', () => {
   });
 });
 
-it('chooses a muscle and takes it off again, and two one after the other both count', () => {
-  expect(toggled(toggled([], 'chest'), 'neck')).toEqual(['chest', 'neck']);
-  expect(toggled(['chest', 'neck'], 'chest')).toEqual(['neck']);
-});
+describe('a group', () => {
+  beforeEach(async () => {
+    await exercise('curl', 'Curl', 'dumbbell', ['biceps'], ['forearms'], { common: 5 });
+    await exercise('carry', 'Carry', 'dumbbell', ['forearms', 'biceps'], ['traps'], { common: 6 });
+    await exercise('row', 'Row', 'dumbbell', ['lats'], ['biceps', 'forearms'], { common: 7 });
+  });
 
-it('has all 17 muscles, in the order of the plates and then the rest', () => {
-  expect(MUSCLES).toEqual([
-    'quadriceps', 'hamstrings', 'glutes', 'calves', 'shoulders', 'biceps', 'triceps', 'lats', 'middle back', 'chest',
-    'abdominals', 'lower back', 'traps', 'forearms', 'abductors', 'adductors', 'neck',
-  ]);
+  it('is any of its muscles, and each says which it mostly works', async () => {
+    const { main, little } = await look({ muscles: ['Arms'] });
+    expect(main.map(({ title, detail }) => [title, detail])).toEqual([
+      ['Dip', 'Mostly triceps'], ['Curl', 'Mostly biceps'], ['Carry', 'Mostly forearms and biceps'],
+    ]);
+    expect(titles(little)).toEqual(['Barbell Bench Press', 'Row']);
+  });
+
+  it('with a muscle, is what works both', async () => {
+    const { main, little } = await look({ muscles: ['chest', 'Arms'] });
+    expect([titles(main), little]).toEqual([['Barbell Bench Press', 'Dip'], []]);
+    expect(await look({ muscles: ['Arms', 'chest'] })).toEqual(await look({ muscles: ['chest', 'Arms'] }));
+  });
+
+  it('counts once, however many of its muscles an exercise works', async () => {
+    await exercise('pull', 'Pull', 'dumbbell', ['lats', 'biceps'], [], { common: 9 });
+    expect(titles((await look({ muscles: ['Arms', 'lats'] })).main)).toEqual(['Pull', 'Row']);
+  });
+
+  it('is named by the headings and by what was not found', async () => {
+    expect(headings({ text: '', muscles: ['Core'] }, true)).toEqual({ main: 'Core', little: 'Also a little for core' });
+    expect(headings({ text: '', muscles: ['chest', 'Arms'] }, true).main).toBe('Chest and arms');
+    const none = await look({ muscles: ['Core'] });
+    expect(nothingText({ text: '', muscles: ['Core'] }, 'Gym A', none)).toBe('Nothing at Gym A is for core yet.');
+  });
 });
 
 describe('the switch', () => {

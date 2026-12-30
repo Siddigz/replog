@@ -131,11 +131,13 @@ export default function Pieces() {
           />
           <View style={{ gap: 8 }}>
             <ExerciseRow
-              exerciseId="Side_Lateral_Raise" title={called('Lateral raise')} lines={['Shoulders', '5 days ago']} onPress={none}
+              exerciseId="Side_Lateral_Raise" title={called('Lateral raise')} large lines={['Shoulders, 5 days ago']} onPress={none}
               onLongPress={() => setMessage({ text: 'Hidden at Gym A', onUndo: none })}
             />
-            <ExerciseRow exerciseId="Triceps_Pushdown" title="Triceps pushdown" lines={['Triceps', '4 days ago']} onPress={none} />
-            <ExerciseRow exerciseId="Butterfly" title="Pec fly" lines={['Chest', '6 days ago']} onPress={none} />
+            <ExerciseRow exerciseId="Triceps_Pushdown" title="Triceps pushdown" large lines={['Triceps, 4 days ago']} onPress={none} />
+            <ExerciseRow
+              exerciseId="Butterfly" title="Pec fly" large lines={['Chest, not done yet']} hint="New, if your gym has it" onPress={none}
+            />
             <Button kind="tool" icon="search" text="Find another exercise" onPress={none} />
           </View>
           <Card>
@@ -145,7 +147,7 @@ export default function Pieces() {
           </Card>
 
           <Search value={text} onChange={setText} placeholder="Exercise or machine name" />
-          <MusclePicker colour="card" chosen={muscles} onChange={setMuscles} />
+          <MusclePicker chosen={muscles} onChange={setMuscles} onMoved={none} />
           <View style={{ gap: 8 }}>
             <ExerciseRow
               exerciseId="Leverage_Chest_Press" title={called('Chest press 2')} lines={['Machine chest press']}

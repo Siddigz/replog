@@ -925,7 +925,7 @@ describe('sets on a deleted machine', () => {
     await store.put('machines', { id: 'm1', exercise_id: 'hang' });
     await log('w1', 'hang', { machineId: 'm1', weight: 0, reps: null, seconds: 30 });
     await store.remove('machines', 'm1');
-    expect(await store.done('2026-03-01')).toEqual([{ exerciseId: 'hang', date: '2026-03-01', sets: 1 }]);
+    expect(await store.done('2026-03-01')).toEqual([{ exerciseId: 'hang', date: '2026-03-01' }]);
     expect(await store.holds({ exerciseId: 'hang', machineId: null })).toEqual([{ date: '2026-03-01', seconds: [30] }]);
   });
 });
@@ -963,6 +963,53 @@ describe('availableAt', () => {
   it('leaves out a deleted exercise', async () => {
     await store.remove('exercises', 'bench');
     expect(await availableIds('gymA')).not.toContain('bench');
+  });
+});
+
+describe('listAt', () => {
+  const listed = async (gymId: string | null) => {
+    const { added, hidden } = await store.listAt(gymId);
+    return [[...added].sort(), [...hidden].sort()];
+  };
+
+  it('tells what was put there by hand from what logging put there, and from what is everywhere', async () => {
+    await workout('w1');
+    await log('w1', 'legPress');
+    await log('w1', 'bench');
+    await store.put('exercise_gyms', { exercise_id: 'pulldown', gym_id: 'gymA', available: 1 });
+    expect(await availableIds('gymA')).toEqual(['bench', 'hang', 'legPress', 'pulldown', 'pushUp']);
+    expect(await listed('gymA')).toEqual([['pulldown'], []]);
+    expect(await listed('gymB')).toEqual([[], []]);
+    expect(await listed(null)).toEqual([[], []]);
+  });
+
+  it('stays so when a set is taken back and logged again, or the workout moves', async () => {
+    await workout('w1');
+    await log('w1', 'legPress');
+    for (const gymId of ['gymB', 'gymA', 'gymB', 'gymA']) await store.moveWorkout('w1', gymId);
+    expect(await availableIds('gymA')).toContain('legPress');
+    expect(await listed('gymA')).toEqual([[], []]);
+  });
+
+  it('has the exercises they made apart, at every place', async () => {
+    await exercise('own', 'machine', 0, { custom: 1 });
+    expect(await listed('gymA')).toEqual([[], []]);
+    for (const gymId of ['gymA', null]) expect((await store.listAt(gymId)).made).toEqual(new Set(['own']));
+  });
+
+  it('has what was marked as not there, until that is undone', async () => {
+    const hidden = await store.hideAt('legPress', null, 'gymA');
+    expect(await listed('gymA')).toEqual([[], ['legPress']]);
+    expect(await listed('gymB')).toEqual([[], []]);
+    await store.undoHide(hidden);
+    expect(await listed('gymA')).toEqual([[], []]);
+  });
+
+  it('counts everything on the list of Home as put there', async () => {
+    await store.put('gyms', { id: 'home', name: 'Home' });
+    await workout('w1', 'home');
+    await log('w1', 'bench');
+    expect(await listed('home')).toEqual([['bench'], []]);
   });
 });
 
@@ -1062,7 +1109,7 @@ describe('machinesAt', () => {
 });
 
 describe('done', () => {
-  it('counts sets per exercise and date from the given day on, oldest first', async () => {
+  it('lists each exercise once for a day, from the given one on, oldest first', async () => {
     await workout('old', 'gymA', '2026-02-28');
     await workout('later', 'gymA', '2026-03-02');
     await workout('first', 'gymA', '2026-03-01');
@@ -1073,10 +1120,16 @@ describe('done', () => {
     await log('again', 'bench');
     await hold('first', 30);
     expect(await store.done('2026-03-01')).toEqual([
-      { exerciseId: 'bench', date: '2026-03-01', sets: 2 },
-      { exerciseId: 'hang', date: '2026-03-01', sets: 1 },
-      { exerciseId: 'bench', date: '2026-03-02', sets: 1 },
+      { exerciseId: 'bench', date: '2026-03-01' },
+      { exerciseId: 'hang', date: '2026-03-01' },
+      { exerciseId: 'bench', date: '2026-03-02' },
     ]);
+  });
+
+  it('can leave out the workout in progress, but not another one that day', async () => {
+    for (const id of ['w1', 'w2']) await log(await workout(id), 'bench');
+    await hold('w2', 30);
+    expect(await store.done('2026-03-01', 'w2')).toEqual([{ exerciseId: 'bench', date: '2026-03-01' }]);
   });
 
   it('leaves out deleted sets and workouts', async () => {
@@ -1086,6 +1139,21 @@ describe('done', () => {
     await log('w2', 'bench');
     await store.remove('workouts', 'w2');
     expect(await store.done('2026-03-01')).toEqual([]);
+  });
+});
+
+describe('placesOf', () => {
+  it('lists where each exercise was done, once for a place, null without one', async () => {
+    await workout('w1', 'gymA', '2026-03-01');
+    await workout('w2', 'gymA', '2026-03-02');
+    await workout('w3', null, '2026-03-03');
+    await workout('w4', 'gymB', '2026-03-04');
+    for (const id of ['w1', 'w2', 'w3']) await log(id, 'bench');
+    await store.remove('sets', await log('w4', 'bench'));
+    await log('w4', 'legPress');
+    expect(await store.placesOf()).toEqual(new Map([['bench', new Set([null, 'gymA'])], ['legPress', new Set(['gymB'])]]));
+    await store.remove('workouts', 'w4');
+    expect([...(await store.placesOf()).keys()]).toEqual(['bench']);
   });
 });
 
@@ -1286,6 +1354,15 @@ describe('seedLibrary', () => {
     expect(await store.get('exercises', 'EZ-Bar_Curl')).toMatchObject({ plates: 1, bar_weight: 20, bar_unit: 'lb' });
     const trapBar = (await store.get<ExerciseSetup>('exercises', 'Trap_Bar_Deadlift'))!;
     expect(setupFor(trapBar, null, 'lb')).toMatchObject({ plates: true, emptyWeight: 45 });
+  });
+
+  it('adds an exercise that is new in the library to a database that is there', async () => {
+    await store.seedLibrary();
+    await store.put('exercises', { id: 'Leg_Press', name: 'My press' });
+    await db.run('DELETE FROM exercises WHERE id = ?', ['Machine_Back_Extension']);
+    await store.seedLibrary();
+    expect(await store.get('exercises', 'Machine_Back_Extension')).toMatchObject({ name: 'Back Extension Machine', kind: 'machine' });
+    expect(await store.get('exercises', 'Leg_Press')).toMatchObject({ name: 'My press' });
   });
 
   it('dates its rows before any edit, and leaves them to be backed up', async () => {

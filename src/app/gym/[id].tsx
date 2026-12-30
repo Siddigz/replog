@@ -31,7 +31,7 @@ import { answerSame } from '../../view/machines';
 import type { SameQuestion } from '../../view/machines';
 
 type Item = { heading: string } | GymRow;
-interface Shown { list: GymList; order: RowOrder; filter: string; isSearch: boolean }
+interface Shown { list: GymList; order: RowOrder; filter: string; text: string }
 const ALL = 'All';
 
 export default function GymScreen() {
@@ -49,7 +49,7 @@ export default function GymScreen() {
     // The order is set when the list opens or another part of it is shown.
     const held = live.value?.filter === filter ? live.value.order : list.yours.map(rowKey);
     const { rows, order } = inOrder(list.yours, held, gymId);
-    return { list: { ...list, yours: rows }, order, filter, isSearch: searchKey(text) !== '' };
+    return { list: { ...list, yours: rows }, order, filter, text };
   }, filter);
   const [sheet, setSheet] = useState<'add' | 'new' | 'gym' | 'row' | 'same' | null>(null);
   // These stay while their sheet closes.
@@ -61,7 +61,9 @@ export default function GymScreen() {
 
   const { value, error } = live;
   if (!value) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
-  const { list: { name, yours, others }, isSearch } = value;
+  // The words go with the list on screen, which can be of a moment ago.
+  const { list: { name, yours, others }, text: searched } = value;
+  const isSearch = searchKey(searched) !== '';
   const words = wordsAt(gymId);
 
   const say = (what: string) => setMessage({ text: what });
@@ -135,7 +137,7 @@ export default function GymScreen() {
           </Text>
         )}
         {items.length === 0 && isSearch && isHome(gymId) && (
-          <Button kind="main" icon="plus" text={`Add “${text.trim()}”`} style={styles.addOwn} onPress={() => setSheet('new')} />
+          <Button kind="main" icon="plus" text={`Add “${searched.trim()}”`} style={styles.addOwn} onPress={() => setSheet('new')} />
         )}
       </Screen>
 

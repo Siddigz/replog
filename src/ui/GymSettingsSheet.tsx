@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet, View } from 'react-native';
 import { isHome } from '../core/home';
+import { forgetPlace, hasPlace } from '../view/arrival';
 import { bringBackGym, deleteGym, renameGym } from '../view/gyms';
 import { bringBack, deletedMachines } from '../view/joining';
 import type { JoinOption } from '../view/joining';
 import { Refused } from '../view/refused';
 import { useApp } from './app';
+import { arrivalProblem, savePlaceHere } from './arrival';
+import type { PlaceProblem } from './arrival';
 import { Button } from './Button';
 import { Row } from './Card';
 import type { Done } from './done';
@@ -30,14 +33,27 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
   const { failed, refusal, isBusy, clear, once } = useOnce();
   const [name, setName] = useState(saved);
   const [problem, setProblem] = useState<string | null>(null);
-  const [page, setPage] = useState<'all' | 'deleted' | 'delete'>('all');
-  const [isPlaceAsked, setPlaceAsked] = useState(false);
+  const [page, setPage] = useState<'all' | 'place' | 'deleted' | 'delete'>('all');
+  // Null until it was read.
+  const [isPlaced, setPlaced] = useState<boolean | null>(null);
+  const [isLocating, setLocating] = useState(false);
+  const [placeProblem, setPlaceProblem] = useState<PlaceProblem | null>(null);
   // Null when they could not be read.
   const [gone, setGone] = useState<JoinOption[] | null>([]);
   const isOpen = useRef(false);
   const isLeaving = useRef(false);
 
   const read = () => deletedMachines(app.store).then(setGone, () => setGone(null));
+  const readPlaced = () => hasPlace(app.store, gymId).then(setPlaced, () => setPlaced(null));
+  const place = async () => {
+    if (isLocating) return;
+    setLocating(true);
+    setPlaceProblem(null);
+    const failure = await savePlaceHere(app, gymId);
+    await readPlaced();
+    setLocating(false);
+    setPlaceProblem(failure);
+  };
   const keepName = () => {
     const wanted = name.trim();
     if (!wanted) setName(saved);
@@ -58,7 +74,8 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
     setName(saved);
     setProblem(null);
     setPage('all');
-    setPlaceAsked(false);
+    setPlaceProblem(null);
+    void readPlaced();
     clear();
     void read();
     return () => {
@@ -67,14 +84,45 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
     };
   }, [open]);
 
-  const close = () => { if (!isBusy()) onClose(); };
-  const show = (next: 'all' | 'deleted' | 'delete') => {
+  // While the place is being saved too, so that a failure is seen.
+  const close = () => { if (!isBusy() && !isLocating) onClose(); };
+  const show = (next: 'all' | 'place' | 'deleted' | 'delete') => {
     if (page === 'all') keepName();
     clear();
     setPage(next);
   };
   const notDone = failed && <Text style={styles.space}>{refusal ?? 'That did not work. Try again.'}</Text>;
 
+  if (page === 'place') {
+    return (
+      <Sheet title={`Where ${saved} is`} open={open} onClose={close}>
+        <Text>
+          {isPlaced ? 'Saved. RepLog chooses this gym when you open the app there.' : 'Save it while you’re there. RepLog then chooses this gym when you open the app there.'}
+        </Text>
+        <View style={styles.answers}>
+          {placeProblem && <Text>{placeProblem.text}</Text>}
+          {notDone}
+          <Button
+            kind={isPlaced ? 'other' : 'main'} text={isLocating ? 'Finding you' : isPlaced ? 'Save it again, I’m there now' : 'I’m there now'}
+            disabled={isLocating} onPress={() => { void place(); }}
+          />
+          {placeProblem?.inSettings && (
+            <Button kind="other" text="Open the phone’s settings" onPress={() => { void Linking.openSettings(); }} />
+          )}
+          {isPlaced && !isLocating && (
+            <Button
+              kind="other" text="Forget where it is"
+              onPress={() => once(async () => {
+                await forgetPlace(app.store, gymId);
+                await readPlaced();
+              })}
+            />
+          )}
+        </View>
+        <Text colour="quiet">Your location is only read while RepLog is open, and stays with your workouts.</Text>
+      </Sheet>
+    );
+  }
   if (page === 'deleted') {
     return (
       <Sheet title="Deleted machines" open={open} onClose={close}>
@@ -129,7 +177,14 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
         <>
           <Field label="Name" value={name} onChange={setName} onLeave={keepName} />
           {problem && <Text style={styles.space}>{problem}</Text>}
-          <Row title="Save this place" detail={isPlaceAsked ? 'Comes with the next update' : undefined} onPress={() => setPlaceAsked(true)} />
+          <Row
+            title="Where this gym is" value={isPlaced === null ? undefined : isPlaced ? 'Saved' : 'Not saved'}
+            onPress={() => {
+              show('place');
+              // Before a place is saved, the permission was not asked for yet.
+              if (isPlaced) void arrivalProblem().then(setPlaceProblem);
+            }}
+          />
         </>
       )}
       <Row title="Deleted machines" value={gone ? `${gone.length}` : undefined} onPress={() => show('deleted')} />

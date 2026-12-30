@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { StatusBar } from 'react-native';
 import { AppContext, startApp } from '../ui/app';
 import type { App } from '../ui/app';
+import { useArrival } from '../ui/arrival';
 import { AppProblem } from '../ui/Problem';
 import { RestProvider } from '../ui/rest';
 import { Failure, Start } from '../ui/Start';
@@ -20,6 +21,7 @@ export default function Layout() {
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [attempt, setAttempt] = useState(1);
   const problem = useWake(app);
+  useArrival(app);
 
   useEffect(() => {
     startApp().then(setApp, (error: unknown) => setFailure({ error }));

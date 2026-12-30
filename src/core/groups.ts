@@ -1,10 +1,9 @@
 // The muscles in groups, as the screens name them, and how long each group has rested.
-import { trainedMuscles } from './next';
+import { lastTrained } from './next';
 import type { Candidate, DoneExercise } from './next';
 import type { LocalDate, Muscle } from './types';
 
-// Defined with the picking of the next exercise, which uses them.
-export { FOCUS_MUSCLES } from './next';
+// Defined with the picking of the next exercise, which uses it.
 export type { Focus } from './next';
 
 export type Group = 'Legs' | 'Shoulders' | 'Arms' | 'Back' | 'Chest';
@@ -28,10 +27,10 @@ const rested = (days: number | null): number => days ?? Infinity;
  * count as the longer rested of the two.
  */
 export function groupRest(all: Candidate[], done: DoneExercise[], today: LocalDate): GroupRest[] {
-  const trained = trainedMuscles(all, done, today);
+  const trained = lastTrained(all, done, today);
   return (Object.keys(GROUP_MUSCLES) as Group[])
     .map((group) => {
-      const muscles = GROUP_MUSCLES[group].map((muscle) => ({ muscle, days: trained.get(muscle)?.daysAgo ?? null }));
+      const muscles = GROUP_MUSCLES[group].map((muscle) => ({ muscle, days: trained.get(muscle) ?? null }));
       const pick = group === 'Arms' ? Math.max : Math.min;
       const days = pick(...muscles.map((entry) => rested(entry.days)));
       return { group, days: days === Infinity ? null : days, muscles };
