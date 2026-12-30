@@ -23,55 +23,67 @@ private const val ALARM = "ALARM"
 private const val BACKUP_AFTER = 1000L
 private const val LATE = 2000L
 
-/** The rest that is counted, kept on disk so that it survives the app being ended. */
+/**
+ * The rest that is counted, kept on disk so that it survives the app being ended. The app starts and stops it on its own
+ * thread while the service ends it, so each step sets the rest and its alarm together.
+ */
 object Rest {
   private fun prefs(ctx: Context) = ctx.getSharedPreferences("rest", Context.MODE_PRIVATE)
 
+  private fun count(ctx: Context) = prefs(ctx).run {
+    Count(getString("key", "")!!, getLong("end", 0), getString("doneKey", "")!!)
+  }
+
+  private fun save(ctx: Context, count: Count) = prefs(ctx).edit()
+    .putString("key", count.key).putLong("end", count.end).putString("doneKey", count.doneKey).apply()
+
   /** When it ends, on the clock that counts since the phone started. 0 when there is none. */
-  fun end(ctx: Context): Long = prefs(ctx).getLong("end", 0)
+  fun end(ctx: Context): Long = count(ctx).end
 
   fun text(ctx: Context, part: String): String = prefs(ctx).getString(part, "")!!
 
-  /** Ends it and gives when it was due, once: the service and the alarm behind it both ask. */
+  /** Ends it and gives when it was due, once: the service and the alarm behind it both ask. 0 when nothing is due yet. */
   @Synchronized
-  fun take(ctx: Context): Long = end(ctx).also {
-    if (it != 0L) prefs(ctx).edit().putLong("end", 0).putString("doneKey", text(ctx, "key")).apply()
+  fun take(ctx: Context): Long {
+    val before = count(ctx)
+    save(ctx, before.taken(SystemClock.elapsedRealtime()) ?: return 0)
+    Alarms.cancel(ctx, alarm(ctx))
+    return before.end
   }
 
   @Synchronized
-  private fun set(ctx: Context, key: String, end: Long, title: String, text: String, overTitle: String): Boolean {
-    if (text(ctx, "doneKey") == key) return false
-    prefs(ctx).edit().putString("key", key).putLong("end", end).putString("title", title).putString("text", text)
-      .putString("overTitle", overTitle).apply()
-    return true
+  fun clear(ctx: Context) {
+    save(ctx, count(ctx).copy(end = 0))
+    Alarms.cancel(ctx, alarm(ctx))
   }
 
+  /** Without permission for notifications Android only hides the countdown. */
   @Synchronized
-  fun clear(ctx: Context) = prefs(ctx).edit().putLong("end", 0).apply()
-
   fun start(ctx: Context, key: String, ms: Long, title: String, text: String, overTitle: String): Boolean {
-    if (!Notices.manager(ctx).areNotificationsEnabled()) {
-      stop(ctx, null)
-      return false
-    }
+    val before = count(ctx)
     // It has beeped already.
-    if (!set(ctx, key, SystemClock.elapsedRealtime() + ms, title, text, overTitle)) return true
+    val next = before.started(key, SystemClock.elapsedRealtime() + ms) ?: return true
+    save(ctx, next)
+    prefs(ctx).edit().putString("title", title).putString("text", text).putString("overTitle", overTitle).apply()
     try {
       ctx.startForegroundService(Intent(ctx, RestService::class.java))
     } catch (e: RuntimeException) {
       Log.w("RepLog", "Android refused the rest timer", e)
-      clear(ctx)
-      return false
+      val left = before.refused(next)
+      save(ctx, left)
+      if (left.end == 0L) Alarms.cancel(ctx, alarm(ctx))
+      return left.end != 0L
     }
     // Set here and not in the service, in case that never gets to run.
     setBackup(ctx)
     return true
   }
 
+  @Synchronized
   fun stop(ctx: Context, exceptKey: String?) {
-    if (end(ctx) == 0L || text(ctx, "key") == exceptKey) return
+    val count = count(ctx)
+    if (count.end == 0L || count.key == exceptKey) return
     clear(ctx)
-    Alarms.cancel(ctx, alarm(ctx))
     try {
       // Stopping it from here could come before it has shown its notification, which Android punishes with a crash.
       ctx.startService(Intent(ctx, RestService::class.java).setAction(STOP))
@@ -81,10 +93,11 @@ object Rest {
   }
 
   /** The alarm only acts when Android has stopped or held back the service, which otherwise cancels it. */
-  fun setBackup(ctx: Context) =
-    Alarms.set(ctx, AlarmManager.ELAPSED_REALTIME_WAKEUP, end(ctx) + BACKUP_AFTER, alarm(ctx))
-
-  fun cancelBackup(ctx: Context) = Alarms.cancel(ctx, alarm(ctx))
+  @Synchronized
+  fun setBackup(ctx: Context) {
+    val end = end(ctx)
+    if (end != 0L) Alarms.set(ctx, AlarmManager.ELAPSED_REALTIME_WAKEUP, end + BACKUP_AFTER, alarm(ctx))
+  }
 
   private fun alarm(ctx: Context): PendingIntent = PendingIntent.getBroadcast(
     ctx, 0, Intent(ctx, RestAlarmReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -100,24 +113,34 @@ class RestService : Service() {
   private val fire = Runnable { onTimeUp() }
   private var wakeLock: PowerManager.WakeLock? = null
   private var beeping = false
+  private var lastStart = 0
 
   override fun onBind(intent: Intent?): IBinder? = null
 
   // Without an intent, Android had ended the app and started the service again.
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    lastStart = startId
     if (intent?.action != STOP && !showCountdown()) return START_NOT_STICKY
-    if (intent?.action == ALARM) onTimeUp()
-    if (Rest.end(this) != 0L) schedule() else if (!beeping) finish()
+    if (intent?.action == ALARM) onTimeUp() else goOn()
     return START_STICKY
   }
 
   private fun left(): Long = (Rest.end(this) - SystemClock.elapsedRealtime()).coerceAtLeast(0)
 
-  private fun schedule() {
+  /** Counts the rest there is. Without one it ends, after a beep that is still sounding. */
+  private fun goOn() {
+    if (Rest.end(this) != 0L) schedule() else if (!beeping) finish()
+  }
+
+  private fun stayAwake(ms: Long) {
     release()
     wakeLock = getSystemService(PowerManager::class.java)
       .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "replog:rest")
-      .apply { acquire(left() + 30_000) }
+      .apply { acquire(ms) }
+  }
+
+  private fun schedule() {
+    stayAwake(left() + 30_000)
     handler.removeCallbacks(fire)
     handler.postDelayed(fire, left())
     Rest.setBackup(this)
@@ -125,12 +148,11 @@ class RestService : Service() {
 
   private fun onTimeUp() {
     val due = Rest.take(this)
-    if (due == 0L) {
-      if (!beeping) finish()
-      return
-    }
+    // Stopped, or another rest has started just now.
+    if (due == 0L) return goOn()
     handler.removeCallbacks(fire)
-    Rest.cancelBackup(this)
+    // Also when the alarm has started this, without a rest that was scheduled here.
+    stayAwake(30_000)
     noteLate(this, due)
     beeping = true
     Notices.manager(this).notify(Notices.REST_ID, notification(isOver = true))
@@ -138,17 +160,17 @@ class RestService : Service() {
       handler.post {
         beeping = false
         // Another rest may have started during the beep.
-        if (Rest.end(this) == 0L) finish()
+        goOn()
       }
     }
   }
 
+  /** Android refuses this when another start is on its way. That one goes on from here, or ends it. */
   private fun finish() {
+    if (!stopSelfResult(lastStart)) return
     handler.removeCallbacks(fire)
-    Rest.cancelBackup(this)
     release()
     stopForeground(STOP_FOREGROUND_REMOVE)
-    stopSelf()
   }
 
   private fun release() {
@@ -170,7 +192,7 @@ class RestService : Service() {
     true
   } catch (e: RuntimeException) {
     Log.w("RepLog", "Android refused the rest timer", e)
-    stopSelf()
+    stopSelfResult(lastStart)
     false
   }
 
@@ -180,7 +202,7 @@ class RestService : Service() {
       .setSmallIcon(R.drawable.ic_replog)
       .setContentTitle(Rest.text(this, if (isOver) "overTitle" else "title"))
       .setContentText(Rest.text(this, "text").ifEmpty { null })
-      .setContentIntent(Notices.openApp(this, fromRest = true))
+      .setContentIntent(Notices.openApp(this, restUntil = SystemClock.elapsedRealtime() + left() + 5000))
       .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -207,7 +229,7 @@ class RestAlarmReceiver : BroadcastReceiver() {
     } catch (e: RuntimeException) {
       Log.w("RepLog", "Android refused the rest timer", e)
       val due = Rest.take(ctx)
-      if (due == 0L) return
+      if (due == 0L) return Rest.setBackup(ctx)
       noteLate(ctx, due)
       val pending = goAsync()
       beep(ctx) { pending.finish() }

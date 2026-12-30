@@ -37,6 +37,7 @@ once. A release build leaves that screen out.
 
 The rest timer and the reminders go on while the app is closed or the phone is locked. That part is written in Kotlin,
 in `modules/rest`. It shows and times what the app gives it; the rules and texts are in `src/view`.
+`scripts/test-android.sh` tests its own few rules without a phone, once `npm run apk` has run.
 
 The fonts are [Barlow](https://github.com/jpt/barlow), under the [SIL Open Font License](assets/fonts/OFL.txt).
 

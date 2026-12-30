@@ -44,7 +44,7 @@ export function ReminderSettings({ onFailed }: { onFailed(): void }) {
       <View style={styles.heading}><Heading>Reminders</Heading></View>
       <RowCard>
         {!value.isAllowed && (
-          <Row title="Turn on notifications" detail="For reminders, and the beep while locked" onPress={openNotificationSettings} />
+          <Row title="Turn on notifications" detail="For reminders, and the countdown while locked" onPress={openNotificationSettings} />
         )}
         <Row title="Remind me to go" right={<Switch label="Remind me to go" on={remind} onChange={(on) => change('remind', on)} />} />
         {remind && (

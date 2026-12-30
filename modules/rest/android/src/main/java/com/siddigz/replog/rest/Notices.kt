@@ -14,9 +14,10 @@ object Notices {
 
   const val REST_ID = 1
   const val REMINDER_ID = 2
+  const val ONCE_ID = 3
 
-  /** On the intent of the countdown. */
-  const val FROM_REST = "com.siddigz.replog.rest.FROM_REST"
+  /** On the intent of the countdown: until when a tap can be new. Android can give the same intent again much later. */
+  const val REST_UNTIL = "com.siddigz.replog.rest.REST_UNTIL"
 
   fun manager(ctx: Context): NotificationManager = ctx.getSystemService(NotificationManager::class.java)
 
@@ -36,14 +37,15 @@ object Notices {
     manager(ctx).createNotificationChannels(listOf(rest, reminders))
   }
 
-  fun openApp(ctx: Context, fromRest: Boolean): PendingIntent {
+  /** [restUntil] is 0 for a reminder. */
+  fun openApp(ctx: Context, restUntil: Long): PendingIntent {
     val intent = Intent()
       .setClassName(ctx.packageName, "${ctx.packageName}.MainActivity")
       .setAction("com.siddigz.replog.OPEN")
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      .putExtra(FROM_REST, fromRest)
+      .putExtra(REST_UNTIL, restUntil)
     return PendingIntent.getActivity(
-      ctx, if (fromRest) REST_ID else REMINDER_ID, intent,
+      ctx, if (restUntil != 0L) REST_ID else REMINDER_ID, intent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
   }

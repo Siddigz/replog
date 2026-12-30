@@ -31,8 +31,8 @@ class RestModule : Module() {
       }
     }
 
-    OnNewIntent { intent ->
-      if (intent.getBooleanExtra(Notices.FROM_REST, false)) sendEvent("onOpenRest")
-    }
+    Function("takeOpenRest") { RestTaps.take() }
+    OnCreate { RestTaps.listener = { sendEvent("onOpenRest") } }
+    OnDestroy { RestTaps.listener = null }
   }
 }

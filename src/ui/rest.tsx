@@ -2,7 +2,7 @@ import { usePathname, useRouter } from 'expo-router';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { beep } from '../device/beep';
-import { onOpenRest, tellPhone } from '../device/rest';
+import { onOpenRest, takeOpenRest, tellPhone } from '../device/rest';
 import { keepReading } from '../view/live';
 import { isJustOver, readRest, restLeft } from '../view/rest';
 import type { Rest } from '../view/rest';
@@ -64,12 +64,18 @@ export function RestProvider({ children }: { children: ReactNode }) {
 
   const router = useRouter();
   const path = usePathname();
-  useEffect(() => onOpenRest(() => {
-    if (!latest.current) return;
-    const { exerciseId, machineId, workoutId } = latest.current;
-    if (decodeURIComponent(path) === `/exercise/${exerciseId}`) return;
-    router.navigate({ pathname: '/exercise/[id]', params: { id: exerciseId, workoutId, ...(machineId !== null && { machineId }) } });
-  }), [router, path]);
+  useEffect(() => {
+    // A tap that opened the app waits until the rest is read.
+    if (!isRead) return;
+    const open = () => {
+      if (!takeOpenRest() || !latest.current) return;
+      const { exerciseId, machineId, workoutId } = latest.current;
+      if (decodeURIComponent(path) === `/exercise/${exerciseId}`) return;
+      router.navigate({ pathname: '/exercise/[id]', params: { id: exerciseId, workoutId, ...(machineId !== null && { machineId }) } });
+    };
+    open();
+    return onOpenRest(open);
+  }, [router, path, isRead]);
 
   useEffect(() => {
     const isOver = () => {

@@ -16,7 +16,10 @@ export function tellPhone(order: RestOrder): boolean {
   }
 }
 
-/** Calls `listener` when the countdown is tapped. Gives back what ends that. */
+/** Whether the countdown was tapped, also when that opened the app. True once for each tap. */
+export const takeOpenRest = (): boolean => Rest?.takeOpenRest() ?? false;
+
+/** Calls `listener` when there is a tap to take. Gives back what ends that. */
 export function onOpenRest(listener: () => void): () => void {
   const subscription = Rest?.addListener('onOpenRest', listener);
   return () => subscription?.remove();
