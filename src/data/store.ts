@@ -114,6 +114,11 @@ export interface Store {
   undoHide(hidden: HiddenRow[]): Promise<void>;
   /** Puts an exercise at a gym without a set. With the workout in progress there too, `moveWorkout` takes it along. */
   addAt(exerciseId: string, gymId: string): Promise<void>;
+  /**
+   * The last arrival at a gym after one moment and until another, for a workout that started then. Null when there is
+   * none, or when another workout that started before was still going on at it.
+   */
+  arrivalFor(workoutId: string, gymId: string, time: { after: number; until: number }): Promise<number | null>;
   /** Whether a workout ended by itself, after 2 hours without a set. An empty one was then removed. */
   wasLeftOpen(workoutId: string): Promise<boolean>;
   setsOf(workoutId: string): Promise<LoggedSet[]>;                                         // in the order logged
@@ -711,6 +716,16 @@ function createSteps(db: Db, deps: Deps): Steps {
           else await remove(table, id);
         }
       });
+    },
+
+    async arrivalFor(workoutId, gymId, { after, until }) {
+      const [{ arrived_at: arrivedAt }] = await db.all<{ arrived_at: number | null }>(
+        `SELECT MAX(arrived_at) AS arrived_at FROM visits v
+         WHERE deleted = 0 AND gym_id = ? AND arrived_at > ? AND arrived_at <= ? AND NOT EXISTS (
+           SELECT 1 FROM workouts w WHERE w.deleted = 0 AND w.id <> ? AND w.started_at <= ?
+             AND (w.ended_at IS NULL OR w.ended_at >= v.arrived_at))`,
+        [gymId, after, until, workoutId, until]);
+      return arrivedAt;
     },
 
     async wasLeftOpen(workoutId) {

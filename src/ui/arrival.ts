@@ -14,8 +14,7 @@ export function useArrival(app: App | null): void {
       const askedAt = app.now();
       const reading = await readLocation();
       if (!reading) return false;
-      await arrive(app.store, reading, askedAt, app.now());
-      return true;
+      return await arrive(app.store, reading, askedAt, app.now()) !== null;
     }, app.now);
 
     check();

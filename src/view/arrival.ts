@@ -39,36 +39,34 @@ export const hasPlaces = async (store: Store): Promise<boolean> => (await places
 export const hasPlace = async (store: Store, gymId: string): Promise<boolean> =>
   (await places(store)).some(({ id, place }) => id === gymId && place);
 
-const visits = (store: Store) => store.list<{ gym_id: string; arrived_at: number }>('visits');
-
 /**
- * Notes being at a gym. A new arrival is saved and chooses the gym, unless the owner is at Home, chose a place since
- * `askedAt`, or has a workout in progress, which is never moved by a location. Gives whether it is new.
+ * Notes being at a gym since `askedAt`, when the location was asked for. A new arrival is saved. It chooses the gym, also
+ * instead of Home, unless the owner chose a place by hand since. A workout in progress is never moved by a location, so
+ * then the gym is chosen by the first reading there after the workout. Gives whether the arrival is new.
  */
 async function noteArrival(store: Store, gymId: string, askedAt: number, now: number): Promise<boolean> {
-  const last = (await visits(store))
+  const last = (await store.list<{ gym_id: string; arrived_at: number }>('visits'))
     .filter(({ arrived_at: time }) => time <= now)
     .reduce<{ gymId: string; at: number } | null>((latest, { gym_id: id, arrived_at: time }) => (
       latest && latest.at > time ? latest : { gymId: id, at: time }), null);
-  if (!isNewArrival(last, gymId, now)) return false;
-  await store.put('visits', { gym_id: gymId, arrived_at: now });
+  const isNew = isNewArrival(last, gymId, now);
+  if (isNew) await store.put('visits', { gym_id: gymId, arrived_at: askedAt });
 
   await closeStaleWorkouts(store, now);
+  const arrivedAt = isNew || !last ? askedAt : last.at;
   const chosenAt = (await store.get<{ updated_at: number }>('settings', 'gymId'))?.updated_at ?? 0;
-  if (chosenAt < askedAt && !isHome(await settings(store).get('gymId')) && !await store.openWorkout()) {
-    await settings(store).set('gymId', gymId);
-  }
-  return true;
+  if (chosenAt < arrivedAt && !await store.openWorkout()) await settings(store).set('gymId', gymId);
+  return isNew;
 }
 
-/** Takes a reading that was asked for at `askedAt`. Null when it is not good enough, or at no gym. */
+/** Takes a reading that was asked for at `askedAt`. Null when it is not good enough. */
 export function arrive(
   store: Store, reading: Reading, askedAt: number, now: number,
-): Promise<{ gymId: string; isNew: boolean } | null> {
+): Promise<{ gymId: string | null; isNew: boolean } | null> {
   return store.transaction(async (inside) => {
     if (!isGood(reading, FOUND_M, now)) return null;
     const gymId = nearestGym(reading, await places(inside));
-    return gymId === null ? null : { gymId, isNew: await noteArrival(inside, gymId, askedAt, now) };
+    return { gymId, isNew: gymId !== null && await noteArrival(inside, gymId, askedAt, now) };
   });
 }
 
@@ -92,22 +90,14 @@ export function forgetPlace(store: Store, gymId: string): Promise<void> {
 
 /**
  * When the time at the gym began, for a workout: the arrival, if it was at that gym within 3 hours before Start, or else
- * Start. An arrival counts for the first workout after it only.
+ * Start. An arrival counts for one workout only.
  */
-export async function atGymSince(store: Store, workoutId: string, gymId: string | null, startedAt: number): Promise<number> {
-  const arrivals = (await visits(store))
-    .filter(({ gym_id: id, arrived_at: time }) => id === gymId && time <= startedAt && startedAt - time < BEFORE_START)
-    .map(({ arrived_at: time }) => time);
-  if (arrivals.length === 0) return startedAt;
-  const arrivedAt = Math.max(...arrivals);
-  const workouts = await store.list<{ id: string; started_at: number }>('workouts');
-  const isUsed = workouts.some(({ id, started_at: time }) => id !== workoutId && time >= arrivedAt && time <= startedAt);
-  return isUsed ? startedAt : arrivedAt;
-}
+export const atGymSince = async (store: Store, workoutId: string, gymId: string | null, startedAt: number): Promise<number> =>
+  (gymId === null ? null : await store.arrivalFor(workoutId, gymId, { after: startedAt - BEFORE_START, until: startedAt })) ?? startedAt;
 
 /**
  * Gives what to call each time the app comes to the front. It looks at most once a minute. `look` gives whether there was
- * a reading. Without one the next call looks again, also a call that came meanwhile: a phone that is still locked
+ * a good reading. Without one the next call looks again, also a call that came meanwhile: a phone that is still locked
  * gives none. The gym can always be chosen by hand, so a failure is not shown.
  */
 export function createLookout(look: () => Promise<boolean>, now: () => number): () => void {
