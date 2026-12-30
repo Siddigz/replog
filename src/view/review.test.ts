@@ -3,8 +3,9 @@ import type { Muscle } from '../core/types';
 import { removeFitnotes } from '../data/fitnotes';
 import type { FitnotesData } from '../data/fitnotes';
 import { exportCsv } from '../data/transfer';
-import { answerRight, answersFrom, blockedBy, importReviewed, nothingYet, partsOf, readAnswers, readLibrary, reviewOf, saveAnswers, searchLibrary } from './review';
-import type { Answers, LibraryExercise, Reviewed } from './review';
+import { saveExerciseSettings } from './exerciseSettings';
+import { answerRight, answersFrom, blockedBy, foundText, hasAnswers, importReviewed, nothingYet, partsOf, readAnswers, readLibrary, removalText, resultText, resultTitle, reviewOf, saveAnswers, searchLibrary } from './review';
+import type { Answers, LibraryExercise, Reviewed, ReviewResult } from './review';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
 import { readWorkout } from './workout';
@@ -20,6 +21,7 @@ const data: FitnotesData = {
   sets: [set(1, 1), set(2, 1, '2025-11-06'), set(3, 2), set(4, 3), set(5, 4), set(6, 5)],
   bodyWeights: [{ id: 1, date: '2026-03-02', time: '07:15:00', value: 150.5, unit: 'lb' }],
 };
+const NOTHING: ReviewResult = { workouts: 0, sets: 0, bodyWeights: 0, leftOut: [], there: 0, onDeletedDay: 0, differing: 0 };
 const [PRESS, SEATED, WIGGLE, FOREARM, PUSH] = [1, 2, 3, 4, 5];
 
 beforeEach(async () => {
@@ -76,6 +78,64 @@ describe('the list', () => {
   });
 });
 
+describe('a set that RepLog has no place for', () => {
+  const withLost = (notKept: { sets: number; distances: number }): FitnotesData => (
+    { ...data, exercises: data.exercises.map((exercise) => (exercise.id === PRESS ? { ...exercise, notKept } : exercise)) });
+  const row = (notKept: { sets: number; distances: number }) => reviewOf(withLost(notKept), library, nothingYet, TODAY)[0];
+
+  it('makes its exercise one to check, and is told there', () => {
+    expect(one(PRESS)).toMatchObject({ isUnsure: false, notKept: null });
+    expect(row({ sets: 1, distances: 0 })).toMatchObject({ isOpen: true, notKept: '1 set without reps is not kept' });
+    expect(row({ sets: 2, distances: 0 }).notKept).toBe('2 sets without reps are not kept');
+    expect(row({ sets: 0, distances: 1 }).notKept).toBe('The distance of 1 set is not kept');
+    expect(row({ sets: 1, distances: 2 }).notKept).toBe('1 set without reps is not kept, nor the distance of 2 sets');
+  });
+});
+
+describe('the word home', () => {
+  it('is only there when the exercise goes on the list of Home', () => {
+    const shared = become(WIGGLE, { to: 'library', exerciseId: 'Pushups' });
+    expect(one(PUSH, shared).text).toBe('Push-Up, gym');
+    expect(one(PUSH, answersFrom(shared, one(WIGGLE, shared), { home: true })).text).toBe('Push-Up, home');
+  });
+
+  it('is there when what is done at a gym has no set to keep', () => {
+    const shared = become(WIGGLE, { to: 'library', exerciseId: 'Pushups' });
+    const lost = { ...data, exercises: data.exercises.map((exercise) => (exercise.id === WIGGLE ? { ...exercise, notKept: { sets: 1, distances: 0 } } : exercise)) };
+    expect(reviewOf(lost, library, shared, TODAY).find(({ id }) => id === PUSH)!.text).toBe('Push-Up, home');
+  });
+});
+
+describe('what the owner reads after', () => {
+  it('adds up to the sets in the file', () => {
+    const result = { ...NOTHING, workouts: 40, sets: 380, leftOut: [{ name: 'A', sets: 7 }, { name: 'B', sets: 3 }], there: 6 };
+    expect(resultText(result)).toBe('396 sets in the file: 380 added, 10 left out, 6 already here.');
+    expect(resultTitle(result)).toBe('Imported');
+    expect(resultText({ ...result, onDeletedDay: 1, differing: 1 })).toBe(
+      '398 sets in the file: 380 added, 10 left out, 6 already here, 1 on a day you deleted, 1 differs from the file, kept as it is here.');
+    expect(resultText({ ...NOTHING, there: 1200, differing: 2 })).toBe('1,202 sets in the file: 1,200 already here, 2 differ from the file, kept as they are here.');
+    expect(resultText({ ...NOTHING, sets: 1, bodyWeights: 2 })).toBe('1 set in the file: 1 added. 2 body weights added.');
+    expect(resultText({ ...NOTHING, bodyWeights: 1 })).toBe('1 body weight added.');
+  });
+
+  it('never says that all was imported before when it was left out', () => {
+    const leftOut = { ...NOTHING, leftOut: [{ name: 'A', sets: 3 }] };
+    expect([resultTitle(leftOut), resultText(leftOut)]).toEqual(['Nothing imported', '3 sets in the file: 3 left out.']);
+    expect([resultTitle(NOTHING), resultText(NOTHING)]).toEqual(['Nothing new', 'There is nothing new in this file.']);
+    expect(resultTitle({ ...NOTHING, there: 3 })).toBe('Nothing new');
+    expect(resultTitle({ ...NOTHING, bodyWeights: 3 })).toBe('Imported');
+  });
+
+  it('says what there is, and what removing it takes', () => {
+    const found = { workouts: 1, sets: 6000, bodyWeights: 0, changed: 0, isSent: false };
+    expect(foundText(found)).toBe('1 workout, 6,000 sets');
+    expect(removalText(found)).toBe('This removes all 6,000 sets from FitNotes. What you logged in RepLog stays.');
+    expect(removalText({ ...found, bodyWeights: 2, changed: 5 }))
+      .toBe('This removes all 6,000 sets and 2 body weights from FitNotes, also 5 you changed since. What you logged in RepLog stays.');
+    expect(removalText({ ...found, sets: 0, bodyWeights: 1 })).toBe('This removes 1 body weight from FitNotes. What you logged in RepLog stays.');
+  });
+});
+
 describe('what blocks the import', () => {
   it('an unsure match blocks the import until answered', async () => {
     const almost = { ...become(WIGGLE, { to: 'skip' }), othersRight: true };
@@ -110,7 +170,7 @@ describe('importReviewed', () => {
     let answers = allAnswered();
     answers = become(WIGGLE, { to: 'own', name: 'My Wiggle', kind: 'dumbbell', muscles: ['biceps'] }, answers);
     const result = await importReviewed(test.db, data, library, answers, 'UTC');
-    expect(result).toEqual({ workouts: 2, sets: 5, bodyWeights: 1, leftOut: [{ name: 'Forearm Pull-ups', sets: 1 }] });
+    expect(result).toEqual({ ...NOTHING, workouts: 2, sets: 5, bodyWeights: 1, leftOut: [{ name: 'Forearm Pull-ups', sets: 1 }] });
     expect(await test.store.get('exercises', 'fn-ex-3')).toMatchObject({ name: 'My Wiggle', kind: 'dumbbell', primary_muscles: '["biceps"]' });
     expect([...(await test.store.listAt('home')).added]).toEqual(['Pushups']);
   });
@@ -152,11 +212,33 @@ describe('importReviewed', () => {
 
   it('the same file twice adds nothing', async () => {
     await importReviewed(test.db, data, library, allAnswered(), 'UTC');
-    expect(await importReviewed(test.db, data, library, allAnswered(), 'UTC')).toMatchObject({ workouts: 0, sets: 0, bodyWeights: 0 });
+    expect(await importReviewed(test.db, data, library, allAnswered(), 'UTC'))
+      .toEqual({ ...NOTHING, there: 4, leftOut: [{ name: 'Wiggle', sets: 1 }, { name: 'Forearm Pull-ups', sets: 1 }] });
+  });
+
+  it('after an empty weight was entered, it can be removed and imported as another exercise', async () => {
+    const { db, store } = test;
+    const before = await store.list('machines');
+    await importReviewed(db, data, library, allAnswered(), 'UTC');
+    const of = { exerciseId: 'Leg_Press', machineId: 'fn-m-1', gymId: null };
+    await saveExerciseSettings(store, of, { emptyWeight: 50, earlierIncluded: false });
+    expect(await store.get('sets', 'fn-set-1')).toMatchObject({ weight: 70 });
+    await removeFitnotes(db);
+    expect([await store.list('sets'), await store.list('machines')]).toEqual([[], before]);
+
+    const other = become(PRESS, { to: 'library', exerciseId: 'Leg_Extensions' }, allAnswered());
+    expect((await importReviewed(db, data, library, other, 'UTC')).sets).toBe(4);
+    expect(await store.get('sets', 'fn-set-1')).toMatchObject({ weight: 20, exercise_id: 'Leg_Extensions', updated_at: 0 });
   });
 });
 
 describe('the answers', () => {
+  it('are known to be there before the file is chosen again', async () => {
+    expect(await hasAnswers(test.db)).toBe(false);
+    await saveAnswers(test.db, data, allAnswered());
+    expect(await hasAnswers(test.db)).toBe(true);
+  });
+
   it('are there again after the app was closed, for this file only', async () => {
     await saveAnswers(test.db, data, allAnswered());
     expect(await readAnswers(test.db, data)).toEqual(allAnswered());

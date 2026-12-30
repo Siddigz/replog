@@ -5,7 +5,8 @@ import { shareAsync } from 'expo-sharing';
 import { openDatabaseAsync } from 'expo-sqlite';
 import type { Db, SqlValue } from '../data/db';
 import { createDb } from '../data/queue';
-import { isDatabase } from '../view/files';
+import { BadBackupError } from '../data/transfer';
+import { isDatabase, isTooLarge } from '../view/files';
 
 // Where Expo puts the copy of what was chosen, where a database is opened, and where an export waits for the other app.
 const PICKED = 'DocumentPicker';
@@ -21,10 +22,19 @@ function remove(name: string): void {
   if (held.exists) held.delete();
 }
 
-/** Removes what is left of an import that Android cut short. */
-export function removeCopies(): void {
+function removeCopies(): void {
   remove(PICKED);
   remove(OPENED);
+}
+
+let isStarted = false;
+
+/** Removes, once when the app starts, the last export and what is left of an import that Android cut short. */
+export function removeLeftovers(): void {
+  if (isStarted) return;
+  isStarted = true;
+  removeCopies();
+  remove(EXPORTED);
 }
 
 async function startOf(file: File): Promise<Uint8Array> {
@@ -38,15 +48,20 @@ async function startOf(file: File): Promise<Uint8Array> {
 
 export interface Reader<T> { database(source: Db): Promise<T>; text(text: string): Promise<T> }
 
+let isReading = false;
+
 /**
- * Lets the owner choose a file, and reads a copy of it that is always removed after. Null when none was chosen. The file
- * itself is never opened for writing.
+ * Lets the owner choose a file, and reads a copy of it that is always removed after. Null when none was chosen, or while
+ * another one is still read. The file itself is never opened for writing.
  */
 export async function readChosen<T>({ database, text }: Reader<T>): Promise<T | null> {
+  if (isReading) return null;
+  isReading = true;
   try {
     const { assets } = await getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
     if (!assets) return null;
     const picked = new File(assets[0].uri);
+    if (isTooLarge(picked.size)) throw new BadBackupError('This file is too large to be a backup.');
     if (!isDatabase(await startOf(picked))) return await text(await picked.text());
 
     // In a folder of its own, since SQLite can put files beside it.
@@ -65,11 +80,12 @@ export async function readChosen<T>({ database, text }: Reader<T>): Promise<T | 
       await sqlite.closeAsync();
     }
   } finally {
+    isReading = false;
     removeCopies();
   }
 }
 
-/** Gives a file to another app that the owner chooses. It stays until the next one, since that app can read it later. */
+/** Gives a file to another app that the owner chooses. It stays until the next one or the next start, since that app can read it later. */
 export async function shareFile(name: string, text: string, mimeType: string): Promise<void> {
   remove(EXPORTED);
   const own = folder(EXPORTED);

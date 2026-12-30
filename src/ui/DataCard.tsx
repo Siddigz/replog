@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useNavigation } from 'expo-router';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { toLocal } from '../core/dates';
 import { NotFitnotesError, readFitnotes, readImported, removeFitnotes } from '../data/fitnotes';
 import type { FitnotesData } from '../data/fitnotes';
 import { BadBackupError, exportCsv, exportJson, importJson, previewJson } from '../data/transfer';
 import type { Preview } from '../data/transfer';
-import { readChosen, removeCopies, shareFile } from '../device/files';
-import { exportName, importedText, previewLines, removedText } from '../view/files';
+import { readChosen, shareFile } from '../device/files';
+import { exportName, previewLines } from '../view/files';
+import { foundText, hasAnswers, removalText } from '../view/review';
 import { useApp } from './app';
 import { Button } from './Button';
 import { Row, RowCard } from './Card';
@@ -24,16 +26,17 @@ type Chosen = { fitnotes: FitnotesData } | { text: string; preview: Preview };
 export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): void; onSheet(isOpen: boolean): void }) {
   const app = useApp();
   const go = useGo();
+  const navigation = useNavigation();
   const review = useReview();
   const { value: imported } = useLive(() => readImported(app.db));
+  const { value: isHalfDone } = useLive(async () => !await readImported(app.db) && hasAnswers(app.db));
   const [sheet, setSheet] = useState<'export' | 'restore' | 'remove' | 'refused' | null>(null);
   // These stay while their sheet closes.
   const [restore, setRestore] = useState<{ text: string; preview: Preview } | null>(null);
   const [why, setWhy] = useState('');
-  const [busy, setBusy] = useState<'import' | 'export' | null>(null);
+  const [busy, setBusy] = useState<'import' | 'export' | 'restore' | null>(null);
   const isBusy = useRef(false);
   const { failed, clear, once, isBusy: isSaving } = useOnce();
-  useEffect(removeCopies, []);
 
   const open = (next: typeof sheet) => {
     clear();
@@ -42,7 +45,7 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
   };
   const close = () => { if (!isSaving()) open(null); };
   /** One at a time. */
-  const work = async (what: 'import' | 'export', own: () => Promise<void>) => {
+  const work = async (what: 'import' | 'export' | 'restore', own: () => Promise<void>) => {
     if (isBusy.current) return;
     isBusy.current = true;
     setBusy(what);
@@ -55,6 +58,10 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
   };
 
   const choose = () => work('import', async () => {
+    if (review && (review.share !== null || review.result)) {
+      await go('/import');
+      return;
+    }
     try {
       const chosen = await readChosen<Chosen>({
         database: async (source) => ({ fitnotes: await readFitnotes(source) }),
@@ -63,12 +70,14 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
       if (!chosen) return;
       if ('fitnotes' in chosen) {
         await openReview(app, chosen.fitnotes);
-        await go('/import');
-      } else {
+        // Left meanwhile, it is not put in front of something else. Settings has a row for it.
+        if (navigation.isFocused()) await go('/import');
+      } else if (navigation.isFocused()) {
         setRestore(chosen);
         open('restore');
       }
     } catch (error) {
+      if (!navigation.isFocused()) return;
       setWhy(error instanceof NotFitnotesError || error instanceof BadBackupError ? error.message : 'This file could not be read.');
       open('refused');
     }
@@ -85,17 +94,19 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
     });
   };
 
-  const lines = restore ? previewLines(restore.preview) : [];
+  const { adds, also, stay } = previewLines(restore?.preview ?? { added: {}, deleted: {}, updated: {}, stayDeleted: {} });
+  const isNews = adds.length + also.length > 0;
   return (
     <>
       <RowCard>
         <Row title="Export" value={busy === 'export' ? 'Working' : undefined} onPress={() => open('export')} />
         <Row
-          title="Import a file" detail="From RepLog or FitNotes" value={busy === 'import' ? 'Reading' : undefined}
+          title="Import a file" value={busy === 'import' ? 'Reading' : undefined}
+          detail={isHalfDone && !review ? 'Choose the FitNotes file again to go on. Your answers are kept.' : 'From RepLog or FitNotes'}
           onPress={() => { void choose(); }}
         />
-        {review && !review.result && <Row title="Go on with the FitNotes import" onPress={() => { void go('/import'); }} />}
-        {imported && <Row title="Remove the FitNotes import" detail={importedText(imported)} onPress={() => open('remove')} />}
+        {review && <Row title={review.result ? 'See what was imported' : 'Go on with the FitNotes import'} onPress={() => { void go('/import'); }} />}
+        {imported && <Row title="Remove the FitNotes import" detail={foundText(imported)} onPress={() => open('remove')} />}
         <Row title="Online backup" value="Not set up yet" />
       </RowCard>
 
@@ -105,40 +116,44 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
           <Button kind="other" text="Sets (for a spreadsheet)" onPress={() => send('csv')} />
         </View>
       </Sheet>
-      <Sheet title={lines.length > 0 ? 'Restore this file?' : 'Nothing new'} open={sheet === 'restore'} onClose={close}>
+      <Sheet title={isNews ? 'Restore this file?' : 'Nothing new'} open={sheet === 'restore'} onClose={close}>
         <View style={styles.parts}>
-          {lines.length > 0 ? (
+          {isNews ? (
             <>
-              <Text colour="quiet">It adds</Text>
-              <View>{lines.map((line) => <Text key={line} size={19}>{line}</Text>)}</View>
-              <Text colour="quiet">What is here stays, unless the file has a newer version of it.</Text>
+              {adds.length > 0 && <Text colour="quiet">It adds</Text>}
+              {adds.length > 0 && <View>{adds.map((line) => <Text key={line} size={19}>{line}</Text>)}</View>}
+              {also.map((line) => <Text key={line} size={19}>{line}</Text>)}
+              {stay && <Text colour="quiet">{stay}</Text>}
+              <Text colour="quiet">What is newer here stays as it is.</Text>
               {failed && <Text>That did not work. Nothing was changed.</Text>}
               <Button
-                kind="main" text="Restore"
-                onPress={() => once(async () => {
+                kind="main" text={busy === 'restore' ? 'Restoring' : 'Restore'} disabled={busy === 'restore'}
+                onPress={() => once(() => work('restore', async () => {
                   await importJson(app.db, restore!.text);
                   open(null);
                   onMessage({ text: 'Restored' });
-                })}
+                }))}
               />
               <Button kind="other" text="Cancel" onPress={close} />
             </>
-          ) : <Text>Everything in this file is already here.</Text>}
+          ) : <Text>{stay ?? 'Everything in this file is already here.'}</Text>}
         </View>
       </Sheet>
       <Sheet title="Remove the FitNotes import?" open={sheet === 'remove'} onClose={close}>
         <View style={styles.parts}>
-          {imported && <Text size={19}>{importedText(imported)}</Text>}
-          <Text colour="quiet">What you logged or changed since stays. You can import the file again.</Text>
+          {imported && <Text>{imported.isSent ? 'It can be in your online backup already, so it can’t be taken back any more.' : removalText(imported)}</Text>}
+          {!imported?.isSent && <Text colour="quiet">You can import the file again.</Text>}
           {failed && <Text>That did not work. Nothing was changed.</Text>}
-          <Button
-            kind="main" text="Remove"
-            onPress={() => once(async () => {
-              const removed = await removeFitnotes(app.db);
-              open(null);
-              onMessage({ text: removedText(removed) });
-            })}
-          />
+          {!imported?.isSent && (
+            <Button
+              kind="main" text="Remove"
+              onPress={() => once(async () => {
+                await removeFitnotes(app.db);
+                open(null);
+                onMessage({ text: 'FitNotes import removed' });
+              })}
+            />
+          )}
           <Button kind="other" text="Keep it" onPress={close} />
         </View>
       </Sheet>

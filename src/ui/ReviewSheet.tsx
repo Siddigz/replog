@@ -8,6 +8,7 @@ import { ExerciseRow } from './ExerciseRow';
 import { NewExerciseSheet } from './NewExerciseSheet';
 import { Search } from './Search';
 import { Sheet } from './Sheet';
+import { useStill } from './still';
 import { Text } from './Text';
 
 interface ReviewSheetProps {
@@ -25,6 +26,7 @@ const SHOWN = 20;
 /** What an exercise of FitNotes becomes. */
 export function ReviewSheet({ row, library, open, onClose, onAnswer }: ReviewSheetProps) {
   const [step, setStep] = useState<'main' | 'choose' | 'own'>('main');
+  const still = useStill();
   const [text, setText] = useState('');
   useEffect(() => {
     if (!open) return;
@@ -41,22 +43,27 @@ export function ReviewSheet({ row, library, open, onClose, onAnswer }: ReviewShe
     onClose();
   };
   const own = becomes?.to === 'own' ? becomes : null;
+  const goTo = (next: typeof step) => {
+    still.hold();
+    setStep(next);
+  };
   return (
     <>
       <Sheet title={row.name} subtitle={row.detail} open={open && step !== 'own'} onClose={onClose}>
         {step === 'choose' ? (
-          <View style={styles.parts}>
+          <View style={styles.parts} {...still.catcher}>
             <Search value={text} onChange={setText} placeholder="Search exercises" />
             {found.slice(0, SHOWN).map(({ id, name }) => (
               <ExerciseRow key={id} exerciseId={id} title={name} lines={[]} onPress={() => end({ becomes: { to: 'library', exerciseId: id } })} />
             ))}
             {found.length === 0 && <Text colour="quiet">Nothing found. Only exercises measured the same way are listed.</Text>}
             {found.length > SHOWN && <Text colour="quiet">Type a part of the name to see others.</Text>}
-            <Button kind="other" text="Back" onPress={() => setStep('main')} />
+            <Button kind="other" text="Back" onPress={() => goTo('main')} />
           </View>
         ) : (
-          <View style={styles.parts}>
+          <View style={styles.parts} {...still.catcher}>
             <Text size={19}>{row.text}</Text>
+            {row.notKept && <Text colour="gold">{row.notKept}</Text>}
             {sameAs.length > 0 && <Text colour="quiet">{`One history with ${sameAs.join(', ')}`}</Text>}
             {becomes?.to !== 'skip' && (
               <View>
@@ -76,15 +83,15 @@ export function ReviewSheet({ row, library, open, onClose, onAnswer }: ReviewShe
                 }}
               />
             )}
-            <Button kind="other" text={becomes?.to === 'library' ? 'Choose another exercise' : 'Choose an exercise'} onPress={() => setStep('choose')} />
-            <Button kind="other" text={own ? 'Change your own' : 'Add as my own'} onPress={() => setStep('own')} />
+            <Button kind="other" text={becomes?.to === 'library' ? 'Choose another exercise' : 'Choose an exercise'} onPress={() => goTo('choose')} />
+            <Button kind="other" text={own ? 'Change your own' : 'Add as my own'} onPress={() => goTo('own')} />
             {becomes?.to !== 'skip' && <Button kind="other" text="Leave it out" onPress={() => end({ becomes: { to: 'skip' } })} />}
           </View>
         )}
       </Sheet>
       <NewExerciseSheet
         start={{ name: own?.name ?? row.name, kind: own?.kind, muscles: own?.muscles ?? [] }} gymId={null}
-        open={open && step === 'own'} onClose={() => setStep('main')} onFailedLate={() => {}}
+        open={open && step === 'own'} onClose={() => goTo('main')} onFailedLate={() => {}}
         onSave={(exercise) => end({ becomes: { to: 'own', ...exercise } })}
       />
     </>

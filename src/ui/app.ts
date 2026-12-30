@@ -10,6 +10,7 @@ import type { Unknown } from '../view/arrival';
 import { createChanges, tellWrites } from '../view/live';
 import type { Changes } from '../view/live';
 import { closeStaleWorkouts } from '../view/openWorkout';
+import { removeLeftovers } from '../device/files';
 import type { Done } from './done';
 
 export interface App {
@@ -44,6 +45,11 @@ export async function startApp(): Promise<App> {
   const store = createStore(db, { now, newId: () => uuid.v4() });
   await store.seedLibrary();
   await closeStaleWorkouts(store, now());
+  try {
+    removeLeftovers();
+  } catch {
+    // They are only in the way. The next start tries again.
+  }
   return {
     db, store, now, changes, justDone: null, unknown: null,
     forHome: { workoutId: (await store.openWorkout())?.id },

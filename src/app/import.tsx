@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { usePreventRemove, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { toLocal } from '../core/dates';
@@ -14,10 +14,10 @@ import { ReviewRow } from '../ui/ReviewRow';
 import { ReviewSheet } from '../ui/ReviewSheet';
 import { Screen } from '../ui/Screen';
 import { Failure, Start } from '../ui/Start';
+import { useStill } from '../ui/still';
 import { Heading, Text } from '../ui/Text';
 import { colours } from '../ui/theme';
-import { importedText } from '../view/files';
-import { blockedBy, partsOf, readLibrary, reviewOf, setsText } from '../view/review';
+import { blockedBy, partsOf, readLibrary, resultText, resultTitle, reviewOf, setsText } from '../view/review';
 import type { LibraryExercise, Reviewed } from '../view/review';
 
 /** Looking through a FitNotes backup, importing it, and what came of it. */
@@ -46,15 +46,26 @@ function Reviewing({ review, library, problem }: { review: Review; library: Libr
   const items = useMemo(() => partsOf(rows).flatMap<Item>((part) => [{ heading: part.heading }, ...part.rows]), [rows]);
   const [chosen, setChosen] = useState<number | null>(null);
   const [isOpen, setOpen] = useState(false);
+  const still = useStill();
+  const close = () => {
+    still.hold();
+    setOpen(false);
+  };
   const [press] = useState(() => (row: Reviewed) => {
     setChosen(row.id);
     setOpen(true);
   });
 
+  const looked = () => {
+    still.hold();
+    answer(app, (before) => ({ ...before, othersRight: true }));
+  };
   const blocked = blockedBy(rows, answers);
   const isImporting = share !== null;
+  // What comes of it is always seen.
+  usePreventRemove(isImporting, () => {});
   return (
-    <>
+    <View style={styles.all} {...still.catcher}>
       <Screen
         problem={problem}
         rows={{
@@ -66,7 +77,7 @@ function Reviewing({ review, library, problem }: { review: Review; library: Libr
             <View style={styles.end}>
               {rows.some(({ isUnsure }) => !isUnsure) && (answers.othersRight
                 ? <View style={styles.looked}><Icon name="tick" size={22} colour="quiet" /><Text colour="quiet">You looked through the others</Text></View>
-                : <Button kind="other" text="Looks right" onPress={() => answer(app, (before) => ({ ...before, othersRight: true }))} />)}
+                : <Button kind="other" text="Looks right" onPress={looked} />)}
               {isImporting ? <Progress share={share} /> : (
                 <>
                   <Button kind="main" text="Import" disabled={blocked !== null} onPress={() => { void runImport(app); }} />
@@ -77,14 +88,14 @@ function Reviewing({ review, library, problem }: { review: Review; library: Libr
           ),
         }}
       >
-        <Header title="FitNotes import" onBack={() => router.back()} />
+        <Header title="FitNotes import" onBack={() => { if (!isImporting) router.back(); }} />
         <Text colour="quiet" style={styles.explain}>Nothing is saved before you tap Import. Tap an exercise to change what it becomes.</Text>
       </Screen>
       <ReviewSheet
-        row={rows.find(({ id }) => id === chosen) ?? null} library={library} open={isOpen && !isImporting} onClose={() => setOpen(false)}
+        row={rows.find(({ id }) => id === chosen) ?? null} library={library} open={isOpen && !isImporting} onClose={close}
         onAnswer={(change) => answer(app, change)}
       />
-    </>
+    </View>
   );
 }
 
@@ -108,14 +119,13 @@ function Result({ review: { result } }: { review: Review }) {
   const router = useRouter();
   // Settings is under this screen. The review is over once this one is left.
   useEffect(() => closeReview, []);
-  const { leftOut, ...imported } = result!;
-  const isNew = imported.workouts + imported.sets + imported.bodyWeights > 0;
+  const { leftOut, sets, bodyWeights } = result!;
   return (
     <Screen footer={<Button kind="main" text="Done" onPress={() => router.back()} />}>
-      <Header title={isNew ? 'Imported' : 'Nothing new'} onBack={() => router.back()} />
+      <Header title={resultTitle(result!)} onBack={() => router.back()} />
       <View style={styles.result}>
-        <Text size={19}>{isNew ? importedText(imported) : 'Everything in this file was imported before.'}</Text>
-        {isNew && <Text colour="quiet">You can take it back in Settings.</Text>}
+        <Text size={19}>{resultText(result!)}</Text>
+        {sets + bodyWeights > 0 && <Text colour="quiet">You can take it back in Settings.</Text>}
         {leftOut.length > 0 && (
           <View style={styles.left}>
             <Heading>Left out</Heading>
@@ -128,6 +138,7 @@ function Result({ review: { result } }: { review: Review }) {
 }
 
 const styles = StyleSheet.create({
+  all: { flex: 1 },
   explain: { marginTop: 10 },
   heading: { marginTop: 24, marginBottom: 12 },
   end: { gap: 12, marginTop: 16 },

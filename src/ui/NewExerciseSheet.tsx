@@ -38,6 +38,7 @@ export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, 
   const { failed, save } = useSave(open, onClose);
   useEffect(() => {
     if (!open) return;
+    still.hold();
     setName(start.name);
     setKind(start.kind ?? null);
     setMuscles(start.muscles);
