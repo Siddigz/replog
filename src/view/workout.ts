@@ -4,10 +4,10 @@ import { groupRest } from '../core/groups';
 import type { Focus, GroupRest } from '../core/groups';
 import { HOME, isHome } from '../core/home';
 import { suggestNext } from '../core/next';
-import type { NextPick } from '../core/next';
+import type { Candidate, NextPick } from '../core/next';
 import type { Kind, LocalDate } from '../core/types';
 import { usesMachines } from '../data/store';
-import type { LoggedSet, Store } from '../data/store';
+import type { LoggedSet, MachineName, Store } from '../data/store';
 import { listGyms, withoutHome } from './gyms';
 import { agoText, capital, machineNamer, musclesText } from './names';
 import type { Title } from './names';
@@ -37,6 +37,7 @@ export interface DoneExercise extends Title {
 }
 
 export interface Workout {
+  /** Since the arrival at the gym, or else since Start. */
   startedAt: number;
   minutes: number;
   gymId: string | null;
@@ -65,8 +66,9 @@ export async function readWorkout(
 ): Promise<Workout | null> {
   const workout = await store.get<WorkoutRow>('workouts', workoutId);
   if (!workout || workout.ended_at !== null) return null;
-  const { started_at: startedAt, focus } = workout;
+  const { focus } = workout;
   const gymId = await store.gymOf(workoutId);
+  const startedAt = await store.atGymSince(workoutId) ?? workout.started_at;
   const today = toLocal(now, timeZone).date;
   const [gyms, all, available, { added, hidden, made }, { added: atHome }, places, before, starts, sets, machines, rows] = await Promise.all([
     listGyms(store), store.candidates(), store.availableAt(gymId), store.listAt(gymId), store.listAt(HOME.id), store.placesOf(), store.done(BEGINNING, workoutId), store.workoutStarts(),
@@ -87,16 +89,6 @@ export async function readWorkout(
     };
   }
 
-  async function toDone(own: LoggedSet[]): Promise<DoneExercise> {
-    const { exercise_id: exerciseId, machine_id: machineId } = own[0];
-    const exercise = exercises.get(exerciseId);
-    return {
-      exerciseId, machineId, ...nameOf(exercise?.name ?? 'Deleted exercise', machineId),
-      muscles: exercise ? musclesText(exercise) : '',
-      sets: await markRecords(store, workoutId, own), isDeleted: exercise === undefined,
-    };
-  }
-
   const current = [...new Set(sets.map((set) => set.exercise_id))];
   /** On the list of Home, and neither done at a gym nor put on the list of this one, so it is not suggested at a gym. */
   const isOnlyHome = (id: string): boolean => atHome.has(id) && !added.has(id) && ![...places.get(id) ?? []].some((place) => place !== null && !isHome(place));
@@ -107,13 +99,6 @@ export async function readWorkout(
     added: new Set([...made, ...added]), fresh: elsewhere,
     done: before, current, workouts: starts.filter(({ id }) => id !== workoutId).length, started: workout.date, today, focus,
   });
-  const cards = new Map<string, LoggedSet[]>();
-  for (const set of sets) {
-    // Merged machines count as one.
-    const machineId = set.machine_id && (machines.get(set.machine_id)?.id ?? set.machine_id);
-    const key = JSON.stringify([set.exercise_id, machineId]);
-    cards.set(key, [...cards.get(key) ?? [], { ...set, machine_id: machineId }]);
-  }
 
   return {
     startedAt, minutes: minutesSince(startedAt, now), gymId, focus,
@@ -121,7 +106,7 @@ export async function readWorkout(
     isHomeEmpty: isHome(gymId) && available.length === 0,
     rest: groupRest(all, [...before, ...current.map((exerciseId) => ({ exerciseId, date: workout.date }))], today),
     next: await Promise.all(picks.map(toNext)),
-    done: await Promise.all([...cards.values()].map(toDone)),
+    done: await readDone(store, sets, { exceptWorkoutId: workoutId }, { exercises, machines }),
   };
 }
 
@@ -131,8 +116,35 @@ export function nextHint({ isNew, isHere }: Pick<NextExercise, 'isNew' | 'isHere
   return isNew ? 'New, if your gym has it' : 'If your gym has it';
 }
 
-async function markRecords(store: Store, workoutId: string, sets: LoggedSet[]): Promise<DoneSet[]> {
-  const of = { exerciseId: sets[0].exercise_id, machineId: sets[0].machine_id, exceptWorkoutId: workoutId };
+/**
+ * The exercises of a workout, given its sets. `known` says which other workouts a record is compared with: all others
+ * for the one in progress, and those before it for an earlier one.
+ */
+export function readDone(
+  store: Store, sets: LoggedSet[], known: { exceptWorkoutId: string } | { beforeWorkoutId: string },
+  { exercises, machines }: { exercises: Map<string, Candidate>; machines: Map<string, MachineName> },
+): Promise<DoneExercise[]> {
+  const nameOf = machineNamer(machines);
+  const cards = new Map<string, LoggedSet[]>();
+  for (const set of sets) {
+    // Merged machines count as one.
+    const machineId = set.machine_id && (machines.get(set.machine_id)?.id ?? set.machine_id);
+    const key = JSON.stringify([set.exercise_id, machineId]);
+    cards.set(key, [...cards.get(key) ?? [], { ...set, machine_id: machineId }]);
+  }
+  return Promise.all([...cards.values()].map(async (own): Promise<DoneExercise> => {
+    const { exercise_id: exerciseId, machine_id: machineId } = own[0];
+    const exercise = exercises.get(exerciseId);
+    return {
+      exerciseId, machineId, ...nameOf(exercise?.name ?? 'Deleted exercise', machineId),
+      muscles: exercise ? musclesText(exercise) : '',
+      sets: await markRecords(store, own, known), isDeleted: exercise === undefined,
+    };
+  }));
+}
+
+async function markRecords(store: Store, sets: LoggedSet[], known: Parameters<typeof readDone>[2]): Promise<DoneSet[]> {
+  const of = { exerciseId: sets[0].exercise_id, machineId: sets[0].machine_id, ...known };
   const unit = sets[0].unit ?? 'lb';
   // Sets without a machine, on an exercise that has become a machine since, have no history to compare with.
   const isLost = of.machineId === null

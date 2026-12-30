@@ -5,6 +5,8 @@ const EARTH_RADIUS_M = 6_371_000;
 const HOUR = 3_600_000;
 const SAME_VISIT = 3 * HOUR;
 const STALE_AFTER = 2 * HOUR;
+/** How long before Start an arrival still counts for a workout. */
+export const BEFORE_START = 3 * HOUR;
 
 /** Great-circle distance in metres, by the haversine formula. */
 function distanceM(a: Place, b: Place): number {

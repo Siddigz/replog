@@ -16,9 +16,10 @@ export interface NextSet extends LogSet {
 /** `old` are machines that the set may have been on, to ask about. */
 export type Logged = 'closed' | 'already' | { id: string; old: OldMachine[] };
 
-interface Amounts { weight: number; reps: number | null; seconds: number | null }
+export interface Amounts { weight: number; reps: number | null; seconds: number | null }
 
-function check({ weight, reps, seconds }: Amounts, exerciseId: string): void {
+/** Fails for what is not a set. */
+export function check({ weight, reps, seconds }: Amounts, exerciseId: string): void {
   const isCount = (value: number) => Number.isInteger(value) && value >= 1 && value <= MAX;
   const amount = reps ?? seconds;
   const least = canHaveHelp(exerciseId) && reps !== null ? -MAX : 0;

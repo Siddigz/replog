@@ -7,7 +7,7 @@ import { settings } from './settings';
 export interface BodyWeight { id: string; date: LocalDate; measured_at: number | null; value: number; unit: Unit }
 
 /** Oldest first. */
-async function bodyWeights(store: Store): Promise<BodyWeight[]> {
+export async function bodyWeights(store: Store): Promise<BodyWeight[]> {
   return (await store.list<BodyWeight>('body_weights'))
     .sort((a, b) => (a.date === b.date ? (a.measured_at ?? 0) - (b.measured_at ?? 0) : a.date < b.date ? -1 : 1));
 }

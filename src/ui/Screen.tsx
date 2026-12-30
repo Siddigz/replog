@@ -9,7 +9,7 @@ import type { Problem } from './Problem';
 import { EDGE, colours } from './theme';
 
 /** Rows that are only drawn when they are near what is in sight. */
-type Rows<Item> = Pick<FlatListProps<Item>, 'data' | 'renderItem' | 'keyExtractor' | 'ListFooterComponent'>;
+type Rows<Item> = Pick<FlatListProps<Item>, 'data' | 'renderItem' | 'keyExtractor' | 'ListFooterComponent' | 'onEndReached'>;
 
 interface ScreenProps<Item> {
   children: ReactNode;

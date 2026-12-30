@@ -15,7 +15,7 @@ async function goHome(app: App, router: ReturnType<typeof useRouter>, workoutId:
 }
 
 /**
- * For a screen about the workout in progress. `now` is the time, new with every minute of the workout. When the workout
+ * For a screen about the workout in progress. `now` is the time, new with every minute that is shown. When the workout
  * is no longer open, this goes Home, which says so if it ended by itself. `leave` goes Home after some work, such as
  * ending the workout; more calls do nothing meanwhile, and when the work fails, the screen stays and the error is
  * passed on.
@@ -48,7 +48,9 @@ export function useOpenWorkout(workoutId: string): { now: number; leave(work: ()
         await goHome(app, router, workoutId);
         return;
       }
-      const past = open ? Math.max(0, app.now() - open.started_at) % MINUTE : 0;
+      const since = open && (await app.store.atGymSince(workoutId).catch(() => null) ?? open.started_at);
+      if (own !== turn || leaving.current) return;
+      const past = since ? Math.max(0, app.now() - since) % MINUTE : 0;
       timer = setTimeout(() => { void check(); }, MINUTE - past);
     };
 

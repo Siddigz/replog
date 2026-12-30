@@ -1,8 +1,13 @@
 // The choice between added weight and help, for the exercises that have it, and how it is written.
 import { canHaveHelp } from '../core/help';
+import { DEFAULT_STEP } from '../core/setup';
+import type { Setup } from '../core/setup';
+import { loadable } from '../core/suggest';
 import type { PastSession } from '../core/suggest';
 import type { Unit } from '../core/types';
+import { convert } from '../core/units';
 import { formatNumber } from './numbers';
+import type { DoneSet } from './records';
 
 /** A belt, or the assisted machine. */
 export type Side = 'added' | 'help';
@@ -53,6 +58,15 @@ export function sidesFor(weight: number, sets: { weight: number; reps: number }[
   const last = sets.findLast((set) => (sideOf(set.weight) ?? start) !== start);
   return { start, other: last ? { weight: last.weight, reps: last.reps } : { weight: 0, reps: null } };
 }
+
+/** The same for a weight in a unit, from the earlier sessions, in the unit of the setup, and the sets of the workout itself. */
+export const sidesIn = (exerciseId: string, history: PastSession[], own: DoneSet[], { unit, step }: Setup) =>
+  (weight: number, to: Unit): Sides | null => (canHaveHelp(exerciseId) ? sidesFor(weight, [
+    ...history.flatMap(({ sets }) => sets).map((set) => ({ ...set, from: unit })),
+    ...own.map((set) => ({ weight: set.weight, reps: set.reps ?? 0, suggestedReps: null, from: set.unit })),
+  ].filter(({ reps }) => reps > 0).map(({ from, ...set }) => loadable(
+    { ...set, weight: convert(set.weight, from, to), ...(from !== to && { converted: true as const }) }, { step: to === unit ? step : DEFAULT_STEP[to] },
+  ))) : null);
 
 /** A number as it is typed, as the weight that is saved. */
 export const signed = (side: Side, value: number): number => (side === 'help' && value > 0 ? -value : value);

@@ -10,18 +10,26 @@ consistently and lifting heavier over time.
 | Suggested weights | Only the heaviest set goes up; lighter after a long break | Raising every set: lighter sets are mostly warm-up. AI: simple rules are enough and work offline |
 | Pull-ups with a belt or on the assisted machine | One history, with help saved as a weight below 0 and written as "Help 50 lb" | Two exercises: the way from help to added weight would be cut in two. A column of its own: everything that compares weights would need both. An app from before this refuses a backup that holds help, so every device needs an update first |
 | Which gym | Checks location once when the app opens | Tracking in the background: more battery and permissions for little gain |
+| Asking for the location | When a gym's place is saved | When the app opens: a question before it is clear what it is for |
+| Reading the location | Android's own service, once | Google's: not needed for one reading |
+| A gym or Home chosen by hand | Stays until the next arrival | The location always wins: it would undo a choice at every opening |
 | Another gym chosen mid-workout | The whole workout moves, and what it added to the first gym is taken back | Moving only what comes next: one machine's history would be split between two gyms |
 | Hidden or taken back at a gym, but used there on another phone | A set logged after that brings it back | The last change always wins: the other phone's set would be out of sight |
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
 | First time on a machine | A guess at 80% of the weight on a similar machine, then its own history | Empty boxes: no help. The full weight: it may be far too heavy on another model |
 | Merged machines | One points at the other, and both count as one | Moving the sets: another phone may still be logging on the old machine, and it can't be undone |
 | Reminders | Weekly goal plus days since the last workout, timed from habits | Fixed gym days: they don't suit an irregular schedule |
-| Time at the gym | From arrival to End workout, shown live | Detecting when you leave: needs background tracking |
+| Time at the gym | From arrival to End workout, shown live, and the same afterwards in Stats and earlier workouts | Detecting when you leave: needs background tracking |
 | Widget | One on the Android home screen | Several: the lock screen already shows the rest timer |
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
 | Overlapping saves | One at a time, in a queue | Letting them mix: a double tap could make two machines, and a failed sync could undo a logged set |
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
 | Android's own backup | Off | On: the data would also go to a Google account, outside the owner's own store |
+| Updates of the app | It installs new versions itself, from its releases on GitHub | A server of its own: one more thing to run. Expo's updates: they cannot change the native parts, and need a server or an account. An app store: this is for one person |
+| When an update is installed | Only after a tap on "Close and update", and never during a workout | By itself: Android closes the app for it |
+| Checking for updates | Once a day on Wi-Fi, and at once with a button | On mobile data too: a download is about 40 MB, so there it needs a tap |
+| Trust in a download | Must match the release's checksum, app and version, and Android refuses another signing key | Trusting the address alone: a download that was cut off or mixed up would only fail at the end |
+| Version numbers | One whole number, in `app.json` | A name such as 1.2.0 beside it: two numbers to keep in step |
 | Records | Separate for each machine | One for all: a big number on an easy machine hides progress on a harder one |
 | Pictures | Everkinetic's free drawings (CC BY-SA 4.0), recoloured with the main muscle in red | Own photos: not wanted in the app. Other sites' drawings: not free to use. Videos: large |
 | Look | Dark slate with gym plates as the theme | Bright or neon styles: tiring in a gym |
@@ -31,6 +39,7 @@ consistently and lifting heavier over time.
 | Tapping the body figure | Counts for the closest muscle | Only an exact hit: some muscles are smaller than a fingertip |
 | Muscle groups | Five on screen, tracked one by one underneath | Biceps and triceps apart: too much to read. Tracking only five: a triceps day would count for biceps |
 | Today's focus | Optional buttons such as Push, Pull and Legs | Saved routines: setup to keep up to date, and machines differ between gyms |
+| Name of an earlier workout | The type that was chosen, or else what was done when that is clear | Always "Workout" without a choice: says little in a list. A name for every one: wrong on mixed days |
 | Days on a suggestion | Since the muscles it was picked for were trained, as the reason for it | Since that exercise was done: it did not say why it was offered |
 | What to suggest | What the owner does or added, for the muscles that rested longest for what is usual | Everything the gym has: it offered exercises never done. Only days of rest: small muscles came before chest and back |
 | Muscles that are due | Chosen first once past their usual days, though a card for chest, back, legs or shoulders stays above an arm | The score alone: the lower back never came up in eight weeks |
@@ -71,4 +80,10 @@ consistently and lifting heavier over time.
 | Best lifts | Best weight at each number of reps | Only the heaviest: hides progress at higher reps |
 | Body weight | One a day, and saving again corrects it | Several a day: a typing mistake would stay |
 | Unit of body weight | Its own, chosen where it is entered | The unit of the app: gyms have plates in lb, and a scale at home can be in kg |
+| Looking back | The days of the 12 weeks can be tapped, and Stats has a list of every workout | A month calendar: one more screen for what the list already does |
+| Height of a line chart | At least 15 % of the highest value, 5 % for body weight | From the lowest to the highest value: 5 lb more would look like a leap |
+| Usual times | A chart like the one of the usual days, in blocks of 3 hours | "Mostly around 6 pm" beside the days: it hides a second usual time. Each hour: too many bars to read |
+| Tapping a small day | Opens the closest workout within a fingertip | Only an exact hit: the squares are smaller than a fingertip. Larger squares: another look |
+| Correcting an earlier workout | In the same way as today's, and it keeps its times | Opening it again: the timer and the length would be wrong |
+| Trophies on earlier workouts | What was a record at the time | What still is one: they would disappear as you get stronger |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barChart, firstLabel, lineChart, monthLabels, nearest } from './charts';
+import { barChart, bubbleAt, firstLabel, lastDateAt, lineChart, monthLabels, nearest } from './charts';
 
 describe('lineChart', () => {
   const size = { width: 320, height: 100, right: 60 };
@@ -39,6 +39,27 @@ describe('lineChart', () => {
     expect(lineChart(daily(80, 80), [], size).line.map((point) => point.y)).toEqual([52, 52]);
   });
 
+  it('keeps a change under the least height small, in the middle', () => {
+    // 15 % of 200 is 30, so 6 is a fifth of the height.
+    const small = lineChart(daily(194, 200), [], { ...size, least: 0.15 }).line.map((point) => point.y);
+    expect(small[0]).toBeCloseTo(59.6);
+    expect(small[1]).toBeCloseTo(44.4);
+    // Dots count, and a larger change fills the height as before.
+    expect(lineChart(daily(100, 100), daily(80, 100), { ...size, least: 0.15 }).dots.map((point) => point.y)).toEqual([90, 14]);
+    expect(lineChart(daily(0, 0), [], { ...size, least: 0.15 }).line.map((point) => point.y)).toEqual([52, 52]);
+  });
+
+  it('takes the least height from the largest number, also below 0', () => {
+    const small = lineChart(daily(-200, -194), [], { ...size, least: 0.15 }).line.map((point) => point.y);
+    expect(small[0]).toBeCloseTo(59.6);
+    expect(small[1]).toBeCloseTo(44.4);
+  });
+
+  it('says where 0 is when the values are on both sides of it', () => {
+    expect(lineChart(daily(-30, 0, 10), [], size).zero).toBe(33);
+    for (const values of [[-30, 0], [0, 10], [5, 10], [0, 0], []]) expect(lineChart(daily(...values), [], size).zero, String(values)).toBeNull();
+  });
+
   it('copes with one value, one day and none', () => {
     expect(lineChart(daily(80), [], size).line).toEqual([{ x: 8, y: 52 }]);
     const day = [{ date: '2026-10-01', value: 80 }, { date: '2026-10-01', value: 80 }];
@@ -72,6 +93,23 @@ describe('firstLabel', () => {
 
   it('is left out when the line is everywhere', () => {
     expect(firstLabel(from(8, 89, [18, 20], [26, 89], [34, 20]), label, 99)).toBeNull();
+  });
+});
+
+describe('bubbleAt', () => {
+  it('is centred above its place, and stays inside the chart', () => {
+    expect(bubbleAt({ x: 150, y: 80 }, { width: 100, height: 28 }, 300)).toEqual({ x: 100, y: 38 });
+    expect(bubbleAt({ x: 10, y: 20 }, { width: 100, height: 28 }, 300)).toEqual({ x: 0, y: -10 });
+    expect(bubbleAt({ x: 290, y: 80 }, { width: 200, height: 28 }, 300)).toEqual({ x: 100, y: 38 });
+    expect(bubbleAt({ x: 290, y: 80 }, { width: 300, height: 46 }, 300)).toEqual({ x: 0, y: 20 });
+  });
+});
+
+describe('lastDateAt', () => {
+  it('is under the last point, unless the first date or the edge is in the way', () => {
+    expect(lastDateAt(200, 40, 60, 290)).toBe(200);
+    expect(lastDateAt(180, 130, 100, 290)).toBe(188);
+    expect(lastDateAt(280, 60, 60, 290)).toBe(260);
   });
 });
 

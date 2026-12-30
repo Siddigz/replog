@@ -3,7 +3,7 @@ import { toLocal } from '../core/dates';
 import { canHaveHelp } from '../core/help';
 import { DEFAULT_PLATES, pairFor, platesPerSide } from '../core/plates';
 import { repBests } from '../core/records';
-import { DEFAULT_STEP, setupFor } from '../core/setup';
+import { setupFor } from '../core/setup';
 import type { ExerciseSetup, Setup } from '../core/setup';
 import { comebackTarget, loadable, nextAfterGuess, nextPlanned, suggestHold, suggestSets } from '../core/suggest';
 import type { PastSession, PlannedSet, Reason, Training } from '../core/suggest';
@@ -13,7 +13,7 @@ import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
 import { amountText, inUnit, round, shown } from './amounts';
-import { loadOf, onSide, sidesFor } from './help';
+import { loadOf, onSide, sidesIn } from './help';
 import type { NextSides, Side, Sides } from './help';
 import { askSame, chooseMachine, readMachines, setsOn } from './machines';
 import type { MachineOption, Of, SameQuestion } from './machines';
@@ -110,13 +110,7 @@ export async function readExercise(
   const holds = !isNew && (exercise.measure === 'time' || own.some(({ seconds }) => seconds !== null)) ? await store.holds(of) : [];
   const marked = withRecords(own, history, holds, unit);
   const hasHelp = canHaveHelp(exerciseId);
-  /** For a weight in a unit. */
-  const sidesOf = (weight: number, to: Unit): Sides | null => (hasHelp ? sidesFor(weight, [
-    ...history.flatMap((session) => session.sets).map((set) => ({ ...set, from: unit })),
-    ...marked.map((set) => ({ weight: set.weight, reps: set.reps ?? 0, suggestedReps: null, from: set.unit })),
-  ].filter(({ reps }) => reps > 0).map(({ from, ...set }) => loadable(
-    { ...set, weight: convert(set.weight, from, to), ...(from !== to && { converted: true }) }, { step: to === unit ? setup.step : DEFAULT_STEP[to] },
-  ))) : null);
+  const sidesOf = sidesIn(exerciseId, history, marked, setup);
   const today: TodaySet[] = marked
     .map((set) => ({
       ...set, text: textIn(exerciseId, unit)({ ...set, weight: inUnit(set.weight, set.unit, unit) }), sides: sidesOf(set.weight, set.unit),

@@ -1,8 +1,8 @@
 # RepLog
 
 A personal gym app for logging workouts. It is in development: workouts can be logged in the Android app,
-exercises can be found, added and set up, each gym has a list of its machines, and Home has what is done without a gym.
-Stats and the other settings come next.
+exercises can be found, added and set up, each gym has a list of its machines, and Home has what is done without a gym. Stats has charts and every earlier
+workout, whose sets can be corrected. The other settings come next.
 
 ## Tests
 
@@ -31,6 +31,30 @@ npm run apk
 
 The first build makes a signing key in `keys/`, which git ignores. Keep a copy: without it, a new version cannot be
 installed over the old one.
+
+The app asks for the location the first time you save where a gym is. It then chooses that gym when you open the app
+there. The location is only read while the app is open.
+
+### Releases
+
+The app looks for a newer version among the [releases](https://github.com/Siddigz/replog/releases) of this repository:
+once a day on Wi-Fi, and when "Check for updates" is pressed in Settings. It installs one only after "Close and update".
+The repository has to be public for that. To make a release:
+
+1. Raise `versionCode` in `app.json`. It is the only version number, and version 4 becomes the release `v4`.
+2. Commit and push.
+3. Try it. This runs the tests, builds and signs the APK, compares its signing key with that of the last release, installs it
+   over the last release on an emulator, and shows what it would publish. It needs the
+   [GitHub command line](https://cli.github.com), signed in, and the emulator `replog` in `.android-home/avd`, which is for tests
+   only: RepLog and its data are removed from it.
+
+   ```sh
+   npm run release -- "What changed, as the app will show it"
+   ```
+
+4. Run it again with `--publish` at the end.
+
+A phone never goes back to an older version, so a broken release is fixed by a newer one.
 
 In a development build (`npx expo start`), the address `replog://pieces` shows every building block of the screens at
 once. A release build leaves that screen out.
