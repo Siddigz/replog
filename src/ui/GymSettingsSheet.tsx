@@ -7,7 +7,7 @@ import { bringBack, deletedMachines } from '../view/joining';
 import type { JoinOption } from '../view/joining';
 import { Refused } from '../view/refused';
 import { useApp } from './app';
-import { NOT_SAVED, arrivalProblem, savePlaceHere } from './arrival';
+import { arrivalProblem, savePlaceHere } from './arrival';
 import type { PlaceProblem } from './arrival';
 import { Button } from './Button';
 import { Row } from './Card';
@@ -23,12 +23,12 @@ interface GymSettingsSheetProps {
   open: boolean;
   onClose(): void;
   onDeleted(done: Done): void;
-  /** For what happened after the sheet was closed: a name that was not saved, with the reason, or whether the place was. */
-  onLate(text: string): void;
+  /** For a name that could not be saved after the sheet was closed, with the reason. */
+  onFailedLate(text: string): void;
 }
 
 /** The name is saved when its field or the sheet is left. Home has no name to change and cannot be deleted. */
-export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted, onLate }: GymSettingsSheetProps) {
+export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted, onFailedLate }: GymSettingsSheetProps) {
   const app = useApp();
   const { failed, refusal, isBusy, clear, once } = useOnce();
   const [name, setName] = useState(saved);
@@ -52,8 +52,7 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
     const failure = await savePlaceHere(app, gymId);
     await readPlaced();
     setLocating(false);
-    if (isOpen.current) setPlaceProblem(failure);
-    else onLate(failure ? `${NOT_SAVED} ${failure.text}` : `Saved where ${saved} is`);
+    setPlaceProblem(failure);
   };
   const keepName = () => {
     const wanted = name.trim();
@@ -63,7 +62,7 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
     renameGym(app.store, gymId, wanted).catch((error: unknown) => {
       const text = error instanceof Refused ? `${error.message}.` : 'The name was not saved. Try again.';
       if (isOpen.current) setProblem(text);
-      else onLate(text);
+      else onFailedLate(text);
     });
   };
   const leave = useRef(keepName);
@@ -85,7 +84,8 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
     };
   }, [open]);
 
-  const close = () => { if (!isBusy()) onClose(); };
+  // While the place is being saved too, so that a failure is seen.
+  const close = () => { if (!isBusy() && !isLocating) onClose(); };
   const show = (next: 'all' | 'place' | 'deleted' | 'delete') => {
     if (page === 'all') keepName();
     clear();

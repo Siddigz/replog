@@ -15,7 +15,7 @@ interface NewGymSheetProps {
   onClose(): void;
   /** Gets the name of a gym that could not be saved after the sheet was closed. */
   onFailedLate(name: string): void;
-  /** Gets whether the place was saved too, which can take until after the sheet closed. */
+  /** Gets whether the place was saved too. */
   onPlace(text: string): void;
 }
 
@@ -23,6 +23,7 @@ export function NewGymSheet({ open, onClose, onFailedLate, onPlace }: NewGymShee
   const app = useApp();
   const [name, setName] = useState('');
   const [isThere, setThere] = useState(false);
+  const [isLocating, setLocating] = useState(false);
   const { failed, save } = useSave(open, onClose);
   useEffect(() => {
     if (!open) return;
@@ -33,29 +34,35 @@ export function NewGymSheet({ open, onClose, onFailedLate, onPlace }: NewGymShee
   const wanted = name.trim();
   const press = () => {
     if (!wanted) return;
+    let placeText: string | null = null;
     save({
       async work() {
-        const gymId = await addGym(app.store, wanted, app.now());
-        // The gym is there already, so nothing waits for its place.
-        if (isThere) {
-          void savePlaceHere(app, gymId).then((problem) => {
-            onPlace(problem ? `${NOT_SAVED} ${problem.text}` : `Saved where ${wanted} is`);
-          });
+        setLocating(isThere);
+        try {
+          const gymId = await addGym(app.store, wanted, app.now());
+          if (!isThere) return;
+          const problem = await savePlaceHere(app, gymId);
+          placeText = problem ? `${NOT_SAVED} ${problem.text}` : `Saved where ${wanted} is`;
+        } finally {
+          setLocating(false);
         }
       },
+      onSaved: () => { if (placeText) onPlace(placeText); },
       onFailedLate: () => onFailedLate(wanted),
     });
   };
+  // While its place is being saved, this stays open, so that a failure is seen.
+  const close = () => { if (!isLocating) onClose(); };
 
   return (
-    <Sheet title="Add a gym" open={open} onClose={onClose}>
+    <Sheet title="Add a gym" open={open} onClose={close}>
       <Field label="Name" value={name} onChange={setName} focus onDone={press} />
       <Row
         title="I’m there now" detail="Saves where it is, to choose it when you arrive"
         right={<Switch label="I’m there now" on={isThere} onChange={setThere} />}
       />
       {failed && <Text style={{ marginBottom: 14 }}>That was not saved. Try again.</Text>}
-      <Button kind="main" text="Save" disabled={!wanted} style={{ marginTop: 14 }} onPress={press} />
+      <Button kind="main" text={isLocating ? 'Finding you' : 'Save'} disabled={!wanted || isLocating} style={{ marginTop: 14 }} onPress={press} />
     </Sheet>
   );
 }
