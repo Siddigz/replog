@@ -219,8 +219,7 @@ const fitting = (text: string): string => text.toWellFormed().slice(0, MAX_TEXT)
 
 // An import is told from the rest by its rows: they have ids of their own, and are dated 0, or a little later when they were
 // taken back or brought again. What the owner changed has a real time. A row on the list of Home has the id that any phone
-// gives it, so it is told by its time alone, which is later than that of what a set adds to a gym.
-const IMPORTED_LINK = FIRST_BY_HAND / 2;
+// gives it, so it is told by its time and by the imported sets of its exercise.
 const isRemoved = `deleted = 1 AND updated_at < ${FIRST_BY_HAND}`;
 const isUntouched = `deleted = 0 AND updated_at < ${FIRST_BY_HAND}`;
 
@@ -413,7 +412,7 @@ export async function importFitnotes(
 
 /** Puts what is only done at home on the list of Home. What was there already or was taken off it stays as it is. */
 async function listAtHome(tx: Db, data: FitnotesData, choices: Map<number, string | 'new' | 'skip'>, home: Set<number>): Promise<void> {
-  const store = createStore(tx, { now: () => IMPORTED_LINK, newId: () => { throw new Error('An imported row has no id'); } });
+  const store = createStore(tx, { now: () => 0, newId: () => { throw new Error('An imported row has no id'); } });
   const becomes = (isHome: boolean): string[] => data.exercises
     .filter(({ id }) => choices.get(id) !== 'skip' && home.has(id) === isHome)
     .map(({ id }) => (choices.get(id) === 'new' ? `fn-ex-${id}` : choices.get(id)!));
@@ -456,7 +455,8 @@ export function removeFitnotes(db: Db): Promise<{ sets: number; bodyWeights: num
       AND ${none('sets s WHERE s.machine_id = machines.id AND s.deleted = 0')}
       AND ${none('machine_gyms g WHERE g.machine_id = machines.id AND g.deleted = 0')}
       AND ${none('machines m WHERE m.merged_into = machines.id AND m.deleted = 0')}`);
-    await remove('exercise_gyms', `gym_id = '${HOME.id}' AND updated_at >= ${IMPORTED_LINK}
+    await remove('exercise_gyms', `gym_id = '${HOME.id}' 
+      AND exercise_id IN (SELECT exercise_id FROM sets WHERE id GLOB 'fn-set-*')
       AND ${none(`sets s JOIN workouts w ON w.id = s.workout_id
         WHERE s.exercise_id = exercise_gyms.exercise_id AND s.deleted = 0 AND w.deleted = 0 AND w.gym_id = '${HOME.id}'`)}`);
     await remove('exercises', `id GLOB 'fn-ex-*'
