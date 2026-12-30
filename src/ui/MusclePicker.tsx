@@ -24,10 +24,12 @@ interface MusclePickerProps {
   onChange(change: (muscles: Muscle[]) => Muscle[]): void;
   /** The group that is open at first. */
   start?: MuscleGroup | null;
+  /** The buttons and what is below them moved. The sheet has to be still for a moment. */
+  onMoved(): void;
 }
 
 /** On a sheet: the main muscles of an exercise, on the body and in groups. Any number can be chosen. */
-export function MusclePicker({ chosen, onChange, start = null }: MusclePickerProps) {
+export function MusclePicker({ chosen, onChange, start = null, onMoved }: MusclePickerProps) {
   const app = useApp();
   const [open, setOpen] = useState(start);
   const [order, setOrder] = useState<readonly MuscleGroup[] | null>(null);
@@ -40,9 +42,11 @@ export function MusclePicker({ chosen, onChange, start = null }: MusclePickerPro
       {/* Out of sight for the moment that the order is read, or they would change places. */}
       <View style={order === null && styles.unseen}>
         <MuscleGroups
-          colour="button" groups={groupButtons(picked, null, order ?? GROUPS)} open={open} muscles={muscleButtons(picked, null)}
+          colour="button" groups={groupButtons(picked, null, order ?? GROUPS)} open={open} muscles={muscleButtons(picked, null)} onMoved={onMoved}
           onGroup={(group) => {
             const tapped = tapOnSheet(open, group);
+            // A sheet grows from the bottom, so then everything in it moves.
+            if (tapped.open !== open) onMoved();
             setOpen(tapped.open);
             if (tapped.muscle) toggle(tapped.muscle);
           }}

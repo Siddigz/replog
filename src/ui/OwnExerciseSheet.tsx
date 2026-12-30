@@ -8,6 +8,7 @@ import { Field } from './Field';
 import { MusclePicker } from './MusclePicker';
 import { useOnce } from './once';
 import { Sheet } from './Sheet';
+import { useStill } from './still';
 import { Text } from './Text';
 
 interface OwnExerciseSheetProps {
@@ -26,6 +27,7 @@ export function OwnExerciseSheet({ exerciseId, start, sets, open, onClose, onSav
   const app = useApp();
   const { failed, refusal, isBusy, clear, once } = useOnce();
   const [name, setName] = useState(start.name);
+  const still = useStill();
   const [muscles, setMuscles] = useState(start.muscles);
   const [isDeleting, setDeleting] = useState(false);
   const close = () => { if (!isBusy()) onClose(); };
@@ -61,20 +63,23 @@ export function OwnExerciseSheet({ exerciseId, start, sets, open, onClose, onSav
   }
   return (
     <Sheet title="Your exercise" subtitle={start.name} open={open} onClose={close}>
-      <Field label="Name" value={name} onChange={setName} />
-      <Text size={15} colour="quiet" style={styles.muscles}>Main muscles</Text>
-      <MusclePicker chosen={muscles} onChange={setMuscles} />
-      {failed && <Text style={styles.problem}>{refusal ?? 'That was not saved. Try again.'}</Text>}
-      <View style={styles.answers}>
-        <Button kind="main" text="Save" disabled={!name.trim() || (muscles.length === 0 && start.muscles.length > 0)} onPress={save} />
-        <Button
-          kind="other" text="Delete this exercise"
-          onPress={() => {
-            clear();
-            if (sets > 0) setDeleting(true);
-            else remove();
-          }}
-        />
+      {/* Save too, or it could come under the second tap of a double one. */}
+      <View {...still.catcher}>
+        <Field label="Name" value={name} onChange={setName} />
+        <Text size={15} colour="quiet" style={styles.muscles}>Main muscles</Text>
+        <MusclePicker chosen={muscles} onChange={setMuscles} onMoved={still.hold} />
+        {failed && <Text style={styles.problem}>{refusal ?? 'That was not saved. Try again.'}</Text>}
+        <View style={styles.answers}>
+          <Button kind="main" text="Save" disabled={!name.trim() || (muscles.length === 0 && start.muscles.length > 0)} onPress={save} />
+          <Button
+            kind="other" text="Delete this exercise"
+            onPress={() => {
+              clear();
+              if (sets > 0) setDeleting(true);
+              else remove();
+            }}
+          />
+        </View>
       </View>
     </Sheet>
   );

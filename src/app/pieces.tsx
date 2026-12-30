@@ -145,7 +145,7 @@ export default function Pieces() {
           </Card>
 
           <Search value={text} onChange={setText} placeholder="Exercise or machine name" />
-          <MusclePicker chosen={muscles} onChange={setMuscles} />
+          <MusclePicker chosen={muscles} onChange={setMuscles} onMoved={none} />
           <View style={{ gap: 8 }}>
             <ExerciseRow
               exerciseId="Leverage_Chest_Press" title={called('Chest press 2')} lines={['Machine chest press']}

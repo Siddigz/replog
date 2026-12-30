@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import type { Kind, Muscle } from '../core/types';
 import { usesMachines } from '../data/store';
 import { addExercise } from '../view/exerciseSettings';
@@ -12,6 +12,7 @@ import { Field } from './Field';
 import { MusclePicker } from './MusclePicker';
 import { useSave } from './save';
 import { Sheet } from './Sheet';
+import { useStill } from './still';
 import { Text } from './Text';
 
 interface NewExerciseSheetProps {
@@ -30,6 +31,7 @@ export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, 
   const app = useApp();
   const [name, setName] = useState('');
   const [kind, setKind] = useState<Kind | null>(null);
+  const still = useStill();
   const [muscles, setMuscles] = useState<Muscle[]>([]);
   const { failed, save } = useSave(open, onClose);
   useEffect(() => {
@@ -52,14 +54,17 @@ export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, 
 
   return (
     <Sheet title={isType ? 'Add a type of machine' : 'Add an exercise'} open={open} onClose={onClose}>
-      <Field label="Name" value={name} onChange={setName} focus={open && !start.name} />
-      <Text size={15} colour="quiet" style={styles.label}>Kind</Text>
-      <Choices options={isType ? KINDS.filter(({ key }) => usesMachines(key)) : KINDS} chosen={kind ? [kind] : []} onChoose={(key) => setKind(key)} />
-      <Text size={15} colour="quiet" style={styles.muscles}>Main muscles</Text>
-      <MusclePicker chosen={muscles} onChange={setMuscles} start={start.group} />
-      {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
-      {!isReady && <Text colour="quiet" style={styles.failed}>It needs a name, a kind and at least one muscle.</Text>}
-      <Button kind="main" text="Save" disabled={!isReady} style={styles.save} onPress={press} />
+      {/* Save too, or it could come under the second tap of a double one. */}
+      <View {...still.catcher}>
+        <Field label="Name" value={name} onChange={setName} focus={open && !start.name} />
+        <Text size={15} colour="quiet" style={styles.label}>Kind</Text>
+        <Choices options={isType ? KINDS.filter(({ key }) => usesMachines(key)) : KINDS} chosen={kind ? [kind] : []} onChoose={(key) => setKind(key)} />
+        <Text size={15} colour="quiet" style={styles.muscles}>Main muscles</Text>
+        <MusclePicker chosen={muscles} onChange={setMuscles} onMoved={still.hold} start={start.group} />
+        {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
+        {!isReady && <Text colour="quiet" style={styles.failed}>It needs a name, a kind and at least one muscle.</Text>}
+        <Button kind="main" text="Save" disabled={!isReady} style={styles.save} onPress={press} />
+      </View>
     </Sheet>
   );
 }
