@@ -158,7 +158,7 @@ export default function GymScreen() {
         onFailedLate={(added) => say(`${added} was not saved. Try again.`)}
       />
       <GymSettingsSheet
-        gymId={gymId} name={name} open={sheet === 'gym'} onClose={close} onFailedLate={say}
+        gymId={gymId} name={name} open={sheet === 'gym'} onClose={close} onLate={say}
         onDeleted={(done) => {
           setSheet(null);
           // The screen under this one tells it.

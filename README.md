@@ -32,6 +32,9 @@ npm run apk
 The first build makes a signing key in `keys/`, which git ignores. Keep a copy: without it, a new version cannot be
 installed over the old one.
 
+The app asks for the location the first time you save where a gym is. It then chooses that gym when you open the app
+there. The location is only read while the app is open.
+
 In a development build (`npx expo start`), the address `replog://pieces` shows every building block of the screens at
 once. A release build leaves that screen out.
 
