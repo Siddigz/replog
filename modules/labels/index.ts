@@ -1,10 +1,12 @@
 import { requireNativeModule } from 'expo';
 import type { LabelLine } from '../../src/core/labels';
 
-/**
- * Opens the phone's camera app and gives the text in the photo, or null when no photo was taken. The photo is deleted
- * before the text is read, and nothing leaves the phone.
- */
-export const photographLabel = (): Promise<LabelLine[] | null> => (
-  requireNativeModule<{ photographLabel(): Promise<LabelLine[] | null> }>('Labels').photographLabel()
-);
+interface Labels {
+  /** Opens the phone's camera app and gives the text in the photo, or null when no photo was taken. */
+  photographLabel(): Promise<LabelLine[] | null>;
+  /** The text of a file in `licences`. */
+  readLicence(file: string): Promise<string>;
+}
+
+/** Fails when the app was built without it. */
+export const labels = () => requireNativeModule<Labels>('Labels');

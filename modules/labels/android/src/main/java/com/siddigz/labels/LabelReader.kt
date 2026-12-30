@@ -16,19 +16,33 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** `x` and `y` are where the line starts and its middle, turned so that the label is level. */
-class ReadLine(val text: String, val x: Double, val y: Double, val height: Double)
+/** `left`, `right` and `y`, its middle, are turned so that the label is level. */
+class ReadLine(val text: String, val left: Double, val right: Double, val y: Double, val height: Double)
 
 /** A turned rectangle with text: its middle, its sides, and the direction in which the text runs. */
-private class Box(val x: Double, val y: Double, val width: Double, val height: Double, val angle: Double)
+private class Box(val x: Double, val y: Double, val width: Double, val height: Double, val angle: Double) {
+  /** The same rectangle, with text that runs as near to this direction as its sides allow. */
+  fun along(direction: Double): Box {
+    val quarters = ((direction - angle) / (PI / 2)).roundToInt()
+    val isTurned = quarters % 2 != 0
+    return Box(x, y, if (isTurned) height else width, if (isTurned) width else height, angle + quarters * PI / 2)
+  }
+}
+
+private class Text(val text: String, val sure: Float)
 
 /** Reads text with the two models of PP-OCRv6 tiny. The numbers are those that the models come with. */
 class LabelReader(assets: AssetManager) : AutoCloseable {
   private val environment = OrtEnvironment.getEnvironment()
-  private val finder = session(assets, "find.onnx")
-  private val reader = session(assets, "read.onnx")
   // The first one stands for no letter, and the last one is a space.
   private val letters = listOf("") + assets.open("labels/letters.txt").bufferedReader().use { it.readText() }.split("\n") + " "
+  private val finder = session(assets, "find.onnx")
+  private val reader = try {
+    session(assets, "read.onnx")
+  } catch (error: Throwable) {
+    finder.close()
+    throw error
+  }
 
   private fun session(assets: AssetManager, name: String): OrtSession =
     environment.createSession(assets.open("labels/$name").use { it.readBytes() })
@@ -41,15 +55,21 @@ class LabelReader(assets: AssetManager) : AutoCloseable {
   fun read(photo: Bitmap): List<ReadLine> {
     val boxes = findText(photo).sortedByDescending { it.height }.take(MOST_BOXES)
     if (boxes.isEmpty()) return emptyList()
-    // The longest text shows best how the label is turned.
-    val turned = boxes.maxBy { it.width }.angle
     val pixels = IntArray(photo.width * photo.height)
     photo.getPixels(pixels, 0, photo.width, 0, 0, photo.width, photo.height)
-    return boxes.mapNotNull { box ->
-      val text = readLine(pixels, photo.width, photo.height, box) ?: return@mapNotNull null
-      val startX = box.x - cos(box.angle) * box.width / 2
-      val startY = box.y - sin(box.angle) * box.width / 2
-      ReadLine(text, startX * cos(turned) + startY * sin(turned), box.y * cos(turned) - box.x * sin(turned), box.height)
+    val read = { box: Box -> readLine(pixels, photo.width, photo.height, box) }
+
+    // The longest texts show how the label is turned, and reading them both ways shows whether it is upside down.
+    val longest = boxes.sortedByDescending { it.width }.take(3)
+    val level = longest.first().angle
+    val sure = { direction: Double -> longest.sumOf { read(it.along(direction)).sure.toDouble() } }
+    val turned = if (sure(level) >= sure(level + PI)) level else level + PI
+
+    return boxes.map { it.along(turned) }.mapNotNull { box ->
+      val line = read(box)
+      if (line.text.isEmpty() || line.sure < IS_SURE) return@mapNotNull null
+      val middle = box.x * cos(turned) + box.y * sin(turned)
+      ReadLine(line.text, middle - box.width / 2, middle + box.width / 2, box.y * cos(turned) - box.x * sin(turned), box.height)
     }.sortedBy { it.y }
   }
 
@@ -138,8 +158,7 @@ class LabelReader(assets: AssetManager) : AutoCloseable {
     return Box(x, y, boxWidth + more, boxHeight + more, angle)
   }
 
-  /** Null when it is not sure. */
-  private fun readLine(pixels: IntArray, photoWidth: Int, photoHeight: Int, box: Box): String? {
+  private fun readLine(pixels: IntArray, photoWidth: Int, photoHeight: Int, box: Box): Text {
     val width = (LINE * box.width / box.height).roundToInt().coerceIn(16, LONGEST)
     val stepX = box.width / width
     val stepY = box.height / LINE
@@ -183,7 +202,7 @@ class LabelReader(assets: AssetManager) : AutoCloseable {
         }
         before = most
       }
-      if (count > 0 && sure / count >= IS_SURE) text.toString().trim().ifEmpty { null } else null
+      Text(text.toString().trim(), if (count > 0) sure / count else 0f)
     }
   }
 

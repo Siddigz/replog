@@ -1,6 +1,7 @@
 package com.siddigz.labels
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -15,6 +16,7 @@ import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +32,9 @@ class LabelPhotoProvider : FileProvider()
 private class TakePhoto : AppContextActivityResultContract<String, Boolean> {
   override fun createIntent(context: Context, input: String) =
     Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, input.toUri())
+      // The camera app may use this one file. The flags only count for what is in the clip.
+      .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      .apply { clipData = ClipData.newRawUri(null, input.toUri()) }
 
   override fun parseResult(input: String, resultCode: Int, intent: Intent?) = resultCode == Activity.RESULT_OK
 }
@@ -48,13 +53,18 @@ class LabelsModule : Module() {
     RegisterActivityContracts { takePhoto = registerForActivityResult(TakePhoto()) }
 
     AsyncFunction("photographLabel") Coroutine { -> photographLabel() }
+
+    AsyncFunction("readLicence") { file: String ->
+      context.assets.open("labels/licences/$file").bufferedReader().use { it.readText() }
+    }
   }
 
   private suspend fun photographLabel(): List<Map<String, Any>>? {
     val photo = try {
       folder.deleteRecursively()
       folder.mkdirs()
-      val file = File(folder, "label.jpg")
+      // Each has a name of its own, so that a late one of before is never taken for it.
+      val file = File(folder, "${UUID.randomUUID()}.jpg")
       val address = FileProvider.getUriForFile(context, "${context.packageName}.labels", file)
       if (!takePhoto.launch(address.toString())) return null
       withContext(Dispatchers.IO) { open(file) }
@@ -67,7 +77,7 @@ class LabelsModule : Module() {
       } finally {
         photo.recycle()
       }
-    }.map { mapOf("text" to it.text, "x" to it.x, "y" to it.y, "height" to it.height) }
+    }.map { mapOf("text" to it.text, "left" to it.left, "right" to it.right, "y" to it.y, "height" to it.height) }
   }
 
   /** The photo the right way up. */

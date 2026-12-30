@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
-import { photographLabel } from '../../modules/labels';
 import { readLabel } from '../core/labels';
 import type { MachineLabel } from '../core/labels';
+import { photographLabel } from '../device/labels';
 import type { MachineType } from '../view/gymList';
 import { Button } from './Button';
 import { Text } from './Text';
