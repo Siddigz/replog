@@ -106,7 +106,7 @@ export default function WorkoutScreen() {
             {next.map((one) => (
               <ExerciseRow
                 key={one.exerciseId} exerciseId={one.exerciseId} title={one.title} large
-                lines={[...(one.type ? [one.type] : []), one.reason, ...(one.isHere ? [] : ['If your gym has it'])]}
+                lines={one.type ? [one.type, one.reason] : [one.reason]} hint={one.isHere ? undefined : 'If your gym has it'}
                 right={one.isNew && <Text colour="quiet">New</Text>}
                 onPress={() => open(one)}
                 onLongPress={gymId === null ? undefined : () => {

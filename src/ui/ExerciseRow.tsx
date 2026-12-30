@@ -10,6 +10,8 @@ interface ExerciseRowProps {
   title: string;
   /** Under the title, the last one quieter. With two or more, the row is larger. */
   lines: string[];
+  /** One more line, as quiet as the last one. */
+  hint?: string;
   /** Larger also with one line. */
   large?: boolean;
   right?: ReactNode;
@@ -19,7 +21,7 @@ interface ExerciseRowProps {
   onLongPress?(): void;
 }
 
-export function ExerciseRow({ exerciseId, title, lines, large = lines.length > 1, right, control, onPress, onLongPress }: ExerciseRowProps) {
+export function ExerciseRow({ exerciseId, title, lines, hint, large = lines.length > 1, right, control, onPress, onLongPress }: ExerciseRowProps) {
   const row = (
     <Press
       onPress={onPress} onLongPress={onLongPress}
@@ -29,6 +31,7 @@ export function ExerciseRow({ exerciseId, title, lines, large = lines.length > 1
       <View style={styles.names}>
         <Text kind="strong" size={large ? 19 : 18} lines={2}>{title}</Text>
         {lines.map((line, i) => <Text key={i} lines={3} colour={i === lines.length - 1 ? 'quiet' : 'text'}>{line}</Text>)}
+        {hint !== undefined && <Text lines={2} colour="quiet">{hint}</Text>}
       </View>
       {right}
     </Press>
