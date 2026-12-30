@@ -136,7 +136,7 @@ export default function Pieces() {
             />
             <ExerciseRow exerciseId="Triceps_Pushdown" title="Triceps pushdown" large lines={['Triceps, 4 days ago']} onPress={none} />
             <ExerciseRow
-              exerciseId="Butterfly" title="Pec fly" large lines={['Chest, not done yet']} hint="If your gym has it" right={<Text colour="quiet">New</Text>} onPress={none}
+              exerciseId="Butterfly" title="Pec fly" large lines={['Chest, not done yet']} hint="New, if your gym has it" onPress={none}
             />
             <Button kind="tool" icon="search" text="Find another exercise" onPress={none} />
           </View>
