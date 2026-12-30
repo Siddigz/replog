@@ -1,8 +1,9 @@
 // Looking through the exercises of a FitNotes backup before it is imported. Nothing here changes a workout until
 // `importReviewed`.
+import { likeness, words } from '../core/likeness';
 import type { Kind, LocalDate, Measure } from '../core/types';
 import type { Db } from '../data/db';
-import { importFitnotes, likeness, matchExercises, words } from '../data/fitnotes';
+import { importFitnotes, matchExercises } from '../data/fitnotes';
 import type { FitnotesData, Imported, OwnExercise } from '../data/fitnotes';
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
