@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FOCUS_MUSCLES, GROUP_MUSCLES, groupRest } from './groups';
+import { GROUP_MUSCLES, groupRest } from './groups';
 import type { Group } from './groups';
 import type { Candidate, DoneExercise } from './next';
 import type { Muscle } from './types';
@@ -66,25 +66,13 @@ describe('groupRest', () => {
 });
 
 describe('muscle lists', () => {
-  it('has the muscles of each group and focus', () => {
+  it('has the muscles of each group', () => {
     expect(GROUP_MUSCLES).toEqual({
       Legs: ['quadriceps', 'hamstrings', 'glutes', 'calves'],
       Shoulders: ['shoulders'],
       Arms: ['biceps', 'triceps'],
       Back: ['lats', 'middle back'],
       Chest: ['chest'],
-    });
-    const push = ['chest', 'shoulders', 'triceps'];
-    const pull = ['lats', 'middle back', 'biceps', 'traps', 'forearms'];
-    expect(FOCUS_MUSCLES).toEqual({
-      push,
-      pull,
-      legs: ['quadriceps', 'hamstrings', 'glutes', 'calves', 'abductors', 'adductors'],
-      upper: [...push, ...pull],
-      arms: ['biceps', 'triceps', 'forearms'],
-      core: ['abdominals', 'lower back'],
-      full: ['chest', 'lats', 'quadriceps', 'shoulders', 'hamstrings', 'middle back', 'triceps', 'biceps',
-        'glutes', 'calves', 'abdominals'],
     });
   });
 });

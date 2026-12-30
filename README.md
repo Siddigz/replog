@@ -47,6 +47,7 @@ It is not online yet. [How it works and how to set it up](docs/backup.md).
 The bundled exercises come from [free-exercise-db](https://github.com/yuhonas/free-exercise-db),
 which is in the public domain. `src/library/picks.json` lists the ones included, most common first,
 with any clearer names. An exercise that the source lacks is written there in full.
+`src/library/parts.json` says which part of the chest or the shoulders an exercise works, for the suggestions.
 
 To rebuild `src/library/exercises.json` after changing the picks, download the source's
 `dist/exercises.json` and run:

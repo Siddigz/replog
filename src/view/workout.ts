@@ -1,15 +1,15 @@
 // The workout in progress: what has rested, what to do next and what is done.
-import { daysBetween, toLocal } from '../core/dates';
+import { toLocal } from '../core/dates';
 import { groupRest } from '../core/groups';
 import type { Focus, GroupRest } from '../core/groups';
 import { isHome } from '../core/home';
 import { suggestNext } from '../core/next';
-import type { Candidate } from '../core/next';
+import type { NextPick } from '../core/next';
 import type { Kind, LocalDate } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { LoggedSet, Store } from '../data/store';
 import { listGyms, withoutHome } from './gyms';
-import { machineNamer, musclesText } from './names';
+import { agoText, capital, machineNamer, musclesText } from './names';
 import type { Title } from './names';
 import { stillOpen } from './openWorkout';
 import { withRecords } from './records';
@@ -19,9 +19,12 @@ export interface NextExercise extends Title {
   exerciseId: string;
   /** The one at this gym to go on with, or null when it has to be chosen or is not added yet. */
   machineId: string | null;
-  muscles: string;
-  /** Since this exercise was done, on any machine. Null if never. */
-  daysAgo: number | null;
+  /** Such as "Back, 6 days ago". */
+  reason: string;
+  /** For something that nothing they do trains. */
+  isNew: boolean;
+  /** Whether this place is known to have it. Only a New one can be not. */
+  isHere: boolean;
 }
 
 export interface DoneExercise extends Title {
@@ -48,7 +51,7 @@ export interface Workout {
   done: DoneExercise[];
 }
 
-interface WorkoutRow { started_at: number; ended_at: number | null; focus: Focus | null }
+interface WorkoutRow { started_at: number; ended_at: number | null; date: LocalDate; focus: Focus | null }
 
 const BEGINNING: LocalDate = '0000-01-01';
 
@@ -65,26 +68,22 @@ export async function readWorkout(
   const { started_at: startedAt, focus } = workout;
   const gymId = await store.gymOf(workoutId);
   const today = toLocal(now, timeZone).date;
-  const [gyms, all, available, history, sets, machines, rows] = await Promise.all([
-    listGyms(store), store.candidates(), store.availableAt(gymId), store.done(BEGINNING), store.setsOf(workoutId), store.machineNames(),
-    store.list<{ id: string; kind: Kind }>('exercises'),
+  const [gyms, all, available, { added, hidden }, before, starts, sets, machines, rows] = await Promise.all([
+    listGyms(store), store.candidates(), store.availableAt(gymId), store.listAt(gymId), store.done(BEGINNING, workoutId), store.workoutStarts(),
+    store.setsOf(workoutId), store.machineNames(), store.list<{ id: string; kind: Kind }>('exercises'),
   ]);
   const onMachine = new Set(rows.filter(({ kind }) => usesMachines(kind)).map(({ id }) => id));
   const nameOf = machineNamer(machines);
   const exercises = new Map(all.map((exercise) => [exercise.id, exercise]));
-  // They come oldest first.
-  const lastDone = new Map(history.map(({ exerciseId, date }) => [exerciseId, date]));
+  const here = new Set(available.map(({ id }) => id));
 
-  async function toNext(exercise: Candidate): Promise<NextExercise> {
+  async function toNext({ exerciseId, target, daysAgo, isNew }: NextPick): Promise<NextExercise> {
     // One whose kind was changed can still have a machine from before.
-    const machine = gymId !== null && onMachine.has(exercise.id) ? await store.usualMachine(exercise.id, gymId) : null;
+    const machine = gymId !== null && onMachine.has(exerciseId) ? await store.usualMachine(exerciseId, gymId) : null;
     const machineId = machine?.id ?? null;
-    const last = lastDone.get(exercise.id);
     return {
-      exerciseId: exercise.id, machineId, ...nameOf(exercise.name, machineId),
-      muscles: musclesText({ primary: exercise.primary, secondary: [] }),
-      // Travelling west can leave a workout dated after today, which counts as today.
-      daysAgo: last === undefined ? null : Math.max(0, daysBetween(last, today)),
+      exerciseId, machineId, ...nameOf(exercises.get(exerciseId)!.name, machineId),
+      reason: `${capital(target)}, ${agoText(daysAgo, 'not done yet').toLowerCase()}`, isNew, isHere: here.has(exerciseId),
     };
   }
 
@@ -98,9 +97,11 @@ export async function readWorkout(
     };
   }
 
-  // After midnight, what this workout did no longer counts as done today, but it is still not offered again.
-  const used = new Set(sets.map((set) => set.exercise_id));
-  const picks = suggestNext({ available: available.filter(({ id }) => !used.has(id)), all, done: history, today, focus });
+  const current = [...new Set(sets.map((set) => set.exercise_id))];
+  const picks = suggestNext({
+    all, available, added, fresh: isHome(gymId) ? [] : all.filter(({ id }) => !hidden.has(id)),
+    done: before, current, workouts: starts.filter(({ id }) => id !== workoutId).length, today, focus,
+  });
   const cards = new Map<string, LoggedSet[]>();
   for (const set of sets) {
     // Merged machines count as one.
@@ -113,8 +114,8 @@ export async function readWorkout(
     startedAt, minutes: minutesSince(startedAt, now), gymId, focus,
     gymName: gyms.find(({ id }) => id === gymId)?.name ?? null, hasGyms: withoutHome(gyms).length > 0,
     isHomeEmpty: isHome(gymId) && available.length === 0,
-    rest: groupRest(all, history, today),
-    next: await Promise.all(picks.map(({ exerciseId }) => toNext(exercises.get(exerciseId)!))),
+    rest: groupRest(all, [...before, ...current.map((exerciseId) => ({ exerciseId, date: workout.date, sets: 0 }))], today),
+    next: await Promise.all(picks.map(toNext)),
     done: await Promise.all([...cards.values()].map(toDone)),
   };
 }

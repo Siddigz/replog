@@ -1,0 +1,17 @@
+{
+  "upper chest": [
+    "Incline_Dumbbell_Press", "Barbell_Incline_Bench_Press_-_Medium_Grip", "Smith_Machine_Incline_Bench_Press", "Incline_Dumbbell_Flyes",
+    "Leverage_Incline_Chest_Press", "Incline_Cable_Flye", "Low_Cable_Crossover", "Decline_Push-Up"
+  ],
+  "middle chest": [
+    "Barbell_Bench_Press_-_Medium_Grip", "Dumbbell_Bench_Press", "Butterfly", "Machine_Bench_Press", "Pushups", "Cable_Crossover",
+    "Dumbbell_Flyes", "Smith_Machine_Bench_Press", "Leverage_Chest_Press", "Bent-Arm_Dumbbell_Pullover", "Cable_Chest_Press"
+  ],
+  "lower chest": ["Decline_Barbell_Bench_Press", "Decline_Dumbbell_Bench_Press", "Incline_Push-Up"],
+  "front shoulders": [
+    "Dumbbell_Shoulder_Press", "Machine_Shoulder_Military_Press", "Standing_Military_Press", "Leverage_Shoulder_Press",
+    "Arnold_Dumbbell_Press", "Front_Dumbbell_Raise", "Smith_Machine_Overhead_Shoulder_Press", "Front_Plate_Raise"
+  ],
+  "side shoulders": ["Side_Lateral_Raise", "Standing_Low-Pulley_Deltoid_Raise", "Machine_Lateral_Raise", "Upright_Barbell_Row"],
+  "rear shoulders": ["Face_Pull", "Reverse_Machine_Flyes", "Seated_Bent-Over_Rear_Delt_Raise", "Cable_Rear_Delt_Fly"]
+}

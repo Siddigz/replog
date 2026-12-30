@@ -10,6 +10,8 @@ interface ExerciseRowProps {
   title: string;
   /** Under the title, the last one quieter. With two or more, the row is larger. */
   lines: string[];
+  /** Larger also with one line. */
+  large?: boolean;
   right?: ReactNode;
   /** Something else to press, such as a Tick. It is beside the row's own button, since TalkBack finds nothing inside one. */
   control?: ReactNode;
@@ -17,8 +19,7 @@ interface ExerciseRowProps {
   onLongPress?(): void;
 }
 
-export function ExerciseRow({ exerciseId, title, lines, right, control, onPress, onLongPress }: ExerciseRowProps) {
-  const large = lines.length > 1;
+export function ExerciseRow({ exerciseId, title, lines, large = lines.length > 1, right, control, onPress, onLongPress }: ExerciseRowProps) {
   const row = (
     <Press
       onPress={onPress} onLongPress={onLongPress}
