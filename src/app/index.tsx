@@ -66,7 +66,7 @@ export default function Home() {
         <View style={styles.buttons}>
           <Button kind="go" text={open ? 'Continue workout' : 'Start workout'} onPress={start} />
           <View style={styles.pair}>
-            <Button kind="tool" icon="bell" text="Remind in 1 h" style={styles.half} onPress={remind} />
+            <Button kind="tool" icon="bell" text={'Remind in 1\u00A0h'} style={styles.half} onPress={remind} />
             <Button kind="tool" icon="scale" text="My body weight" style={styles.half} onPress={() => setSheet('weight')} />
           </View>
         </View>
