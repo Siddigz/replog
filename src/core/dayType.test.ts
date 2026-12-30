@@ -12,7 +12,7 @@ const type = (...exercises: string[]) => dayType(exercises.map((text) => {
 const NAMED = {
   bench: 'Barbell_Bench_Press_-_Medium_Grip', incline: 'Incline_Dumbbell_Press', press: 'Dumbbell_Shoulder_Press', lateral: 'Side_Lateral_Raise',
   pushdown: 'Triceps_Pushdown', pulldown: 'Wide-Grip_Lat_Pulldown', row: 'Seated_Cable_Rows', facePull: 'Face_Pull', rearDelt: 'Cable_Rear_Delt_Fly',
-  curl: 'Dumbbell_Bicep_Curl', squat: 'Barbell_Squat', deadlift: 'Barbell_Deadlift', legExtension: 'Leg_Extensions', calves: 'Standing_Calf_Raises',
+  curl: 'Dumbbell_Bicep_Curl', squat: 'Barbell_Squat', deadlift: 'Barbell_Deadlift', legExtension: 'Leg_Extensions', legCurl: 'Lying_Leg_Curls', calves: 'Standing_Calf_Raises',
   backExtension: 'Hyperextensions_Back_Extensions', crunch: 'Crunches',
 };
 /** The sets of each, with the muscles they have in the library. */
@@ -39,6 +39,10 @@ describe('common days', () => {
     ['upper', { bench: 4, incline: 3, pulldown: 4, row: 3 }],
     ['arms', { curl: 4, pushdown: 4, rearDelt: 1 }],
     ['core', { crunch: 4, backExtension: 4, calves: 1 }],
+    // Nothing here is a pull exercise of its own.
+    [null, { deadlift: 4, backExtension: 4, legCurl: 2 }],
+    [null, { deadlift: 5, backExtension: 3, calves: 2 }],
+    [null, { deadlift: 4, backExtension: 3, facePull: 3 }],
   ])('%s: %o', (expected, sets) => {
     expect(day(sets)).toBe(expected);
   });

@@ -30,7 +30,10 @@ export function dayType(exercises: DoneSets[]): Focus | null {
   if (of(FOCUS_AREAS.arms).share >= MOST_OF_SETS && of(['biceps']).count > 0 && of(['triceps']).count > 0) return 'arms';
   const clear = (['push', 'legs', 'core'] as const).find((focus) => of(FOCUS_AREAS[focus]).share >= MOST_OF_SETS);
   if (clear) return clear;
-  if (of([...FOCUS_AREAS.pull, 'lower back'], (id) => ALSO_PULL.has(id)).share >= MOST_OF_SETS) return 'pull';
+  if (of([...FOCUS_AREAS.pull, 'lower back'], (id) => ALSO_PULL.has(id)).share >= MOST_OF_SETS) {
+    // With only those that also count, it is not clear, and not a full body day either.
+    return of(FOCUS_AREAS.pull).count > 0 ? 'pull' : null;
+  }
 
   // A few sets of calves or thighs do not make it a day for the legs.
   const hasLegs = exercises.some(({ primary }) => primary.some((muscle) => AREAS.legs.muscles.includes(muscle)));
