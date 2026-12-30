@@ -70,6 +70,41 @@ describe('an exercise imported as one done at home', () => {
   });
 });
 
+describe('an assisted exercise of FitNotes', () => {
+  const data: FitnotesData = {
+    exercises: [
+      { id: 3, name: 'Assisted Pull Up', measure: 'reps', sets: 2 }, { id: 4, name: 'Pull Up', measure: 'reps', sets: 1 },
+      { id: 5, name: 'Dips (assist)', measure: 'reps', sets: 1 }, { id: 6, name: 'Unassisted Chin Up', measure: 'reps', sets: 1 },
+      { id: 7, name: 'Assisted Press', measure: 'reps', sets: 1 },
+    ],
+    sets: [set(3, 3, '2026-02-26', 50, 6), set(4, 3, '2026-02-26', 0, 9), set(5, 4, '2026-02-20', 25, 5), set(6, 5, '2026-02-26', 40, 8), set(7, 6, '2026-02-26', 10, 8), set(8, 7, '2026-02-26', 100, 8)],
+    bodyWeights: [],
+  };
+  const bring = () => importFitnotes(test.db, data, new Map([[3, 'Pullups'], [4, 'Pullups'], [5, 'Dips_-_Triceps_Version'], [6, 'Chin-Up'], [7, 'bench']]), ZONE);
+  const weights = async () => (await test.db.all<{ weight: number }>('SELECT weight FROM sets ORDER BY id')).map(({ weight }) => weight);
+
+  it('is one with help, also after removing and importing again', async () => {
+    for (const id of ['Pullups', 'Chin-Up', 'Dips_-_Triceps_Version']) {
+      await test.store.put('exercises', { id, name: id, kind: 'bodyweight', everywhere: 1, primary_muscles: '["lats"]' });
+    }
+    for (let i = 0; i < 3; i++) {
+      expect(await bring()).toMatchObject({ sets: 6 });
+      expect(await weights()).toEqual([-50, 0, 25, -40, 10, 100]);
+      // The same file once more finds them as they are.
+      expect(await bring()).toMatchObject({ sets: 0, there: 6, differing: 0 });
+      const workoutId = await startWorkout(test.store, NOW, ZONE);
+      const view = (await readExercise(test.store, { workoutId, exerciseId: 'Pullups', machineId: null }, NOW, ZONE))!;
+      expect(view.rows.map(({ last }) => last)).toEqual(['Help 50 lb × 6', 'Body weight × 9']);
+      expect(view.sides!.start).toBe('help');
+      expect(suggestedOn(view, 'added')).toMatchObject({ weight: 25 });
+      await endWorkout(test.store, workoutId, NOW);
+      await test.store.remove('workouts', workoutId);
+      await removeFitnotes(test.db);
+      expect(await weights()).toEqual([]);
+    }
+  });
+});
+
 it('an imported pull-up is one with added weight, or at body weight', async () => {
   await test.store.put('exercises', { id: 'Pullups', name: 'Pull-Up', kind: 'bodyweight', everywhere: 1, primary_muscles: '["lats"]' });
   const data: FitnotesData = {

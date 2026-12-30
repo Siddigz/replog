@@ -64,6 +64,7 @@ export function ReviewSheet({ row, library, open, onClose, onAnswer }: ReviewShe
         ) : (
           <View style={styles.parts} {...still.catcher}>
             <Text size={19}>{row.text}</Text>
+            {row.help && <Text colour="gold">{row.help}</Text>}
             {row.notKept && <Text colour="gold">{row.notKept}</Text>}
             {sameAs.length > 0 && <Text colour="quiet">{`One history with ${sameAs.join(', ')}`}</Text>}
             {becomes?.to !== 'skip' && (

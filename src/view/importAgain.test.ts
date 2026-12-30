@@ -126,7 +126,7 @@ describe('the weight without plates, after removing and importing again', () => 
     // Also the two others that the weight was added to.
     expect(found).toMatchObject({ sets: 8, changed: 3 });
     expect(removalText(found)).toContain('all 8 sets');
-    expect(removalText(found)).toContain('including 3 sets you changed since');
+    expect(removalText(found)).toContain('including sets you changed since');
 
     await again();
     expect(await weights(1, 2, 3, 4)).toEqual([119, 119, 119, 135]);

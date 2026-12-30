@@ -1,9 +1,10 @@
 // Looking through the exercises of a FitNotes backup before it is imported. Nothing here changes a workout until
 // `importReviewed`.
+import { canHaveHelp } from '../core/help';
 import { likeness, words } from '../core/likeness';
 import type { Kind, LocalDate, Measure } from '../core/types';
 import type { Db } from '../data/db';
-import { importFitnotes, matchExercises } from '../data/fitnotes';
+import { importFitnotes, isAssisted, matchExercises } from '../data/fitnotes';
 import type { FitnotesData, Found, Imported, ImportResult, NotKept, OwnExercise } from '../data/fitnotes';
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
@@ -40,6 +41,8 @@ export interface Reviewed {
   text: string;
   /** Such as "2 sets without reps are not kept", or null. */
   notKept: string | null;
+  /** Said of one whose name says it is assisted, or null. */
+  help: string | null;
   /** What to show a picture of, or null for nothing. */
   pictured: { exerciseId: string } | { kind: Kind } | null;
   /** It had to be checked, also after it was. */
@@ -72,6 +75,7 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
   const last = new Map<number, LocalDate>();
   for (const { exerciseId, date } of data.sets) if (date > (last.get(exerciseId) ?? '')) last.set(exerciseId, date);
 
+  const weighted = new Set(data.sets.filter(({ weightLb }) => weightLb > 0).map(({ exerciseId }) => exerciseId));
   const all = data.exercises.map((exercise) => {
     const key = keyOf(exercise);
     const match = matches.get(exercise.id)!;
@@ -85,9 +89,11 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
     const onMachine = kind !== null && usesMachines(kind);
     const home = answers.home[key] ?? exercise.home ?? false;
     const isOpen = isUnsure && (!said || isGone);
+    const isHelp = becomes?.to === 'library' && canHaveHelp(becomes.exerciseId) && isAssisted(exercise.name) && weighted.has(exercise.id);
     return {
       id: exercise.id, key, name: exercise.name, measure: exercise.measure, becomes, home, isUnsure, isOpen, onMachine, kind,
       hasSets: exercise.sets > (exercise.notKept?.sets ?? 0), notKept: exercise.notKept ? notKeptText(exercise.notKept) : null,
+      help: isHelp ? 'Its weights are imported as help, not as added weight' : null,
       detail: `${setsText(exercise.sets)}, last on ${dateText(last.get(exercise.id)!, today)}`,
       pictured: becomes?.to === 'library' ? { exerciseId: becomes.exerciseId } : becomes?.to === 'own' ? { kind: becomes.kind } : null,
     };
@@ -190,7 +196,8 @@ export const foundText = ({ workouts, sets, bodyWeights }: Imported): string =>
 
 export function removalText({ sets, bodyWeights, changed, losesChanges }: Found): string {
   const what = [...(sets > 0 ? [`${sets > 1 ? 'all ' : ''}${setsText(sets)}`] : []), ...(bodyWeights > 0 ? [count(bodyWeights, 'body weight')] : [])];
-  const also = changed > 0 ? `, including ${setsText(changed)} you changed since` : '';
+  // Without a number: an added empty weight changes sets too, and they look the same.
+  const also = changed > 0 ? ', including sets you changed since' : '';
   const lost = losesChanges ? ' Names, notes and gyms you gave its exercises and machines go too, unless you logged sets on them.' : '';
   return `This removes ${what.join(' and ')} from FitNotes${also}.${lost} What you logged in RepLog stays.`;
 }

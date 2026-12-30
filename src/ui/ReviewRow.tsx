@@ -11,7 +11,7 @@ const SIZE = { width: 58, height: 50 };
 
 /** An exercise of FitNotes, with what it becomes. */
 export const ReviewRow = memo(function ReviewRow({ row, onPress }: { row: Reviewed; onPress(row: Reviewed): void }) {
-  const { name, text, detail, notKept, pictured, isUnsure, isOpen } = row;
+  const { name, text, detail, notKept, help, pictured, isUnsure, isOpen } = row;
   return (
     <Press onPress={() => onPress(row)} style={styles.row}>
       {pictured === null ? <View style={[SIZE, styles.none]} />
@@ -20,6 +20,7 @@ export const ReviewRow = memo(function ReviewRow({ row, onPress }: { row: Review
         <Text kind="strong" size={17} lines={2}>{name}</Text>
         <Text size={15} lines={2}>{text}</Text>
         <Text size={14} colour="quiet" lines={2}>{detail}</Text>
+        {help && <Text size={14} colour="gold" lines={3}>{help}</Text>}
         {notKept && <Text size={14} colour="gold" lines={3}>{notKept}</Text>}
       </View>
       {isOpen ? <Text kind="strong" size={15} colour="gold">Check</Text> : isUnsure && <Icon name="tick" size={22} colour="quiet" />}
