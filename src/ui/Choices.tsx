@@ -5,7 +5,7 @@ import { EDGE, MAX_SCALE, colours } from './theme';
 
 /** The least width of a button at normal text: that of the longest name. */
 const COLUMN = 104;
-const GAP = 8;
+export const GAP = 8;
 
 interface ChoicesProps<Key extends string> {
   options: { key: Key; text: string }[];
@@ -15,25 +15,45 @@ interface ChoicesProps<Key extends string> {
   colour?: 'card' | 'button';
 }
 
+/** How many equal columns fit, `inset` being the space taken on both sides together. */
+export function useColumns(inset = 0): number {
+  const { width, fontScale } = useWindowDimensions();
+  return Math.max(2, Math.floor((width - 2 * EDGE - inset + GAP) / (COLUMN * Math.min(Math.max(fontScale, 1), MAX_SCALE))));
+}
+
+interface ChoiceProps {
+  text: string;
+  /** Read out by TalkBack in place of the text. */
+  label?: string;
+  isChosen: boolean;
+  /** For one that opens something. */
+  isOpen?: boolean;
+  columns: number;
+  colour: 'card' | 'button';
+  onPress(): void;
+}
+
+export function Choice({ text, label, isChosen, isOpen, columns, colour, onPress }: ChoiceProps) {
+  return (
+    <Press
+      onPress={onPress} accessibilityLabel={label} accessibilityState={{ selected: isChosen, expanded: isOpen }}
+      style={[styles.button, { width: `${100 / columns}%` }]}
+    >
+      <View style={[styles.drawn, { backgroundColor: isChosen ? colours.text : colours[colour] }]}>
+        <Text kind="strong" size={15} lines={1} colour={isChosen ? 'background' : 'text'}>{text}</Text>
+      </View>
+    </Press>
+  );
+}
+
 /** Buttons in equal columns, for more than fit in one row. All of them are in sight. */
 export function Choices<Key extends string>({ options, chosen, onChoose, colour = 'button' }: ChoicesProps<Key>) {
-  const { width, fontScale } = useWindowDimensions();
-  const columns = Math.max(2, Math.floor((width - 2 * EDGE + GAP) / (COLUMN * Math.min(Math.max(fontScale, 1), MAX_SCALE))));
+  const columns = useColumns();
   return (
     <View style={styles.buttons}>
-      {options.map(({ key, text }) => {
-        const isChosen = chosen.includes(key);
-        return (
-          <Press
-            key={key} onPress={() => onChoose(key)} accessibilityState={{ selected: isChosen }}
-            style={[styles.button, { width: `${100 / columns}%` }]}
-          >
-            <View style={[styles.drawn, { backgroundColor: isChosen ? colours.text : colours[colour] }]}>
-              <Text kind="strong" size={15} lines={1} colour={isChosen ? 'background' : 'text'}>{text}</Text>
-            </View>
-          </Press>
-        );
-      })}
+      {options.map(({ key, text }) => (
+        <Choice key={key} text={text} isChosen={chosen.includes(key)} columns={columns} colour={colour} onPress={() => onChoose(key)} />
+      ))}
     </View>
   );
 }

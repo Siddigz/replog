@@ -1,14 +1,19 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Focus } from '../core/groups';
+import { HOME } from '../core/home';
+import { openNodeDb } from '../data/nodeDb';
+import { importFitnotes } from '../data/fitnotes';
+import { migrate } from '../data/schema';
 import { createStore } from '../data/store';
 import type { LogSet } from '../data/store';
 import { saveExerciseSettings } from './exerciseSettings';
+import { tick } from './gymList';
 import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
 import { stillOpen } from './openWorkout';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
-import { dayText, endWorkout, readWorkout, setFocus } from './workout';
+import { dayText, endWorkout, nextHint, readWorkout, setFocus } from './workout';
 import type { Workout } from './workout';
 
 const NOW = at('2026-03-05 18:00');
@@ -17,6 +22,7 @@ const MINUTE = 60_000;
 let test: TestStore;
 let gymA: string;
 let id: string;
+let count = 0;
 
 const read = async (now = test.clock.now): Promise<Workout> => (await readWorkout(test.store, id, now, ZONE))!;
 const nextIds = async (): Promise<string[]> => (await read()).next.map(({ exerciseId }) => exerciseId);
@@ -64,6 +70,11 @@ beforeEach(async () => {
 });
 
 describe('what to do next', () => {
+  /** What they do: every exercise that is everywhere, at the gym. */
+  const usual = (date = '2026-02-20', ids = ['bench', 'raise', 'dip', 'fly', 'squat', 'pullUp', 'plank']) =>
+    earlier(date, async () => { for (const one of ids) await log(one); });
+  const newOne = async () => (await read()).next.find((one) => one.isNew);
+
   it('a push day offers push exercises and is labelled', async () => {
     await setFocus(test.store, id, 'push', NOW);
     const workout = await read();
@@ -74,7 +85,25 @@ describe('what to do next', () => {
     expect(dayText(await read())).toBe('Workout at Gym A');
   });
 
+  it('says why, by when its area was trained', async () => {
+    await usual('2026-02-27');
+    expect((await read()).next.map(({ reason }) => reason)).toEqual(['Chest, 6 days ago', 'Back, 6 days ago', 'Legs, 6 days ago']);
+    await setFocus(test.store, id, 'push', NOW);
+    await log('fly');
+    await log('raise');
+    await log('dip');
+    expect((await read()).next.map(({ exerciseId, reason }) => [exerciseId, reason])).toEqual([['bench', 'Chest, today']]);
+  });
+
+  it('names a part of the chest only as the reason', async () => {
+    await test.store.put('exercises', { id: 'Incline_Dumbbell_Press', name: 'Incline', kind: 'dumbbell', everywhere: 1, primary_muscles: '["chest"]' });
+    await usual('2026-02-21', ['Incline_Dumbbell_Press']);
+    for (const date of ['2026-02-24', '2026-02-26', '2026-02-28']) await usual(date, ['bench']);
+    expect((await read()).next[0]).toMatchObject({ exerciseId: 'Incline_Dumbbell_Press', reason: 'Upper chest, 12 days ago', isNew: false });
+  });
+
   it('an exercise hidden here is replaced', async () => {
+    await usual();
     await setFocus(test.store, id, 'push', NOW);
     const hidden = await test.store.hideAt('bench', null, gymA);
     expect(await nextIds()).toContain('fly');
@@ -83,22 +112,16 @@ describe('what to do next', () => {
     expect(await nextIds()).toContain('bench');
   });
 
-  it('says when the exercise was last done, not its muscle', async () => {
-    await earlier('2026-02-27', () => log('fly'));
-    await earlier('2026-03-03', () => log('bench'));
+  it('never repeats an exercise of this workout, also after midnight, when its muscles still count as trained today', async () => {
+    await usual();
     await setFocus(test.store, id, 'push', NOW);
-    await log('bench');
-    const { next } = await read();
-    expect(next.find(({ exerciseId }) => exerciseId === 'fly')).toMatchObject({ daysAgo: 6, muscles: 'Chest' });
-    expect(next.find(({ exerciseId }) => exerciseId === 'raise')).toMatchObject({ daysAgo: null });
-  });
-
-  it('never repeats an exercise of this workout, also after midnight', async () => {
     test.clock.now = at('2026-03-05 23:50');
     await log('bench');
+    const before = (await read()).next;
     test.clock.now = at('2026-03-06 00:10');
-    await setFocus(test.store, id, 'push', test.clock.now);
-    expect(await nextIds()).not.toContain('bench');
+    const { next } = await read();
+    expect(next.map(({ exerciseId }) => exerciseId)).toEqual(before.map(({ exerciseId }) => exerciseId));
+    expect(next.find(({ exerciseId }) => exerciseId === 'fly')?.reason).toBe('Chest, today');
   });
 
   it('offers the machine used last here, with its own name', async () => {
@@ -106,13 +129,20 @@ describe('what to do next', () => {
     await machine('new', 'press', 'Blue Press');
     await earlier('2026-02-20', () => log('press', { machineId: 'old' }));
     await earlier('2026-02-27', () => log('press', { machineId: 'new' }));
-    await test.store.hideAt('bench', null, gymA);
-    await test.store.hideAt('fly', null, gymA);
-    await setFocus(test.store, id, 'push', NOW);
     const press = async () => (await read()).next.find(({ exerciseId }) => exerciseId === 'press');
     expect(await press()).toMatchObject({ machineId: 'new', title: 'Blue Press', type: 'Press' });
     await test.store.hideAt('press', 'new', gymA);
     expect(await press()).toMatchObject({ machineId: 'old', title: 'Red Press' });
+  });
+
+  it('does not offer one whose machines are all at another gym', async () => {
+    const gymB = await addGym(test.store, 'Gym B', NOW);
+    await chooseGym(test.store, gymA, NOW);
+    await machine('b', 'press', 'Iso Press', gymB);
+    await earlier('2026-02-27', () => log('press', { machineId: 'b' }), gymB);
+    expect(await nextIds()).not.toContain('press');
+    await chooseGym(test.store, gymB, NOW);
+    expect(await nextIds()).toContain('press');
   });
 
   it('an exercise that is no longer on a machine does not show one', async () => {
@@ -127,8 +157,7 @@ describe('what to do next', () => {
     await chooseGym(test.store, gymA, NOW);
     await machine('a', 'press', 'Iso Press');
     await machine('b', 'press', 'Iso Press', gymB);
-    for (const other of ['bench', 'fly']) await test.store.hideAt(other, null, gymA);
-    await setFocus(test.store, id, 'push', NOW);
+    await usual('2026-02-20', ['squat']);
     expect((await read()).next.find(({ exerciseId }) => exerciseId === 'press'))
       .toMatchObject({ machineId: 'a', title: 'Iso Press', type: 'Press, at Gym A' });
     await log('press', { machineId: 'a' });
@@ -143,6 +172,193 @@ describe('what to do next', () => {
     expect(workout).toMatchObject({ gymId: null, gymName: null });
     expect(dayText(workout)).toBe('Push day');
     expect(workout.next.map(({ exerciseId }) => exerciseId).sort()).toEqual(['bench', 'dip', 'raise']);
+  });
+
+  describe('history without a gym, such as an imported one', () => {
+    /** Every exercise twice, at no gym, as FitNotes has it. The press is a machine that this gym is not known to have. */
+    const load = (ids: string[], dates = ['2026-02-13', '2026-02-20']) => importFitnotes(test.db, {
+      exercises: ids.map((name, i) => ({ id: i + 1, name, measure: 'reps' as const, sets: dates.length })),
+      sets: dates.flatMap((date, day) => ids.map((_, i) => ({ id: day * 100 + i, exerciseId: i + 1, date, weightLb: 100, reps: 8, seconds: null }))),
+      bodyWeights: [],
+    }, new Map(ids.map((id, i) => [i + 1, id])), ZONE);
+
+    it('gives ordinary picks at a gym, and says when it may not have one', async () => {
+      await load(['press', 'squat', 'pullUp']);
+      const { next } = await read();
+      expect(next.slice(0, 2)).toMatchObject([
+        { exerciseId: 'press', reason: 'Chest, 13 days ago', isNew: false, isHere: false, machineId: null },
+        { exerciseId: 'pullUp', reason: 'Back, 13 days ago', isNew: false, isHere: true },
+      ]);
+      expect(next.at(-1)).toMatchObject({ isNew: true });
+      // Logged here, it is here.
+      await earlier('2026-02-25', () => log('press'));
+      expect((await read()).next.find(({ exerciseId }) => exerciseId === 'press')).toMatchObject({ isHere: true, machineId: expect.any(String) });
+    });
+
+    it('not of what was marked as not here, nor at Home', async () => {
+      await load(['press']);
+      await test.store.hideAt('press', null, gymA);
+      expect(await nextIds()).not.toContain('press');
+      await chooseGym(test.store, HOME.id, NOW);
+      expect(await nextIds()).toEqual([]);
+    });
+
+    it('comes after what the gym has for the same muscle', async () => {
+      await load(['press', 'bench']);
+      expect((await nextIds()).slice(0, 2)).toEqual(['bench', 'press']);
+    });
+
+    it.each([null, 'push', 'pull', 'legs', 'upper', 'arms', 'core', 'full'] as const)('gives three at a new gym for %s, from the library', async (focus) => {
+      const db = openNodeDb();
+      await migrate(db);
+      test = { ...test, db, store: createStore(db, { now: () => test.clock.now, newId: () => `new-${++count}` }) };
+      await test.store.seedLibrary();
+      gymA = await addGym(test.store, 'New Gym', NOW);
+      id = await startWorkout(test.store, NOW, ZONE);
+      const usual = [
+        'Machine_Bench_Press', 'Leverage_Incline_Chest_Press', 'Wide-Grip_Lat_Pulldown', 'Seated_Cable_Rows', 'Leg_Press', 'Lying_Leg_Curls', 'Leg_Extensions',
+        'Machine_Shoulder_Military_Press', 'Machine_Lateral_Raise', 'Reverse_Machine_Flyes', 'Triceps_Pushdown', 'Machine_Bicep_Curl', 'Dumbbell_Bicep_Curl',
+        'Standing_Calf_Raises', 'Crunches', 'Hanging_Leg_Raise', 'Hyperextensions_Back_Extensions',
+      ];
+      await load(usual);
+      await setFocus(test.store, id, focus, NOW);
+      const { next } = await read();
+      expect(next).toHaveLength(3);
+      for (const one of next) expect(one).toMatchObject({ isNew: false, exerciseId: expect.toBeOneOf(usual) });
+      const kinds = new Map((await test.store.list<{ id: string; kind: string }>('exercises')).map((one) => [one.id, one.kind]));
+      for (const one of next) expect(one.isHere, one.exerciseId).toBe(!['machine', 'cable'].includes(kinds.get(one.exerciseId)!));
+    });
+  });
+
+  it('says when it is new, and when the gym may not have it', () => {
+    const hint = (isNew: boolean, isHere: boolean) => nextHint({ isNew, isHere });
+    expect([hint(false, true), hint(true, true), hint(true, false), hint(false, false)])
+      .toEqual([undefined, 'New', 'New, if your gym has it', 'If your gym has it']);
+  });
+
+  describe('what is only done at Home', () => {
+    beforeEach(async () => {
+      await usual('2026-02-24', ['squat']);
+      await chooseGym(test.store, HOME.id, NOW);
+      await chooseGym(test.store, gymA, NOW);
+      await tick(test.store, { exerciseId: 'pullUp', machineId: null }, HOME.id);
+      await earlier('2026-02-20', () => log('pullUp'), HOME.id);
+    });
+
+    it('is not offered at a gym, but at Home', async () => {
+      expect(await nextIds()).not.toContain('pullUp');
+      await chooseGym(test.store, HOME.id, NOW);
+      expect(await nextIds()).toEqual(['pullUp']);
+    });
+
+    it('is, once it was done at a gym or put on its list', async () => {
+      await tick(test.store, { exerciseId: 'pullUp', machineId: null }, gymA);
+      expect(await nextIds()).toContain('pullUp');
+      await test.store.remove('exercise_gyms', `eg|pullUp|${gymA}`);
+      expect(await nextIds()).not.toContain('pullUp');
+      const gymB = await addGym(test.store, 'Gym B', NOW);
+      await chooseGym(test.store, gymA, NOW);
+      await earlier('2026-02-21', () => log('pullUp'), gymB);
+      expect(await nextIds()).toContain('pullUp');
+    });
+
+    it('is not when it was imported, made by them, or New', async () => {
+      await test.store.put('exercises', { id: 'hang', name: 'hang', kind: 'bodyweight', custom: 1, everywhere: 1, primary_muscles: '["forearms"]' });
+      await tick(test.store, { exerciseId: 'hang', machineId: null }, HOME.id);
+      await test.store.put('workouts', { id: 'fn-w', gym_id: null, date: '2026-02-20', started_at: 0, ended_at: 0 });
+      await test.store.put('sets', { id: 'fn-set', workout_id: 'fn-w', exercise_id: 'hang', position: 0, reps: 8, weight: 0, unit: 'lb' });
+      // On Home's list, and not done yet.
+      await tick(test.store, { exerciseId: 'plank', machineId: null }, HOME.id);
+      for (const focus of [null, 'pull', 'arms', 'core'] as const) {
+        await setFocus(test.store, id, focus, NOW);
+        const ids = await nextIds();
+        for (const one of ['hang', 'plank', 'pullUp']) expect(ids).not.toContain(one);
+      }
+    });
+  });
+
+  it('a free weight ticked in the list of the gym counts as added', async () => {
+    await usual('2026-02-24', ['squat']);
+    expect(await nextIds()).not.toContain('dip');
+    await tick(test.store, { exerciseId: 'dip', machineId: null }, gymA);
+    expect((await read()).next).toContainEqual(expect.objectContaining({ exerciseId: 'dip', isNew: false }));
+  });
+
+
+  describe('New', () => {
+    beforeEach(async () => {
+      const add = (key: string, kind: string, common: number, muscle = 'calves') => test.store.put('exercises', {
+        id: key, name: key, kind, common, everywhere: kind === 'machine' ? 0 : 1, primary_muscles: JSON.stringify([muscle]),
+      });
+      await add('calfMachine', 'machine', 10);
+      await add('calfRaise', 'dumbbell', 11);
+      await add('curl', 'dumbbell', 12, 'biceps');
+      // Their own ids tell which part of the shoulders and the chest these work.
+      for (const [key, muscle] of [['Incline_Dumbbell_Press', 'chest'], ['Side_Lateral_Raise', 'shoulders'], ['Face_Pull', 'shoulders']]) await add(key, 'dumbbell', 20, muscle);
+      await usual('2026-02-20', ['bench', 'raise', 'dip', 'squat', 'pullUp', 'plank', 'curl', 'Incline_Dumbbell_Press', 'Side_Lateral_Raise', 'Face_Pull']);
+    });
+
+    it('is last, and can be a machine that this gym is not known to have', async () => {
+      const { next } = await read();
+      expect(next).toHaveLength(3);
+      expect(next.map(({ isNew }) => isNew)).toEqual([false, false, true]);
+      expect(next[2]).toEqual({
+        exerciseId: 'calfMachine', machineId: null, title: 'calfMachine', type: null, reason: 'Calves, not done yet', isNew: true, isHere: false,
+      });
+    });
+
+    it('"Not at this gym" leads to the next one, and Undo back', async () => {
+      const hidden = await test.store.hideAt('calfMachine', null, gymA);
+      expect(await newOne()).toMatchObject({ exerciseId: 'calfRaise', isHere: true });
+      const all = await test.store.hideAt('calfRaise', null, gymA);
+      expect(await newOne()).toBeUndefined();
+      expect((await read()).next).toHaveLength(3);
+      await test.store.undoHide(all);
+      await test.store.undoHide(hidden);
+      expect(await newOne()).toMatchObject({ exerciseId: 'calfMachine' });
+    });
+
+    it('logged, it is at this gym, and there is no other new one in this workout', async () => {
+      await test.store.remove('sets', (await test.store.everySetOf('curl'))[0].id);
+      const first = (await newOne())!;
+      await log(first.exerciseId);
+      const { next } = await read();
+      expect(next).toHaveLength(3);
+      expect(next.some(({ isNew }) => isNew)).toBe(false);
+      expect((await test.store.availableAt(gymA)).map((one) => one.id)).toContain(first.exerciseId);
+      await endWorkout(test.store, id, test.clock.now);
+      test.clock.now = at('2026-03-20 18:00');
+      id = await startWorkout(test.store, test.clock.now, ZONE);
+      expect(await newOne()).toBeDefined();
+      expect((await newOne())!.exerciseId).not.toBe(first.exerciseId);
+      await test.store.hideAt((await newOne())!.exerciseId, null, gymA);
+      await setFocus(test.store, id, first.exerciseId === 'curl' ? 'arms' : 'legs', test.clock.now);
+      expect((await read()).next).toContainEqual(expect.objectContaining({ exerciseId: first.exerciseId, isNew: false }));
+    });
+
+    it('takes turns from one workout to the next, and stays the same in one, also after a restart and midnight', async () => {
+      await test.store.remove('sets', (await test.store.everySetOf('curl'))[0].id);
+      const first = (await newOne())!.exerciseId;
+      await log('bench');
+      const restarted = createStore(test.db, { now: () => test.clock.now, newId: () => 'other' });
+      expect((await readWorkout(restarted, id, at('2026-03-06 00:10'), ZONE))!.next.at(-1)).toMatchObject({ exerciseId: first, isNew: true });
+      await endWorkout(test.store, id, test.clock.now);
+      id = await startWorkout(test.store, test.clock.now + MINUTE, ZONE);
+      expect((await newOne())!.exerciseId).not.toBe(first);
+      expect([first, (await newOne())!.exerciseId].sort()).toEqual(['calfMachine', 'curl']);
+    });
+
+    it('is not one that was put on the list by hand, which is an ordinary one', async () => {
+      await tick(test.store, { exerciseId: 'calfMachine', machineId: null }, gymA);
+      await setFocus(test.store, id, 'legs', NOW);
+      expect((await read()).next.map(({ exerciseId, isNew }) => [exerciseId, isNew])).toEqual([['squat', false], ['calfMachine', false]]);
+    });
+
+    it('is not there at Home', async () => {
+      await chooseGym(test.store, HOME.id, NOW);
+      await tick(test.store, { exerciseId: 'bench', machineId: null }, HOME.id);
+      expect((await read()).next).toMatchObject([{ exerciseId: 'bench', isNew: false }]);
+    });
   });
 });
 

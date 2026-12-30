@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDays } from './dates';
 import {
-  comebackTarget, nextAfterGuess, nextPlanned, shareMuscle, suggestHold, suggestSets, type PastSession, type SuggestInput,
+  comebackTarget, loadable, nextAfterGuess, nextPlanned, shareMuscle, suggestHold, suggestSets, type PastSession, type SuggestInput,
 } from './suggest';
 import type { LocalDate } from './types';
 
@@ -648,5 +648,130 @@ describe('suggestHold', () => {
   it('ignores holds of 0 seconds', () => {
     expect(after([0, 30], 3).seconds).toBe(35);
     expect(after([0], 3)).toMatchObject({ seconds: null, mode: 'none' });
+  });
+});
+
+describe('a bar that not every weight can be made with', () => {
+  const bar = { minWeight: 22, pair: 5 };
+  const on = (sets: Set[], more: Partial<SuggestInput> = {}, today: LocalDate = '2026-07-05') =>
+    go([s('2026-07-02', ...sets)], today, { ...bar, ...more }).sets.map(({ weight, reps }) => [weight, reps]);
+
+  it('gives the nearest weight that plates in pairs make', () => {
+    expect(on([[50, 8], [48, 8], [22, 8]])).toEqual([[52, 8], [47, 8], [22, 8]]);
+  });
+
+  it('gives the lighter one in a tie', () => {
+    expect(on([[49.5, 8]])).toEqual([[47, 9]]);
+  });
+
+  it('goes a step up to one that fits, and to the next one when that would be the same', () => {
+    expect(on([[50, 12]])).toEqual([[57, 8]]);
+    expect(on([[52, 12]])).toEqual([[57, 8]]);
+    expect(on([[52, 12]], { step: 7.5 })).toEqual([[57, 8]]);
+  });
+
+  it('is never heavier after a break', () => {
+    // 11.4 less a tenth is 10.26, for which 11.5 would be the nearest.
+    expect(on([[11.4, 8]], { minWeight: 9, pair: 2.5, step: 2.5 }, '2026-08-15')).toEqual([[9, 8]]);
+    expect(on([[50, 8]], {}, '2026-08-15')).toEqual([[47, 8]]);
+  });
+
+  it('goes straight from the exact lighter weight to the nearest that fits', () => {
+    const after = (weight: number) => on([[weight, 8]], {}, '2026-08-15')[0][0];
+    expect([27, 32, 37, 42].map(after)).toEqual([22, 27, 32, 37]);
+    // In kg, 26.5 less a tenth is 23.85.
+    expect(on([[26.5, 8]], { minWeight: 9, pair: 2.5, step: 2.5 }, '2026-08-15')).toEqual([[24, 8]]);
+    // Where the weights fit the step, it is rounded to that as before: 67.5 to 70.
+    expect(on([[75, 8]], { minWeight: 45 }, '2026-08-15')).toEqual([[70, 8]]);
+  });
+
+  it('goes straight from a weight in the other unit to the nearest that fits', () => {
+    const LB = 2.20462262;
+    const from = (weight: number, more: Partial<SuggestInput> = {}) => {
+      const sets = [{ weight, reps: 8, suggestedReps: null, converted: true as const }];
+      return go([{ date: '2026-07-02', sets }], '2026-07-20', { ...bar, ...more }).sets[0].weight;
+    };
+    expect([17.5, 20].map((kg) => from(kg * LB))).toEqual([37, 42]);
+    const kg = { minWeight: 9, pair: 2.5, step: 2.5 };
+    expect(from(45 / LB, kg)).toBe(21.5);
+    // A bar of 35 lb alone, which is 15.88 kg and counts as 16.
+    expect(from(35 / LB, { ...kg, minWeight: 16 })).toBe(16);
+    expect(from(100 / LB, { ...kg, minWeight: 20 })).toBe(45);
+    expect(loadable({ weight: 20 * LB, reps: 8, suggestedReps: null, converted: true }, { ...bar, step: 5 }).weight).toBe(42);
+  });
+
+  it('builds back up to no more than the weight that fits for before the break', () => {
+    const history = [s('2026-01-01', [53, 8]), s('2026-03-01', [47, 8, 8])];
+    expect(go(history, '2026-03-04', bar)).toMatchObject({ mode: 'comeback', sets: [{ weight: 52, reps: 8 }] });
+    history.push(s('2026-03-04', [52, 8, 8]));
+    expect(go(history, '2026-03-07', bar)).toMatchObject({ mode: 'progress', sets: [{ weight: 52, reps: 9 }] });
+  });
+
+  it('asks for the reps of last time when only the bar makes it heavier', () => {
+    expect(on([[50, 8]])).toEqual([[52, 8]]);
+    expect(on([[48, 8]])).toEqual([[47, 9]]);
+    // A real step up, and a comeback with too few reps, are as usual.
+    expect(on([[50, 12]])).toEqual([[57, 8]]);
+    const history = [s('2026-01-01', [72, 8]), s('2026-03-01', [50, 6, 8])];
+    expect(go(history, '2026-03-04', bar)).toMatchObject({ mode: 'comeback', sets: [{ weight: 52, reps: 8 }] });
+    // 45 kg in lb is a little less than 99.25, which is only from the converting.
+    const sets = [{ weight: 99.208, reps: 8, suggestedReps: null, converted: true as const }];
+    expect(go([{ date: '2026-07-02', sets }], '2026-07-05', { minWeight: 19.25, pair: 5 }).sets).toEqual([{ weight: 99.25, reps: 9 }]);
+  });
+
+  it('asks for one more rep when the weight that fits was suggested and the old one was done again', () => {
+    const history = [s('2026-07-02', [50, 8])];
+    const asked: number[][] = [];
+    for (const day of ['2026-07-05', '2026-07-08', '2026-07-11', '2026-07-14', '2026-07-17', '2026-07-20']) {
+      const { weight, reps } = go(history, day, bar).sets[0];
+      asked.push([weight, reps]);
+      history.push(s(day, [50, reps, reps]));
+    }
+    expect(asked).toEqual([[52, 8], [52, 9], [52, 10], [52, 11], [52, 12], [57, 8]]);
+    // Without a suggestion the same weight twice says nothing.
+    expect(go([s('2026-07-02', [50, 8]), s('2026-07-05', [50, 8])], '2026-07-08', bar).sets).toEqual([{ weight: 52, reps: 8 }]);
+  });
+
+  it('never swings, stalls or leaves the bar in 60 sessions', () => {
+    for (const { first, most } of [{ first: 50, most: Infinity }, { first: 48, most: Infinity }, { first: 50, most: 90 }]) {
+      const history = [s('2026-01-01', [first, 8])];
+      const weights: number[] = [];
+      for (let i = 1; i <= 60; i++) {
+        const date = addDays('2026-01-01', i * 4);
+        const { weight, reps } = go(history, date, bar).sets[0];
+        weights.push(weight);
+        // Reps fall as it gets near the most that can be lifted.
+        const done = Math.max(1, Math.min(reps, Math.floor(30 * (most / weight - 1))));
+        history.push(s(date, [weight, done, reps]));
+      }
+      expect(weights.every((weight) => (weight - 22) % 5 === 0)).toBe(true);
+      expect(weights).toEqual([...weights].sort((a, b) => a - b));
+      // Five sessions for each weight, until it is the most that goes 12 times.
+      const steps = new Set(weights).size;
+      if (most === Infinity) expect(steps).toBeGreaterThanOrEqual(12);
+      else expect(weights.at(-1)).toBe(67);
+    }
+  });
+
+  it('leaves a weight below the bar as it is', () => {
+    expect(on([[20, 8]])).toEqual([[20, 9]]);
+  });
+
+  it('changes nothing where the weights fit', () => {
+    for (const weight of [45, 95, 100, 135, 185]) {
+      for (const reps of [6, 12]) {
+        for (const today of ['2026-07-05', '2026-07-20', '2026-08-15', '2026-12-01']) {
+          const history = [s('2026-07-02', [weight, reps], [95, 10])];
+          expect(go(history, today, { minWeight: 45, pair: 5 })).toEqual(go(history, today, { minWeight: 45 }));
+        }
+      }
+    }
+  });
+
+  it('holds for the sets that follow', () => {
+    const planned = [{ weight: 52, reps: 9 }, { weight: 52, reps: 8 }];
+    expect(nextPlanned(planned, [{ weight: 48, reps: 9 }], 22, 5)).toEqual({ weight: 47, reps: 8 });
+    expect(nextPlanned(planned, [{ weight: 52, reps: 9 }, { weight: 50, reps: 7 }], 22, 5)).toEqual({ weight: 52, reps: 7 });
+    expect(nextPlanned(planned, [{ weight: 48, reps: 9 }], 22)).toEqual({ weight: 48, reps: 8 });
   });
 });

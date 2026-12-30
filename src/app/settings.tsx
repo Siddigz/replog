@@ -16,9 +16,10 @@ import { Failure, Start } from '../ui/Start';
 import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
+import { UpdateCard } from '../ui/UpdateSheet';
 import { listGyms } from '../view/gyms';
 
-/** Only the gyms and the reminders so far. */
+/** Only the gyms, the reminders and the updates so far. */
 export default function Settings() {
   const app = useApp();
   const go = useGo();
@@ -42,11 +43,13 @@ export default function Settings() {
           <Row title="Add a gym" onPress={() => setAdding(true)} />
         </RowCard>
         <ReminderSettings onFailed={() => setMessage({ text: 'That was not saved. Try again.' })} />
+        <UpdateCard />
         <Text colour="quiet" style={styles.later}>The other settings are not ready yet.</Text>
       </Screen>
       <NewGymSheet
         open={isAdding} onClose={() => setAdding(false)}
         onFailedLate={(name) => setMessage({ text: `${name} was not saved. Try again.` })}
+        onPlace={(text) => setMessage({ text })}
       />
       <Toast message={isAdding ? null : message} onDone={() => setMessage(null)} />
     </>

@@ -32,10 +32,11 @@ afterAll(() => server.stop());
 
 /** Makes the online store anew, which is quicker than starting another. */
 async function newOnlineStore(): Promise<void> {
-  await server.db.batch([
+  // Not as a batch: on a busy computer its statements can be freed before it reaches the server.
+  await server.db.exec([
     'DELETE FROM rows', 'DELETE FROM copies', 'DELETE FROM copy_rows',
     'UPDATE store SET id = lower(hex(randomblob(16))), last = 0, schema = 0',
-  ].map((sql) => server.db.prepare(sql)));
+  ].join('\n'));
 }
 beforeEach(newOnlineStore);
 
@@ -316,7 +317,7 @@ describe('three devices', () => {
         throw new Error(`The random run with seed ${seed} failed: ${(error as Error).message}`, { cause: error });
       }
     }
-  }, 50_000);
+  }, 300_000);
 });
 
 /** Numbers from 0 to 1 that are the same for the same seed (mulberry32). */

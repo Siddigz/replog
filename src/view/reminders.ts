@@ -1,13 +1,14 @@
 // The gym reminders: what each one says, and when. The phone shows them while the app is closed.
 import { addDays, daysBetween, mondayOf, toLocal } from '../core/dates';
-import { groupRest } from '../core/groups';
-import type { Group } from '../core/groups';
+import { suggestNext } from '../core/next';
 import { remindersByDay, usualTime } from '../core/reminders';
 import type { DayReminder } from '../core/reminders';
 import type { LocalDate } from '../core/types';
 import type { Db } from '../data/db';
 import type { Store } from '../data/store';
-import { dateText } from './names';
+import { currentGym, listGyms } from './gyms';
+import { capital, dateText } from './names';
+import { readNextStart } from './next';
 import { settings } from './settings';
 
 export interface ReminderText { title: string; text: string }
@@ -35,15 +36,26 @@ export interface ReminderPlan {
 }
 
 const RECENT_STARTS = 15;
-const BEGINNING: LocalDate = '0000-01-01';
+/** After this many days off everything has rested, so what comes first hardly changes, and is not worked out again. */
+const ALL_RESTED = 14;
 
-/** The only place where the reminders ask what to train. */
-async function dueText(store: Store, today: LocalDate): Promise<string> {
-  const [all, done] = await Promise.all([store.candidates(), store.done(BEGINNING)]);
-  if (done.length === 0) return '';
-  const [{ group }] = groupRest(all, done, today);
-  const one: Group[] = ['Back', 'Chest'];
-  return `${group} ${one.includes(group) ? 'is' : 'are'} due.`;
+/** Gives what to train on a day, as Do next would show it first at the chosen gym. The only place where the reminders ask that. */
+async function readDue(store: Store): Promise<(date: LocalDate) => string> {
+  const start = await readNextStart(store, await currentGym(store, await listGyms(store)));
+  const last = start.done.at(-1)?.date;
+  if (last === undefined) return () => '';
+  const texts = new Map<LocalDate, string>();
+  return (date) => {
+    const rested = addDays(last, ALL_RESTED);
+    const day = date > rested ? rested : date;
+    let text = texts.get(day);
+    if (text === undefined) {
+      const [first] = suggestNext({ ...start, started: day, today: day });
+      text = first ? `${capital(first.target)} ${/[^s]$/.test(first.target) ? 'is' : 'are'} due.` : '';
+      texts.set(day, text);
+    }
+    return text;
+  };
 }
 
 export async function readReminderPlan(
@@ -52,7 +64,7 @@ export async function readReminderPlan(
   const { get } = settings(store);
   const today = toLocal(now, timeZone);
   const [starts, open, due, isOn, weeklyGoal, daysOff, fixedMinute] = await Promise.all([
-    store.workoutStarts(), store.openWorkout(), dueText(store, today.date), get('remind'), get('weeklyGoal'), get('daysOff'), get('fixedMinute'),
+    store.workoutStarts(), store.openWorkout(), readDue(store), get('remind'), get('weeklyGoal'), get('daysOff'), get('fixedMinute'),
   ]);
   const own = starts.filter(({ imported }) => !imported).slice(-RECENT_STARTS);
   const usual = usualTime(own.map((start) => toLocal(start.started_at, timeZone).minute));
@@ -74,9 +86,9 @@ export async function readReminderPlan(
     days: days.map(({ date, minute, forDate, isDue, isPlanned, ...why }) => ({
       date, minute, isDue, isPlanned, isEvening: forDate > date, quietUntil: addDays(mondayOf(forDate), 7),
       title: forDate === date ? 'Gym today?' : isMorning ? 'Gym tomorrow morning?' : 'Gym tomorrow?',
-      text: `${whyText(why, Math.max(0, daysBetween(last, date)))} ${due}`,
+      text: `${whyText(why, Math.max(0, daysBetween(last, date)))} ${due(forDate)}`.trimEnd(),
     })),
-    once: { title: 'Time to head to the gym', text: due },
+    once: { title: 'Time to head to the gym', text: due(today.date) },
     busyAt: begun.length === 0 ? null : Math.max(...begun, ...logged),
   };
 }

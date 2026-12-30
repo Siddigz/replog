@@ -9,9 +9,11 @@ replog-export-*
 .expo
 expo-env.d.ts
 /android/
+/modules/*/android/build/
 /.gradle-home/
 /.android-home/
 *.apk
+*.apk.sha256
 # The signing key stays on this computer
 /keys/
 *.keystore

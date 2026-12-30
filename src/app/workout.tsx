@@ -24,8 +24,7 @@ import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
 import { noGymText, wordsAt } from '../view/gyms';
-import { agoText } from '../view/names';
-import { dayText, endWorkout, minutesSince, readWorkout, setFocus } from '../view/workout';
+import { dayText, endWorkout, minutesSince, nextHint, readWorkout, setFocus } from '../view/workout';
 import type { NextExercise, Workout } from '../view/workout';
 
 const DAYS: { key: Focus | 'any' | 'more'; text: string }[] = [
@@ -104,21 +103,19 @@ export default function WorkoutScreen() {
             />
           )}
           <View style={styles.list}>
-            {next.map((one) => {
-              const ago = agoText(one.daysAgo, 'Not done yet');
-              return (
-                <ExerciseRow
-                  key={one.exerciseId} exerciseId={one.exerciseId} title={one.title}
-                  lines={one.type ? [one.type, `${one.muscles}, ${ago.toLowerCase()}`] : [one.muscles, ago]}
-                  onPress={() => open(one)}
-                  onLongPress={gymId === null ? undefined : () => {
-                    canHide.current = true;
-                    setHeld(one);
-                    setSheet('hide');
-                  }}
-                />
-              );
-            })}
+            {next.map((one) => (
+              <ExerciseRow
+                key={one.exerciseId} exerciseId={one.exerciseId} title={one.title} large
+                lines={one.type ? [one.type, one.reason] : [one.reason]}
+                hint={nextHint(one)}
+                onPress={() => open(one)}
+                onLongPress={gymId === null ? undefined : () => {
+                  canHide.current = true;
+                  setHeld(one);
+                  setSheet('hide');
+                }}
+              />
+            ))}
             {next.length === 0 && !isHomeEmpty && <Text colour="quiet">Nothing left to suggest{focus && ' for today’s focus'}.</Text>}
             {next.length === 0 && isHome(gymId) && (
               <Button kind="main" text="Choose what you do at home" onPress={() => { void go({ pathname: '/gym/[id]', params: { id: HOME.id } }); }} />

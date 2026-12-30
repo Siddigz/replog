@@ -9,6 +9,9 @@ consistently and lifting heavier over time.
 | iPhone | Web app for now; the same code can become an iPhone app later | iPhone app now: free installs expire after 7 days, and the paid account is US$99 a year |
 | Suggested weights | Only the heaviest set goes up; lighter after a long break | Raising every set: lighter sets are mostly warm-up. AI: simple rules are enough and work offline |
 | Which gym | Checks location once when the app opens | Tracking in the background: more battery and permissions for little gain |
+| Asking for the location | When a gym's place is saved | When the app opens: a question before it is clear what it is for |
+| Reading the location | Android's own service, once | Google's: not needed for one reading |
+| A gym or Home chosen by hand | Stays until the next arrival | The location always wins: it would undo a choice at every opening |
 | Another gym chosen mid-workout | The whole workout moves, and what it added to the first gym is taken back | Moving only what comes next: one machine's history would be split between two gyms |
 | Hidden or taken back at a gym, but used there on another phone | A set logged after that brings it back | The last change always wins: the other phone's set would be out of sight |
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
@@ -21,6 +24,11 @@ consistently and lifting heavier over time.
 | Overlapping saves | One at a time, in a queue | Letting them mix: a double tap could make two machines, and a failed sync could undo a logged set |
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
 | Android's own backup | Off | On: the data would also go to a Google account, outside the owner's own store |
+| Updates of the app | It installs new versions itself, from its releases on GitHub | A server of its own: one more thing to run. Expo's updates: they cannot change the native parts, and need a server or an account. An app store: this is for one person |
+| When an update is installed | Only after a tap on "Close and update", and never during a workout | By itself: Android closes the app for it |
+| Checking for updates | Once a day on Wi-Fi, and at once with a button | On mobile data too: a download is about 40 MB, so there it needs a tap |
+| Trust in a download | Must match the release's checksum, app and version, and Android refuses another signing key | Trusting the address alone: a download that was cut off or mixed up would only fail at the end |
+| Version numbers | One whole number, in `app.json` | A name such as 1.2.0 beside it: two numbers to keep in step |
 | Records | Separate for each machine | One for all: a big number on an easy machine hides progress on a harder one |
 | Pictures | Everkinetic's free drawings (CC BY-SA 4.0), recoloured with the main muscle in red | Own photos: not wanted in the app. Other sites' drawings: not free to use. Videos: large |
 | Look | Dark slate with gym plates as the theme | Bright or neon styles: tiring in a gym |
@@ -30,7 +38,15 @@ consistently and lifting heavier over time.
 | Tapping the body figure | Counts for the closest muscle | Only an exact hit: some muscles are smaller than a fingertip |
 | Muscle groups | Five on screen, tracked one by one underneath | Biceps and triceps apart: too much to read. Tracking only five: a triceps day would count for biceps |
 | Today's focus | Optional buttons such as Push, Pull and Legs | Saved routines: setup to keep up to date, and machines differ between gyms |
-| Days on a suggestion | Since that exercise was done | Since its muscle was trained: the plates above already show that |
+| Days on a suggestion | Since the muscles it was picked for were trained, as the reason for it | Since that exercise was done: it did not say why it was offered |
+| What to suggest | What the owner does or added, for the muscles that rested longest for what is usual | Everything the gym has: it offered exercises never done. Only days of rest: small muscles came before chest and back |
+| Muscles that are due | Chosen first once past their usual days, though a card for chest, back, legs or shoulders stays above an arm | The score alone: the lower back never came up in eight weeks |
+| Something new | One of the three, whenever nothing they do trains a muscle or a part of one | A list of new exercises: more to read. Once a week: a gap would stay longer |
+| New at a gym | Also what the gym is not known to have, saying so | Only what it is known to have: machines never used there would never come up |
+| Upper chest, rear shoulders and the like | Used for choosing, and named only in the reason | As muscles of their own: too specific to read everywhere |
+| Small muscles | Near the end of a workout, one at a time | Whatever is most overdue: curls and crunches pushed out chest and back |
+| History without a gym | Suggested at every gym, with "If your gym has it" for a machine | Only what the gym is known to have: after an import almost nothing was left |
+| Ranking the suggestions | Fixed rules | A learned model: too little history yet. A small one may replace the ranking later, only if it does better than these rules |
 | Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |
 | Training at home | A place beside the gyms that starts empty and has only what is added there | A gym with every free weight on: it would suggest a barbell at home. No place at all: the same |
 | What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |
@@ -48,11 +64,13 @@ consistently and lifting heavier over time.
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
 | Weight and reps | Always at the same place, right above Log set; only the sets above them scroll | Scrolling with the rest: after many sets they would be out of sight |
 | Weight of a machine without plates | When older sets did not include it, it is added to those sets once, with Undo | Adding it each time they are read: it went wrong when machines were joined or a workout moved, and was missing from exports |
-| Weight of a bar | Always 45 lb (20 kg), or 20 lb for an EZ bar | A setting: it never differs, and it was one more line to read |
+| Weight of a bar | Always 45 lb (20 kg). Only an EZ bar has a setting, 20 lb at first, since those weigh 14 to 31 lb | A setting for each: other bars do not differ, and it was one more line to read |
+| A suggested weight that the bar cannot make | The nearest one it can, such as 47 or 52 lb with a bar of 22 | The weight as it is: the plates would make something else |
 | Settings entered before the first set | The machine from FitNotes is still offered after that set, and gets those settings | Making no offer: the old sets would stay apart |
 | Searching at a gym | What other gyms have comes last, under its own heading | Hiding it: a machine that is new at this gym would seem to be missing |
 | Several muscles chosen in Find | Exercises that work all of them, mostly or a little. If none do, those that work some | Any of them at once: a longer list than for one muscle |
-| Muscle buttons | All 17 in sight, in the order of the plates | One row to scroll: most of them went unnoticed |
+| Muscle buttons | Six groups, the most used first. One opens at a time, right under its row on the same background as its button | All 17 in sight: too much at once. One row to scroll: most went unnoticed. A small point at the button: easy to miss |
+| Muscles that no exercise works together | Hidden once something is chosen, worked out from the exercises. In a row that still has buttons their places stay empty, and an empty row goes | Closing every gap: buttons would change places. Keeping empty rows: a blank band above the only button left |
 | Opening an exercise without a workout | Asks to start one | Starting it at once: just looking would count as a workout |
 | Exercise settings | Each change is saved at once | A Save button: one more tap, and changes lost when it is forgotten |
 | Kind of an exercise | Fixed after its first set | Always free: machines have their own history and barbells do not, so sets would be out of sight |

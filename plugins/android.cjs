@@ -1,7 +1,5 @@
 // Settings of the generated Android project that app.json has no words for.
-const { mkdirSync, writeFileSync } = require('node:fs');
-const { join } = require('node:path');
-const { withAndroidStyles, withDangerousMod, withGradleProperties } = require('expo/config-plugins');
+const { withAndroidStyles, withGradleProperties } = require('expo/config-plugins');
 
 const BACKGROUND = '#1B2027';
 
@@ -36,16 +34,7 @@ const withDarkStart = (config) => withAndroidStyles(config, (c) => {
   return c;
 });
 
-// The app itself never goes online yet. A debug build must, since it gets its code from the computer, so this
-// cannot be among the blocked permissions in app.json.
-const withoutInternet = (config) => withDangerousMod(config, ['android', (c) => {
-  const folder = join(c.modRequest.platformProjectRoot, 'app/src/release');
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, 'AndroidManifest.xml'), `<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
-  <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
-</manifest>
-`);
-  return c;
-}]);
+// The number in app.json is the only one: it is also the name of the version.
+const withVersion = (config) => ({ ...config, version: String(config.android.versionCode) });
 
-module.exports = (config) => withoutInternet(withDarkStart(withProperties(config)));
+module.exports = (config) => withDarkStart(withProperties(withVersion(config)));

@@ -451,6 +451,7 @@ const pictures: Record<string, {
   'Goblet_Squat': { start: 'pile-squat-with-dumbbell-1', end: 'pile-squat-with-dumbbell-2', list: 'pile-squat-with-dumbbell-2-list' },
   'Dumbbell_Lunges': { start: 'dumbbell-lunges-1', end: 'dumbbell-lunges-2', list: 'dumbbell-lunges-2-list' },
   'Hyperextensions_Back_Extensions': { start: 'hyperextensions-2', end: 'hyperextensions-1', list: 'hyperextensions-2-list' },
+  'Machine_Back_Extension': { start: 'hyperextensions-2', end: 'hyperextensions-1', list: 'hyperextensions-2-list' },
   'Ab_Crunch_Machine': { start: 'seated-ab-crunch-with-cable-1', end: 'seated-ab-crunch-with-cable-2', list: 'seated-ab-crunch-with-cable-2-list' },
   'Cable_Crunch': { start: 'seated-ab-crunch-with-cable-1', end: 'seated-ab-crunch-with-cable-2', list: 'seated-ab-crunch-with-cable-2-list' },
   'Incline_Dumbbell_Curl': { start: 'seated-bicep-curl-with-dumbbell-1', end: 'seated-bicep-curl-with-dumbbell-2', list: 'seated-bicep-curl-with-dumbbell-2-list' },

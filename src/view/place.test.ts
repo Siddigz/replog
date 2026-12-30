@@ -216,6 +216,77 @@ describe('moving a workout in progress', () => {
       expect(await has(gym)).toContain('row');
     });
 
+    describe.each(['a tick', 'a logged set'])('that has a machine at the gym from %s', (from) => {
+      beforeEach(async () => {
+        await test.store.put('machines', { id: 'm', exercise_id: 'row', name: 'Seated Row' });
+        if (from === 'a tick') await tick(test.store, of('row', 'm'), gym);
+        else {
+          await test.store.put('workouts', { id: 'old', gym_id: gym, date: '2026-03-01', started_at: NOW - 1000, ended_at: NOW - 500 });
+          await log('old', 'row', { machineId: 'm' });
+        }
+        await startWorkout(test.store, NOW, ZONE);
+        await make('Cable Row', 'cable');
+      });
+
+      it('any number of times', async () => {
+        for (let times = 0; times < 2; times += 1) {
+          await move(gym);
+          expect(await has(HOME.id)).toEqual([]);
+          expect(await has(gym)).toContain('row');
+          await move(HOME.id);
+          expect(await has(HOME.id)).toEqual(['row']);
+          expect(await test.store.machinesAt('row', gym)).toMatchObject([{ id: 'm' }]);
+        }
+      });
+
+      it('also when it was taken off the list of the gym', async () => {
+        await move(gym);
+        await test.store.hideAt('row', 'm', gym);
+        await move(HOME.id);
+        expect(await has(HOME.id)).toEqual(['row']);
+        expect(await has(gym)).not.toContain('row');
+        await move(gym);
+        await move(HOME.id);
+        expect(await has(HOME.id)).toEqual(['row']);
+        expect(await has(gym)).not.toContain('row');
+      });
+    });
+
+    it('and logged, when its machine was deleted at the gym', async () => {
+      const workoutId = await startWorkout(test.store, NOW, ZONE);
+      const id = await make('Towel Row', 'cable');
+      await log(workoutId, id);
+      await move(gym);
+      await test.store.remove('machines', (await test.store.machinesAt(id, gym))[0].id);
+      await move(HOME.id);
+      expect(await has(HOME.id)).toEqual([id]);
+    });
+
+    it('that was hidden at Home and brought back', async () => {
+      await startWorkout(test.store, NOW, ZONE);
+      const id = await make('Towel Row', 'cable');
+      await test.store.undoHide(await test.store.hideAt(id, null, HOME.id));
+      for (let times = 0; times < 2; times += 1) {
+        await move(gym);
+        expect(await has(gym)).toContain(id);
+        await move(HOME.id);
+        expect(await has(HOME.id)).toEqual([id]);
+      }
+    });
+
+    it('but leaves one that was ticked at Home, before the workout or during it', async () => {
+      await tick(test.store, of('curl'), HOME.id);
+      await startWorkout(test.store, NOW, ZONE);
+      await tick(test.store, of('row'), HOME.id);
+      await make('Curl', 'dumbbell');
+      await make('Cable Row', 'cable');
+      for (const to of [gym, HOME.id, gym, HOME.id]) {
+        await move(to);
+        expect(await has(HOME.id)).toEqual(['curl', 'row']);
+        expect(await has(gym)).not.toContain('row');
+      }
+    });
+
     it('but not one that was hidden, has a machine there, or was made without a workout', async () => {
       const before = await make('Rope Row', 'cable');
       await startWorkout(test.store, NOW, ZONE);
