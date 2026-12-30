@@ -88,9 +88,13 @@ class UpdaterModule : Module() {
       // Android can still ask, which is handled below.
       setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
     }
+    val id = try {
+      installer.createSession(params)
+    } catch (e: IOException) {
+      throw InstallException("STORAGE", e.message)
+    }
+    session = id
     try {
-      val id = installer.createSession(params)
-      session = id
       installer.openSession(id).use { open ->
         open.openWrite("app", 0, apk.length()).use { output ->
           apk.inputStream().use { it.copyTo(output, 1024 * 1024) }
@@ -98,7 +102,7 @@ class UpdaterModule : Module() {
         }
       }
     } catch (e: IOException) {
-      discard()
+      discard(id)
       throw InstallException("STORAGE", e.message)
     }
   }
@@ -124,7 +128,7 @@ class UpdaterModule : Module() {
         installer.openSession(id).use { it.commit(answer.intentSender) }
       }
     } finally {
-      discard()
+      discard(id)
     }
   }
 
@@ -149,6 +153,12 @@ class UpdaterModule : Module() {
     val result = waiting ?: return
     waiting = null
     if (failure == null) result.resume(Unit) else result.resumeWithException(failure)
+  }
+
+  /** Leaves a newer session alone, since an old one can end late. */
+  @Synchronized
+  private fun discard(id: Int) {
+    if (session == id) discard()
   }
 
   @Synchronized
