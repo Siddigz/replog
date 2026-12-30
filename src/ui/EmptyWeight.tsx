@@ -40,7 +40,7 @@ export function EarlierWeights({ name, weight, open, failed, onAnswer, onClose }
 }
 
 /** Enters what is lifted with no plates on. The first time, it asks about the sets that are there already. */
-export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier, kind }, open, onSave, onClose }: EmptyWeightProps) {
+export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier }, open, onSave, onClose }: EmptyWeightProps) {
   const [value, setValue] = useState(emptyWeight);
   const [isAsking, setAsking] = useState(false);
   const weight = `${formatNumber(value)} ${unit}`;
@@ -59,7 +59,7 @@ export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier,
         <Stepper label="Weight" unit={unit} value={value} step={unit === 'lb' ? 5 : 2.5} min={0} onChange={(next) => setValue(next ?? 0)} />
       </View>
       <Button
-        kind="main" text="Save" disabled={kind === 'barbell' && value === 0}
+        kind="main" text="Save"
         onPress={() => (asksEarlier && value > 0 ? setAsking(true) : onSave({ emptyWeight: value }))}
       />
     </Sheet>

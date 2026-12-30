@@ -245,7 +245,8 @@ export function ExerciseSettingsSheet(
             <Row title="Weight unit" right={<Units unit={unit} onChoose={(chosen) => { if (chosen !== unit) change({ unit: chosen }); }} />} />
           )}
           <Row title="Show plates to load" right={<Switch label="Show plates to load" on={plates} onChange={(on) => change({ plates: on })} />} />
-          {plates && (
+          {/* A bar weighs what it weighs. */}
+          {plates && shown.kind !== 'barbell' && (
             <Row title="Weight with no plates on" value={`${formatNumber(emptyWeight)} ${unit}`} onPress={() => setPage('empty')} />
           )}
         </>

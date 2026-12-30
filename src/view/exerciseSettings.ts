@@ -150,6 +150,7 @@ export function saveExerciseSettings(store: Store, of: SettingsOf, changes: Exer
     if (Object.values(own).every((value) => value === undefined)) return { machineId: machine?.id ?? null, added: null };
 
     const { name, unit = view.unit, note, step, plates, emptyWeight } = own;
+    if (emptyWeight !== undefined && view.kind === 'barbell') throw new Error('A barbell keeps the weight of its bar');
     const shared = {
       ...(note !== undefined && { note: note.trim() }),
       ...(step !== undefined && { step, step_unit: unit }),

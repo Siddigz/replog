@@ -96,10 +96,18 @@ describe('where settings go', () => {
 
   it('those of a barbell are of the exercise', async () => {
     expect(await read('bench')).toMatchObject({ name: null, onMachine: false, plates: true, emptyWeight: 45, step: 5 });
-    await save('bench', null, { note: 'Rack 5', step: 2.5, plates: false, emptyWeight: 35 });
-    expect(await row('exercises', 'bench')).toMatchObject({ note: 'Rack 5', step: 2.5, step_unit: 'lb', plates: 0, bar_weight: 35, bar_unit: 'lb' });
+    await save('bench', null, { note: 'Rack 5', step: 2.5, plates: false });
+    expect(await row('exercises', 'bench')).toMatchObject({ note: 'Rack 5', step: 2.5, step_unit: 'lb', plates: 0 });
     await expect(save('bench', null, { unit: 'kg' })).rejects.toThrow();
     await expect(save('bench', null, { name: 'Other' })).rejects.toThrow();
+  });
+
+  it('the bar of a barbell stays what it is', async () => {
+    await expect(save('bench', null, { emptyWeight: 35 })).rejects.toThrow('bar');
+    expect((await read('bench')).emptyWeight).toBe(45);
+    // Without a machine of its own, any other kind can have one.
+    await save('row', null, { plates: true, emptyWeight: 35 });
+    expect((await read('row')).emptyWeight).toBe(35);
   });
 
   it('go to the machine that a merged one counts as', async () => {
