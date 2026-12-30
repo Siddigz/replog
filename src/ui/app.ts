@@ -20,6 +20,8 @@ export interface App {
   changes: Changes;
   /** For Home to do once, the next time it is in front: open the workout in progress, or show a message. */
   forHome: { workoutId?: string; message?: string };
+  /** When the location was asked for that was at none of the gyms, for asking whether this is a new one. */
+  unknownAt: number | null;
   /** What a screen hid or deleted before it closed, for the screen under it to tell. */
   justDone: Done | null;
 }
@@ -42,7 +44,7 @@ export async function startApp(): Promise<App> {
   await store.seedLibrary();
   await closeStaleWorkouts(store, now());
   return {
-    db, store, now, changes, justDone: null,
+    db, store, now, changes, justDone: null, unknownAt: null,
     forHome: { workoutId: (await store.openWorkout())?.id },
     // Read each time, since the owner can travel while the app stays open.
     get timeZone() { return Intl.DateTimeFormat().resolvedOptions().timeZone; },

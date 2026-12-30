@@ -12,14 +12,17 @@ import { Text } from './Text';
 
 interface NewGymSheetProps {
   open: boolean;
+  /** Starts with "I’m there now" on. */
+  isHere?: boolean;
   onClose(): void;
   /** Gets the name of a gym that could not be saved after the sheet was closed. */
   onFailedLate(name: string): void;
   /** Gets whether the place was saved too. */
   onPlace(text: string): void;
+  onAdded?(): void;
 }
 
-export function NewGymSheet({ open, onClose, onFailedLate, onPlace }: NewGymSheetProps) {
+export function NewGymSheet({ open, isHere = false, onClose, onFailedLate, onPlace, onAdded }: NewGymSheetProps) {
   const app = useApp();
   const [name, setName] = useState('');
   const [isThere, setThere] = useState(false);
@@ -28,7 +31,7 @@ export function NewGymSheet({ open, onClose, onFailedLate, onPlace }: NewGymShee
   useEffect(() => {
     if (!open) return;
     setName('');
-    setThere(false);
+    setThere(isHere);
   }, [open]);
 
   const wanted = name.trim();
@@ -47,7 +50,10 @@ export function NewGymSheet({ open, onClose, onFailedLate, onPlace }: NewGymShee
           setLocating(false);
         }
       },
-      onSaved: () => { if (placeText) onPlace(placeText); },
+      onSaved: () => {
+        onAdded?.();
+        if (placeText) onPlace(placeText);
+      },
       onFailedLate: () => onFailedLate(wanted),
     });
   };

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { askLocation, readLocation, whyNoLocation } from '../device/location';
 import type { NoLocation } from '../device/location';
-import { arrive, createLookout, hasPlaces, savePlace } from '../view/arrival';
+import { arrive, createLookout, hasPlaces, noteUnknown, savePlace } from '../view/arrival';
 import type { App } from './app';
 
 /** Chooses the gym the owner is at when the app opens and when it comes back to the front, once a gym has a place. */
@@ -14,7 +14,12 @@ export function useArrival(app: App | null): void {
       const askedAt = app.now();
       const reading = await readLocation();
       if (!reading) return false;
-      return await arrive(app.store, reading, askedAt, app.now()) !== null;
+      const found = await arrive(app.store, reading, askedAt, app.now());
+      if (found) {
+        app.unknownAt = found.gymId === null ? await noteUnknown(app.store, app.unknownAt, askedAt) : null;
+        app.changes.notify();
+      }
+      return found !== null;
     }, app.now);
 
     check();

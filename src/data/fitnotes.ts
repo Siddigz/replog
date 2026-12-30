@@ -82,6 +82,8 @@ async function doneAtHome(source: Db): Promise<Set<unknown>> {
 }
 
 export async function readFitnotes(source: Db): Promise<FitnotesData> {
+  const [found] = await query(source, 'PRAGMA quick_check(1)');
+  if (found?.quick_check !== 'ok') throw new NotFitnotesError('This file is damaged and cannot be read.');
   // Left joins, so that a row pointing nowhere is refused instead of silently left out.
   const logged = await query(source,
     `SELECT t._id AS id, t.exercise_id AS exerciseId, t.date AS date, t.metric_weight AS kg, t.reps AS reps,

@@ -17,17 +17,19 @@ import { Text } from './Text';
 
 interface NewExerciseSheetProps {
   /** What was typed in the search, the muscles that were chosen, and the group to choose them from. */
-  start: { name: string; muscles: Muscle[]; group?: MuscleGroup | null };
+  start: { name: string; muscles: Muscle[]; kind?: Kind; group?: MuscleGroup | null };
   gymId: string | null;
   /** For a type of machine, which has fewer kinds. */
   isType?: boolean;
   open: boolean;
   onClose(): void;
-  onAdded(exercise: { id: string; name: string }): void;
+  onAdded?(exercise: { id: string; name: string }): void;
+  /** In place of adding it now. */
+  onSave?(exercise: { name: string; kind: Kind; muscles: Muscle[] }): void;
   onFailedLate(name: string): void;
 }
 
-export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, onAdded, onFailedLate }: NewExerciseSheetProps) {
+export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, onAdded, onSave, onFailedLate }: NewExerciseSheetProps) {
   const app = useApp();
   const [name, setName] = useState('');
   const [kind, setKind] = useState<Kind | null>(null);
@@ -37,7 +39,7 @@ export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, 
   useEffect(() => {
     if (!open) return;
     setName(start.name);
-    setKind(null);
+    setKind(start.kind ?? null);
     setMuscles(start.muscles);
   }, [open]);
 
@@ -45,10 +47,14 @@ export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, 
   const isReady = wanted !== '' && kind !== null && muscles.length > 0;
   const press = () => {
     if (!isReady) return;
+    if (onSave) {
+      onSave({ name: wanted, kind, muscles });
+      return;
+    }
     let id = '';
     save({
       work: async () => { id = await addExercise(app.store, { name: wanted, kind, muscles }, gymId); },
-      onSaved: () => onAdded({ id, name: wanted }), onFailedLate: () => onFailedLate(wanted),
+      onSaved: () => onAdded?.({ id, name: wanted }), onFailedLate: () => onFailedLate(wanted),
     });
   };
 

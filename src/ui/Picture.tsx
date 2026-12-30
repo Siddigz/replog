@@ -29,6 +29,10 @@ export function Thumb({ exerciseId, ...props }: ThumbProps) {
   return <Own exerciseId={exerciseId}>{(pictured) => <Drawing exerciseId={pictured} {...props} />}</Own>;
 }
 
+/** The equipment of a kind, for an exercise that is not added yet. */
+export const KindThumb = ({ kind, ...props }: Omit<ThumbProps, 'exerciseId'> & { kind: Kind }) =>
+  <Drawing exerciseId={EQUIPMENT[kind]} {...props} />;
+
 function Drawing(
   { exerciseId, width, height, colour = 'background', onPress }: Omit<ThumbProps, 'exerciseId'> & { exerciseId: string | null },
 ) {

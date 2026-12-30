@@ -9,6 +9,7 @@ import { Chips } from '../ui/Chips';
 import { DayTypeSheet, MORE_DAYS } from '../ui/DayTypeSheet';
 import { hiddenAt, useDone } from '../ui/done';
 import { DoneCard } from '../ui/DoneCard';
+import { NewGymLine } from '../ui/NewGymLine';
 import { ExerciseRow } from '../ui/ExerciseRow';
 import { useGo } from '../ui/go';
 import { useLive } from '../ui/live';
@@ -80,6 +81,8 @@ export default function WorkoutScreen() {
           </View>
           <Button kind="outline" text="End workout" onPress={() => (done.length > 0 ? end() : setSheet('empty'))} />
         </View>
+
+        <NewGymLine workoutId={id} onMessage={setMessage} />
 
         <Heading>Days rested</Heading>
         <View style={styles.plates}>
