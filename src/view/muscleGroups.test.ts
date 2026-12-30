@@ -94,6 +94,13 @@ describe('the body', () => {
   });
 });
 
+it('takes a muscle off on the body in every group that has it', () => {
+  const both = tapMuscle(tapGroup(tapMuscle(tap('Back'), 'lower back'), 'Core'), 'lower back');
+  expect(tapBody(both, 'lower back')).toEqual(NOTHING);
+  const lats = tapMuscle(tapMuscle(tapGroup(tapMuscle(tap('Core'), 'lower back'), 'Back'), 'lats'), 'lower back');
+  expect(tapBody(lats, 'lower back')).toEqual({ choices: [{ group: 'Back', muscles: ['lats'] }], open: 'Back' });
+});
+
 describe('what cannot go together', () => {
   it('hides nothing without a choice', () => {
     expect(groups(NOTHING, [])).toEqual(GROUPS);

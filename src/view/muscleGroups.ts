@@ -62,14 +62,20 @@ export const tapMuscle = ({ choices, open }: Picked, muscle: Muscle): Picked => 
 export function tapBody(picked: Picked, muscle: Muscle): Picked {
   const { choices, open } = picked;
   const around = choices.filter(({ group }) => MUSCLE_GROUPS[group].includes(muscle));
-  const found = around.find(({ muscles }) => muscles.includes(muscle)) ?? around.find(({ group }) => group === open) ?? around[0];
+  const listing = around.filter(({ muscles }) => muscles.includes(muscle));
+  // The lower back can be chosen in two groups.
+  if (listing.length > 0) {
+    return listing.reduce<Picked>((now, { group, muscles }) => (muscles.length === 1 ? takeOff(now, group) : {
+      ...now, choices: now.choices.map((one) => (one.group === group ? { group, muscles: toggled(muscles, muscle) } : one)),
+    }), picked);
+  }
+  const found = around.find(({ group }) => group === open) ?? around[0];
   if (!found) {
     const group = GROUPS.find((one) => MUSCLE_GROUPS[one].includes(muscle))!;
     return { choices: [...choices, { group, muscles: canOpen(group) ? [muscle] : [] }], open };
   }
-  const muscles = toggled(found.muscles, muscle);
-  if (muscles.length === 0 || !canOpen(found.group)) return takeOff(picked, found.group);
-  return { choices: choices.map((one) => (one === found ? { ...one, muscles } : one)), open };
+  if (!canOpen(found.group)) return takeOff(picked, found.group);
+  return { choices: choices.map((one) => (one === found ? { ...one, muscles: [...one.muscles, muscle] } : one)), open };
 }
 
 /** The muscles that each exercise works, mostly or a little. */

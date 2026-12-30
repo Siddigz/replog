@@ -140,9 +140,11 @@ const namesOf = (areas: readonly Area[]): string[] => [...new Set(areas)].map((a
 /** Over the main results and over the little ones. */
 export function headings({ text, muscles }: Pick<Query, 'text' | 'muscles'>, isFound: boolean): { main: string; little: string } {
   const [first, ...others] = namesOf(muscles);
+  const isGroup = others.length === 0 && muscles.length > 0 && musclesOf(muscles[0]).length > 1;
   if (!first) return { main: !searchKey(text) ? 'All exercises' : isFound ? 'Found' : 'Nothing found', little: '' };
   // Which muscle of a group it mostly works is on each row.
-  if (others.length === 0) return { main: musclesOf(muscles[0]).length > 1 ? capital(first) : `Mostly ${first}`, little: `Also a little ${first}` };
+  if (isGroup) return { main: capital(first), little: `Also a little for ${first}` };
+  if (others.length === 0) return { main: `Mostly ${first}`, little: `Also a little ${first}` };
   const all = [first, ...others];
   return { main: capital(listText(all)), little: capital(listText(all, 'or')) };
 }

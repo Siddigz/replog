@@ -231,7 +231,7 @@ describe('a group', () => {
   });
 
   it('is named by the headings and by what was not found', async () => {
-    expect(headings({ text: '', muscles: ['Core'] }, true)).toEqual({ main: 'Core', little: 'Also a little core' });
+    expect(headings({ text: '', muscles: ['Core'] }, true)).toEqual({ main: 'Core', little: 'Also a little for core' });
     expect(headings({ text: '', muscles: ['chest', 'Arms'] }, true).main).toBe('Chest and arms');
     const none = await look({ muscles: ['Core'] });
     expect(nothingText({ text: '', muscles: ['Core'] }, 'Gym A', none)).toBe('Nothing at Gym A is for core yet.');
