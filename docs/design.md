@@ -30,7 +30,13 @@ consistently and lifting heavier over time.
 | Tapping the body figure | Counts for the closest muscle | Only an exact hit: some muscles are smaller than a fingertip |
 | Muscle groups | Five on screen, tracked one by one underneath | Biceps and triceps apart: too much to read. Tracking only five: a triceps day would count for biceps |
 | Today's focus | Optional buttons such as Push, Pull and Legs | Saved routines: setup to keep up to date, and machines differ between gyms |
-| Days on a suggestion | Since that exercise was done | Since its muscle was trained: the plates above already show that |
+| Days on a suggestion | Since its muscles were trained, as the reason for it | Since that exercise was done: it did not say why it was offered |
+| What to suggest | What the owner does or added, for the muscles that rested longest for what is usual | Everything the gym has: it offered exercises never done. Only days of rest: small muscles came before chest and back |
+| Muscles that are due | Offered first after a week, or 12 days for smaller ones | The score alone: the lower back never came up in eight weeks |
+| Something new | One of the three, whenever nothing they do trains a muscle or a part of one | A list of new exercises: more to read. Once a week: a gap would stay longer |
+| New at a gym | Also what the gym is not known to have, saying so | Only what it is known to have: machines never used there would never come up |
+| Upper chest, rear shoulders and the like | Used for choosing, and named only in the reason | As muscles of their own: too specific to read everywhere |
+| Ranking the suggestions | Fixed rules | A learned model: too little history yet. A small one may replace the ranking later, only if it does better than these rules |
 | Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |
 | Training at home | A place beside the gyms that starts empty and has only what is added there | A gym with every free weight on: it would suggest a barbell at home. No place at all: the same |
 | What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |
