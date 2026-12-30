@@ -205,6 +205,18 @@ describe('checking, downloading and installing', () => {
     expect(did.slice(6)).toEqual(['ask', 'download']);
   });
 
+  it('does not count a download that a full phone kept from starting', async () => {
+    phone.freeSpace = () => 0;
+    for (let i = 0; i < 3; i++) {
+      await open().wake();
+      now += HOUR;
+    }
+    expect(did).toEqual(['ask']);
+    phone.freeSpace = () => 500 * MB;
+    await open().wake();
+    expect(did).toEqual(['ask', 'download']);
+  });
+
   it('does not download by itself when the Wi-Fi is gone after the check', async () => {
     reply = async () => { onWifi = false; return answer(release(2)); };
     const updater = open();
@@ -648,11 +660,15 @@ describe('what the sheet shows', () => {
     });
   });
 
-  it('gives the reason of Android and the way out for a refusal', () => {
+  it('gives the reason of Android for a refusal, and the way out for that and for silence', () => {
     expect(show({ step: 'ready', release: known(2), problem: 'refused', reason: 'INSTALL_FAILED_X' })).toMatchObject({
       reason: 'INSTALL_FAILED_X', hasWayOut: true,
     });
     expect(show({ step: 'ready', release: known(2), problem: 'declined' })).not.toHaveProperty('hasWayOut');
+    expect(show({ step: 'ready', release: known(2), problem: 'silent' })).toMatchObject({
+      problem: 'Android did not answer yet. RepLog may still close.', hasWayOut: true,
+      buttons: [{ does: 'install' }, { does: 'check' }],
+    });
     expect(RELEASES).toBe('https://github.com/Siddigz/replog/releases');
   });
 

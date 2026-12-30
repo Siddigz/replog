@@ -29,7 +29,8 @@ find_emulator() {
 
 if ! find_emulator; then
   "$ANDROID_HOME/emulator/emulator" -avd "$avd" -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics >/dev/null 2>&1 &
-  trap '[ -z "$serial" ] || "$adb" -s "$serial" emu kill >/dev/null' EXIT
+  # By its name here too, since another emulator can have taken the port.
+  trap '[ -z "$serial" ] || [ "$(name_of "$serial")" != "$avd" ] || "$adb" -s "$serial" emu kill >/dev/null' EXIT
   for _ in $(seq 120); do
     find_emulator && [ "$("$adb" -s "$serial" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break
     sleep 1

@@ -36,7 +36,7 @@ const SENTENCES: Record<Why, string> = {
   wrong: 'The download was not the right file, so it was deleted. Try again later.',
   declined: 'The update was not confirmed, so nothing has changed.',
   refused: 'Android refused the update. Nothing has changed.',
-  silent: 'Android did not answer. Try again.',
+  silent: 'Android did not answer yet. RepLog may still close.',
   failed: 'That did not work. Try again.',
 };
 
@@ -256,11 +256,12 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
     return true;
   }
 
-  /** Gives whether there was something to download. */
-  async function download(): Promise<boolean> {
+  /** Gives whether there was something to download. `started` is what to save once it starts. */
+  async function download(started?: Saved['started']): Promise<boolean> {
     const { release, isDownloaded } = await load();
     if (!release || isDownloaded) return false;
     if (phone.freeSpace() < release.size * COPIES) throw new UpdateProblem('space');
+    if (started) await save({ started });
     show({ step: 'downloading', release, share: 0 });
     await phone.download(release.url, (share) => show({ step: 'downloading', release, share }))
       .catch((error: unknown) => { throw new UpdateProblem(downloadProblem(error)); });
@@ -284,8 +285,7 @@ export function createUpdater({ phone, saved, isWorkoutOpen, now, timeZone }: Up
     const day = dayOf(now());
     const count = started?.day === day ? started.count : 0;
     if (!release || isDownloaded || count >= DOWNLOADS_A_DAY || !phone.isOnWifi()) return false;
-    await save({ started: { day, count: count + 1 } });
-    return download();
+    return download({ day, count: count + 1 });
   }
 
   /** Gives up when Android neither asks nor answers. What it says after that is not listened to. */
@@ -434,7 +434,7 @@ export function showUpdate(
     case 'ready':
       return {
         text: `Version ${update.release.version} is ready.`, ...problem, ...changes,
-        ...update.reason && { reason: update.reason }, ...update.problem === 'refused' && { hasWayOut: true },
+        ...update.reason && { reason: update.reason }, ...(update.problem === 'refused' || update.problem === 'silent') && { hasWayOut: true },
         note: isWorkoutOpen ? LATER : isAllowed ? CLOSES : `${CLOSES} ${ALLOW}`,
         buttons: [{ text: 'Close and update', does: 'install', ...off }, CHECK],
       };
