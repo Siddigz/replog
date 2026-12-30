@@ -526,6 +526,12 @@ describe('a barbell', () => {
     expect((await read('fly')).suggestion).toMatchObject({ weight: 23 });
   });
 
+  it('goes up by a small step when it has one', async () => {
+    await test.store.put('exercises', { id: 'bench', step: 2.5, step_unit: 'lb' });
+    await earlier('2026-03-02', 'bench', [[100, 12]]);
+    expect(await read('bench')).toMatchObject({ suggestion: { weight: 102.5 } });
+  });
+
   it('others start empty, or at 0 with only the body', async () => {
     await machine('m', 'Red Press');
     expect([(await read('fly')).startWeight, (await read('press', 'm')).startWeight, (await read('dip')).startWeight]).toEqual([null, null, 0]);

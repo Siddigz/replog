@@ -19,7 +19,7 @@ export interface SuggestInput extends Training {
   elsewhere?: PastSession | null;                                        // the last on another machine, in that unit
   repMin: number; repMax: number; step: number;
   minWeight?: number | null;                                             // with no plates on, if it takes them
-  pair?: number | null;                                                  // the lightest two plates, if that is a bar
+  pair?: number | null;                                                  // `pairFor` the bar, if it has one
 }
 export interface PlannedSet { weight: number; reps: number }
 /**
@@ -59,15 +59,8 @@ function topWeight(session: PastSession): number {
   return session.sets[topIndexOf(session.sets)].weight;
 }
 
-/** A converted weight can fall between steps, so it is rounded to one a machine or bar can be set to. */
-export function loadable(set: PastSet, step: number, minWeight: number): PastSet {
-  if (!set.converted || set.weight <= 0) return set;
-  // The empty weight may itself be converted, so the two are compared as finely as that is rounded.
-  const least = roundToStep(set.weight, SMALLEST) >= minWeight ? minWeight : 0;
-  return { ...set, weight: Math.max(roundToStep(set.weight, step), step, least) };
-}
-
 type Bar = Pick<SuggestInput, 'minWeight' | 'pair'>;
+type Load = Bar & Pick<SuggestInput, 'step'>;
 
 /** The nearest weight that the bar and plates in pairs make, the lighter one in a tie. One below the bar is not raised. */
 function onBar(weight: number, { minWeight, pair }: Bar): number {
@@ -88,11 +81,33 @@ function lighterOnBar(weight: number, from: number, bar: Bar): number {
   return nearest > from ? nearest - (bar.pair ?? 0) : nearest;
 }
 
+/** Whether a weight rounded to the step can miss what the bar makes. It then goes to the bar without that rounding. */
+function missesBar({ step, minWeight, pair }: Load): boolean {
+  return !!pair && (step % pair !== 0 || (minWeight ?? 0) % pair !== 0);
+}
+
+/** A converted weight can fall between steps, so it is rounded to one a machine or bar can be set to. */
+export function loadable(set: PastSet, load: Load): PastSet {
+  const exact = unrounded(set, load);
+  return missesBar(load) ? { ...exact, weight: onBar(exact.weight, load) } : exact;
+}
+
+/** The same, but still exact if it goes to the bar later. */
+function unrounded(set: PastSet, load: Load): PastSet {
+  if (!set.converted || set.weight <= 0) return set;
+  const { step } = load;
+  const minWeight = load.minWeight ?? 0;
+  // The empty weight may itself be converted, so the two are compared as finely as that is rounded.
+  const least = roundToStep(set.weight, SMALLEST) >= minWeight ? minWeight : 0;
+  if (least > 0 && missesBar(load)) return { ...set, weight: Math.max(set.weight, least) };
+  return { ...set, weight: Math.max(roundToStep(set.weight, step), step, least) };
+}
+
 /** The sessions as suggestions see them: only sets with reps, and only sessions with such sets. */
-function counted({ history, step, minWeight }: Pick<SuggestInput, 'history' | 'step' | 'minWeight'>): PastSession[] {
+function counted({ history, ...load }: Load & Pick<SuggestInput, 'history'>): PastSession[] {
   return history
     .map(({ date, sets }) => ({
-      date, sets: sets.filter((set) => set.reps > 0).map((set) => loadable(set, step, minWeight ?? 0)),
+      date, sets: sets.filter((set) => set.reps > 0).map((set) => unrounded(set, load)),
     }))
     .filter((session) => session.sets.length > 0);
 }
@@ -173,7 +188,7 @@ function firstGuess({ elsewhere, repMax, step, minWeight, ...training }: Suggest
 
 export function suggestSets(input: SuggestInput): Suggestion {
   const { repMin, repMax, step } = input;
-  const last = counted(input).at(-1);
+  const [before, last] = [undefined, ...counted(input)].slice(-2);
   if (!last) {
     return firstGuess(input) ?? { sets: [], topIndex: -1, mode: 'none', daysAway: null, rested: null };
   }
@@ -189,10 +204,11 @@ export function suggestSets(input: SuggestInput): Suggestion {
     const factor = lighterFactor(reason.daysAway!);
     const minWeight = input.minWeight ?? 0;
     for (const set of sets) {
-      const rounded = roundToStep(set.weight * factor, step);
+      const lighter = set.weight * factor;
+      const rounded = missesBar(input) ? lighter : roundToStep(lighter, step);
       // A light weight can round to nothing; last time's weight is kept instead.
-      const lighter = rounded > 0 ? Math.min(Math.max(rounded, minWeight), set.weight) : set.weight;
-      set.weight = lighterOnBar(lighter, set.weight, input);
+      const kept = rounded > 0 ? Math.min(Math.max(rounded, minWeight), set.weight) : set.weight;
+      set.weight = lighterOnBar(kept, set.weight, input);
     }
     sets[topIndex].reps = Math.min(top.reps, repMax);
     return result;
@@ -213,12 +229,16 @@ export function suggestSets(input: SuggestInput): Suggestion {
   if (top.weight !== 0 && (top.reps >= repMax || beaten)) {
     sets[topIndex] = { weight: heavierOnBar(top.weight + step, top.weight, input), reps: Math.min(repMin, top.reps) };
   } else {
-    sets[topIndex].reps = top.reps + 1;
+    // Heavier only because last time's weight does not fit the bar. Whoever was asked for that and did the old weight
+    // again gets the rep, or nothing would ever change. Less than a quarter more comes from converting.
+    const isRaised = sets[topIndex].weight - top.weight >= SMALLEST;
+    const isAgain = top.suggestedReps !== null && before !== undefined && Math.abs(topWeight(before) - top.weight) < SMALLEST;
+    sets[topIndex].reps = isRaised && !isAgain ? top.reps : top.reps + 1;
   }
   return result;
 }
 
-/** The top weight from before a long break that has not been reached again, if any. */
+/** The top weight from before a long break that has not been reached again, if any, as the bar can make it. */
 export function comebackTarget(
   { exerciseDates, muscleDates, ...past }: Omit<SuggestInput, 'elsewhere' | 'today' | 'repMin' | 'repMax'>,
 ): number | null {
@@ -228,9 +248,9 @@ export function comebackTarget(
     // Asked first, because looking for the gaps takes a while with years of training.
     const mayBeBreak = previous && daysBetween(previous.date, session.date) > LONG_BREAK_DAYS;
     if (mayBeBreak && longest(gapsBetween(previous.date, session.date, muscleDates ?? exerciseDates)) > LONG_BREAK_DAYS) {
-      target = Math.max(target ?? 0, topWeight(previous));
+      target = Math.max(target ?? 0, onBar(topWeight(previous), past));
     }
-    if (target !== null && topWeight(session) >= target) target = null;
+    if (target !== null && onBar(topWeight(session), past) >= target) target = null;
   });
   return target;
 }
