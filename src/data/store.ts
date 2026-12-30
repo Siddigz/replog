@@ -114,8 +114,9 @@ export interface Store extends Past {
   /**
    * What the owner decided about a place, by the ids of the exercises: those they put on its list by hand, those they
    * marked as not there, and those they made, which are the same everywhere. What logging a set put there is in none.
+   * For Home, `added` has everything on the list, and `imported` what an import put there and nobody changed since.
    */
-  listAt(gymId: string | null): Promise<{ added: Set<string>; hidden: Set<string>; made: Set<string> }>;
+  listAt(gymId: string | null): Promise<{ added: Set<string>; hidden: Set<string>; made: Set<string>; imported: Set<string> }>;
   /**
    * "Not at this gym": takes a machine out of a gym, and hides the exercise there when none of its machines
    * is left, or when no machine is given. Logging a set undoes it, and so does `undoHide` with what this gives.
@@ -354,12 +355,23 @@ function createSteps(db: Db, deps: Deps): Steps {
     await noteAdded('machine_gyms', await write('machine_gyms', link, 0));
   }
 
+  // An import dates what it puts on the list of Home 0, then 1 when it is taken back, 2 when it comes again, and so on. So one
+  // that is there with an even number is from an import. A set logged at Home, and taking it back, gives odd ones.
+  async function timeAt(gymId: string, id: string): Promise<number> {
+    if (!isHome(gymId)) return 0;
+    const [held] = await db.all<{ updated_at: number }>('SELECT updated_at FROM exercise_gyms WHERE id = ?', [id]);
+    const next = (held?.updated_at ?? 0) + 1;
+    return next % 2 === 1 ? next : next + 1;
+  }
+
   /** Marks an exercise as available at a gym, undoing a hiding. */
   async function makeAvailable(exerciseId: string, gymId: string): Promise<void> {
     const link = { exercise_id: exerciseId, gym_id: gymId };
-    const held = await get<{ available: number }>('exercise_gyms', pairId('exercise_gyms', link)!);
+    const id = pairId('exercise_gyms', link)!;
+    const held = await get<{ available: number }>('exercise_gyms', id);
     if (held?.available) return;
-    await noteAdded('exercise_gyms', await write('exercise_gyms', { ...link, available: 1 }, 0), held?.available === 0);
+    await write('exercise_gyms', { ...link, available: 1 }, await timeAt(gymId, id));
+    await noteAdded('exercise_gyms', id, held?.available === 0);
   }
 
   const useAt: Steps['useAt'] = async ({ exerciseId, machineId: given, usesMachine }, gymId) => {
@@ -472,7 +484,7 @@ function createSteps(db: Db, deps: Deps): Steps {
     const lastSets = await lastSetTimes(db);
     // Sets from before the owner hid the row do not count: they are older than what brought it back.
     const isUsed = ({ updatedAt }: Added, id: string): boolean => (lastSets.get(id) ?? 0) > updatedAt;
-    const takeOut = ({ table, id }: Added) => write(table, { id, deleted: 1 }, 0);
+    const takeOut = ({ table, id }: Added, time = 0) => write(table, { id, deleted: 1 }, time);
 
     const groups = await machineGroups(db);
     // An unnamed machine that the owner wrote something on, or merged another into, stays where it is.
@@ -495,7 +507,7 @@ function createSteps(db: Db, deps: Deps): Steps {
       const link = await untouched<{ exercise_id: string; gym_id: string }>(row);
       if (!link || isUsed(row, row.id)) continue;
       if (row.hidden) await write('exercise_gyms', { id: row.id, available: 0 }, 0);
-      else if ((await machinesAt(link.exercise_id, link.gym_id)).length === 0) await takeOut(row);
+      else if ((await machinesAt(link.exercise_id, link.gym_id)).length === 0) await takeOut(row, await timeAt(link.gym_id, row.id));
     }
   }
 
@@ -693,6 +705,7 @@ function createSteps(db: Db, deps: Deps): Steps {
       return {
         made: new Set(made.map(({ id }) => id)),
         added: new Set(byHand.map((link) => link.exercise_id)),
+        imported: new Set(links.filter((link) => link.available === 1 && link.updated_at < FIRST_BY_HAND && link.updated_at % 2 === 0).map((link) => link.exercise_id)),
         hidden: new Set(links.filter((link) => link.available === 0).map((link) => link.exercise_id)),
       };
     },

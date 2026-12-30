@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addDays } from './core/dates';
 import { AREAS } from './core/next';
-import type { Area } from './core/next';
+import type { Area, Focus } from './core/next';
 import { platesPerSide, DEFAULT_PLATES } from './core/plates';
 import { isHoldRecord, isRecord } from './core/records';
 import { planReminders, usualTime } from './core/reminders';
@@ -135,7 +135,7 @@ describe('eight weeks of taking the first suggestion, and then again', () => {
   interface Taken { day: number; area: Area; exerciseId: string; isNew: boolean }
 
   /** Takes the first one, or the New one when `takesNew`, until the workout has enough. */
-  async function play(usual: string[], weekdays: readonly number[], perWorkout: number, takesNew = false): Promise<Taken[]> {
+  async function play(usual: string[], weekdays: readonly number[], perWorkout: number, { takesNew = false, focuses = [] }: { takesNew?: boolean; focuses?: Focus[] } = {}): Promise<Taken[]> {
     const areas = new Map((await phone.store.candidates()).map(({ id, primary }) => [id, WHOLE.find((area) => AREAS[area].muscles.includes(primary[0]))!]));
     // The four weeks before, everything twice.
     const trained = new Map<Area, number>();
@@ -150,13 +150,17 @@ describe('eight weeks of taking the first suggestion, and then again', () => {
     const taken: Taken[] = [];
     for (const day of Array.from({ length: 8 }, (_, week) => weekdays.map((weekday) => 7 * week + weekday)).flat()) {
       const id = await start(addDays(FIRST, day));
+      // Each focus has its own day of the week.
+      const focus = focuses[weekdays.indexOf(day % 7)] ?? null;
+      await phone.store.put('workouts', { id, focus });
       for (let i = 0; i < perWorkout; i++) {
         const picks = await next(id, addDays(FIRST, day));
         expect(picks).toHaveLength(3);
         const known = picks.filter((pick) => !pick.isNew).map((pick) => areas.get(pick.exerciseId)!);
-        expect(known.filter((area) => SMALL.includes(area)).length, `day ${day}, after ${i}`).toBeLessThanOrEqual(i < 2 ? 0 : 1);
+        // On a day for some muscles they fill up what has nothing else left.
+        if (!focus) expect(known.filter((area) => SMALL.includes(area)).length, `day ${day}, after ${i}`).toBeLessThanOrEqual(i < 2 ? 0 : 1);
         const rested = (area: Area): number => day - trained.get(area)!;
-        if (rested(known[0]) < 2) expect(BIG.filter((area) => rested(area) >= 2), `rested on day ${day}, after ${i}`).toEqual([]);
+        if (!focus && rested(known[0]) < 2) expect(BIG.filter((area) => rested(area) >= 2), `rested on day ${day}, after ${i}`).toEqual([]);
         const { exerciseId, isNew } = (takesNew && picks.find((pick) => pick.isNew)) || picks[0];
         const area = areas.get(exerciseId)!;
         await log(id, [[50, 10]], { exerciseId });
@@ -196,9 +200,45 @@ describe('eight weeks of taking the first suggestion, and then again', () => {
     }
   }, 60_000);
 
+  it.each([[5, 35], [6, 21], [7, 7]])('one day a week with %i trains the big ones each time, and the arms every %i days', async (perWorkout, most) => {
+    const taken = await play(USUAL, [0], perWorkout);
+    for (const area of BIG) expect(longestWithout(taken, area), area).toBeLessThanOrEqual(7);
+    for (const area of ['biceps', 'triceps'] as const) expect(longestWithout(taken, area), area).toBeLessThanOrEqual(most);
+  }, 60_000);
+
+  it.each([
+    ['legs', ['legs', 'legs', 'legs', 'legs'], SMALL], ['pull', ['back', 'back', 'back', 'back'], ['biceps']],
+    ['push', ['chest', 'chest', 'shoulders', 'shoulders'], ['triceps']], ['upper', ['back', 'back', 'chest', 'shoulders'], ['biceps', 'triceps', 'chest', 'shoulders']],
+  ] as const)('a %s day has %j first, and then another', async (focus, big, others) => {
+    // The same muscles were trained three or four days before.
+    const taken = await play([...USUAL, ...MORE_SMALL, 'Romanian_Deadlift', 'Pullups'], [0, 3], 5, { focuses: [focus, focus] });
+    for (const day of new Set(taken.map((one) => one.day))) {
+      const areas = taken.filter((one) => one.day === day).map(({ area }) => area);
+      expect(areas.slice(0, 4).sort(), `day ${day}`).toEqual(big);
+      expect(others, `day ${day}`).toContain(areas[4]);
+    }
+  }, 60_000);
+
+  // Three days are too few for an arm to be past its gap, so with Monday and Thursday the first week has only one.
+  it.each([[[0, 4], 0], [[1, 4], 0], [[0, 3], 10]] as const)('upper days on %j have biceps and triceps at most 7 days apart, from day %i', async (weekdays, from) => {
+    const taken = await play([...USUAL, ...MORE_SMALL], weekdays, 5, { focuses: ['upper', 'upper'] });
+    for (const area of ['biceps', 'triceps'] as const) {
+      const days = taken.filter((one) => one.area === area && one.day >= from).map(({ day }) => day);
+      expect(days[0] - from, area).toBeLessThanOrEqual(7);
+      for (let i = 1; i < days.length; i++) expect(days[i] - days[i - 1], area).toBeLessThanOrEqual(7);
+    }
+  }, 60_000);
+
+  it('full body days twice a week have calves and abs on several of them', async () => {
+    const taken = await play([...USUAL, ...MORE_SMALL], [0, 3], 6, { focuses: ['full', 'full'] });
+    const daysWith = (area: Area) => new Set(taken.filter((one) => one.area === area).map(({ day }) => day)).size;
+    for (const area of ['calves', 'abdominals'] as const) expect(daysWith(area), `${area} on ${daysWith(area)} days`).toBeGreaterThanOrEqual(4);
+    for (const area of ['biceps', 'triceps'] as const) expect(longestWithout(taken, area), area).toBeLessThanOrEqual(14);
+  }, 60_000);
+
   it('fills what is missing with one new exercise each time', async () => {
     const missing = ['Incline_Dumbbell_Press', 'Face_Pull', 'Crunches', 'Hanging_Leg_Raise', 'Standing_Calf_Raises'];
-    const taken = await play(USUAL.filter((id) => !missing.includes(id)), THREE, 5, true);
+    const taken = await play(USUAL.filter((id) => !missing.includes(id)), THREE, 5, { takesNew: true });
     // The most common one for each: a crunch, a calf raise on a machine, an incline press and a face pull.
     const fresh = taken.filter(({ isNew }) => isNew);
     expect(fresh.map(({ day }) => day)).toEqual([0, 2, 4, 7]);

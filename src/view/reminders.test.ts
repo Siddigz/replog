@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addDays } from '../core/dates';
+import { HOME } from '../core/home';
+import { createStore } from '../data/store';
 import { chooseGym } from './gyms';
 import { startWorkout } from './home';
 import { offerSleepSettings, problemText, readOnce, readReminderPlan, setTold, stepMinute, timeText, wasTold } from './reminders';
@@ -225,6 +227,19 @@ describe('what a reminder says to train', () => {
 
   it('gives the text for 1 hour alone, the same as the plan', async () => {
     expect(await readOnce(test.store, NOW, ZONE)).toEqual((await read()).once);
+  });
+
+  it('leaves out what an import put on the list of Home, as Do next does at a gym', async () => {
+    const gym = await test.store.put('gyms', { name: 'Gym' });
+    await chooseGym(test.store, gym, NOW);
+    const [first] = (await read()).once.text.split(' ');
+    const exerciseId = first === 'Back' ? 'lats' : first === 'Legs' ? 'quadriceps' : first.toLowerCase();
+    // As the import writes it.
+    await createStore(test.db, { now: () => 0, newId: () => 'none' }).put('exercise_gyms', { exercise_id: exerciseId, gym_id: HOME.id, available: 1 });
+    const { days, once } = await read();
+    expect(once.text).not.toContain(first);
+    expect(once.text).toMatch(new RegExp(`^${await doNext('2026-03-06')} `));
+    for (const day of days.slice(0, 5)) expect(day.text).toContain(` ${await doNext(day.isEvening ? addDays(day.date, 1) : day.date)} `);
   });
 
   it('goes by the gym that is chosen, and names nothing where nothing can be suggested', async () => {

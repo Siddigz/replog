@@ -24,7 +24,7 @@ export interface NextExercise extends Title {
   reason: string;
   /** For something that nothing they do trains. */
   isNew: boolean;
-  /** Whether this place is known to have it. One that is New, or was done without saying where, can be not. */
+  /** Whether this place is known to have it. One that is New, or was done elsewhere or without saying where, can be not. */
   isHere: boolean;
 }
 
@@ -71,7 +71,7 @@ export async function readWorkout(
   const gymId = await store.gymOf(workoutId);
   const startedAt = await store.atGymSince(workoutId) ?? workout.started_at;
   const today = toLocal(now, timeZone).date;
-  const [gyms, all, available, list, { added: atHome }, places, before, starts, sets, machines, rows] = await Promise.all([
+  const [gyms, all, available, list, home, places, before, starts, sets, machines, rows] = await Promise.all([
     listGyms(store), store.candidates(), store.availableAt(gymId), store.listAt(gymId), store.listAt(HOME.id), store.placesOf(), store.done(BEGINNING, workoutId), store.workoutStarts(),
     store.setsOf(workoutId), store.machineNames(), store.list<{ id: string; kind: Kind }>('exercises'),
   ]);
@@ -92,7 +92,7 @@ export async function readWorkout(
 
   const current = [...new Set(sets.map((set) => set.exercise_id))];
   const picks = suggestNext({
-    ...choicesAt(gymId, { all, available, list, atHome, places }),
+    ...choicesAt(gymId, { all, available, list, home, places }),
     done: before, current, workouts: starts.filter(({ id }) => id !== workoutId).length, started: workout.date, today, focus,
   });
 

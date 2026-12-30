@@ -48,7 +48,8 @@ consistently and lifting heavier over time.
 | New at a gym | Also what the gym is not known to have, saying so | Only what it is known to have: machines never used there would never come up |
 | Upper chest, rear shoulders and the like | Used for choosing, and named only in the reason | As muscles of their own: too specific to read everywhere |
 | Small muscles | Near the end of a workout, one at a time | Whatever is most overdue: curls and crunches pushed out chest and back |
-| History without a gym | Suggested at every gym, with "If your gym has it" for a machine | Only what the gym is known to have: after an import almost nothing was left |
+| History without a gym, or at another one | Suggested at every gym, with "If your gym has it" | Only what the gym is known to have: after an import, or at a new gym, almost nothing was left |
+| Suggestions they ignore | Step back after three workouts, worked out from the history | Saving what was on screen: more to keep and sync for a rough rule |
 | Ranking the suggestions | Fixed rules | A learned model: too little history yet. A small one may replace the ranking later, only if it does better than these rules |
 | Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |
 | Training at home | A place beside the gyms that starts empty and has only what is added there | A gym with every free weight on: it would suggest a barbell at home. No place at all: the same |

@@ -4,33 +4,43 @@ import type { NextInput } from '../core/next';
 import type { LocalDate } from '../core/types';
 import type { Store } from '../data/store';
 
-type AtPlace = Pick<NextInput, 'all' | 'available' | 'unsure' | 'added' | 'fresh'>;
+type AtPlace = Pick<NextInput, 'all' | 'available' | 'unsure' | 'added' | 'fresh' | 'away'>;
 
 const BEGINNING: LocalDate = '0000-01-01';
 
-/** `atHome` is what was added at Home. */
-export function choicesAt(gymId: string | null, { all, available, list: { added, hidden, made }, atHome, places }: {
+type List = Awaited<ReturnType<Store['listAt']>>;
+
+/** `list` is that of the place, and `home` that of Home. */
+export function choicesAt(gymId: string | null, { all, available, list: { added, hidden, made }, home, places }: {
   all: NextInput['all'];
   available: NextInput['available'];
-  list: Awaited<ReturnType<Store['listAt']>>;
-  atHome: Set<string>;
+  list: List;
+  home: Pick<List, 'added' | 'imported'>;
   places: Awaited<ReturnType<Store['placesOf']>>;
 }): AtPlace {
   const here = new Set(available.map(({ id }) => id));
-  /** On the list of Home, and neither done at a gym nor put on the list of this one, so it is not suggested at a gym. */
-  const isOnlyHome = (id: string): boolean => atHome.has(id) && !added.has(id) && ![...places.get(id) ?? []].some((place) => place !== null && !isHome(place));
-  const elsewhere = isHome(gymId) ? [] : all.filter(({ id }) => !hidden.has(id) && !isOnlyHome(id));
+  /** Null is a workout without a gym, which can have been at one. */
+  const donePlaces = (id: string) => [...places.get(id) ?? []].filter((place) => !isHome(place));
+  /**
+   * On the list of Home as an import put it there, or never done anywhere else. Such a one is not suggested at a gym, unless it is on
+   * the list of that gym or was done there.
+   */
+  const isKeptHome = (id: string): boolean => !isHome(gymId) && home.added.has(id) && !added.has(id)
+    && !(gymId !== null && places.get(id)?.has(gymId)) && (home.imported.has(id) || donePlaces(id).length === 0);
+  const kept = new Set(all.map(({ id }) => id).filter(isKeptHome));
+  const elsewhere = isHome(gymId) ? [] : all.filter(({ id }) => !hidden.has(id) && !kept.has(id));
   return {
-    all, available: isHome(gymId) ? available : available.filter(({ id }) => !isOnlyHome(id)),
-    unsure: elsewhere.filter(({ id }) => !here.has(id) && places.get(id)?.has(null)),
-    added: new Set([...made, ...added]), fresh: elsewhere,
+    all, available: available.filter(({ id }) => !kept.has(id)),
+    unsure: elsewhere.filter(({ id }) => !here.has(id) && donePlaces(id).length > 0),
+    added: new Set([...made, ...added].filter((id) => !kept.has(id))), fresh: elsewhere,
+    away: new Set([...kept].filter((id) => donePlaces(id).every((place) => place === null))),
   };
 }
 
 /** For a workout that is still to be started there. */
 export async function readNextStart(store: Store, gymId: string | null): Promise<AtPlace & Pick<NextInput, 'done' | 'current' | 'workouts'>> {
-  const [all, available, list, { added: atHome }, places, done, starts] = await Promise.all([
+  const [all, available, list, home, places, done, starts] = await Promise.all([
     store.candidates(), store.availableAt(gymId), store.listAt(gymId), store.listAt(HOME.id), store.placesOf(), store.done(BEGINNING), store.workoutStarts(),
   ]);
-  return { ...choicesAt(gymId, { all, available, list, atHome, places }), done, current: [], workouts: starts.length };
+  return { ...choicesAt(gymId, { all, available, list, home, places }), done, current: [], workouts: starts.length };
 }

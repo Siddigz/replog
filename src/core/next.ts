@@ -28,7 +28,7 @@ export interface NextInput {
   all: Candidate[];
   /** What this place has. */
   available: Candidate[];
-  /** What they did without saying where, that this place is not known to have. */
+  /** What they did at another gym, or without saying where, that this place is not known to have. */
   unsure: Candidate[];
   /** The ids of those the owner made, or put on the list of this place by hand. */
   added: ReadonlySet<string>;
@@ -36,6 +36,8 @@ export interface NextInput {
   fresh: Candidate[];
   /** Before this workout. */
   done: DoneExercise[];
+  /** The ids of those kept to another kind of place. They rest a muscle, but do not count as something they do here. */
+  away: ReadonlySet<string>;
   /** The ids of the exercises of this workout. They count as today, also after midnight. */
   current: string[];
   /** How many workouts there were before this one. What is missing takes turns by it. */
@@ -78,6 +80,7 @@ export const AREAS: Record<Area, AreaRule> = {
   neck: { muscles: ['neck'], gap: 10, row: 2 },
 };
 const BIG_ROW = 0;
+const ARM_ROW = 1;
 const SMALL_ROW = 2;
 const ALL_AREAS = Object.keys(AREAS) as Area[];
 /** Every muscle once, with legs and back as one. */
@@ -109,15 +112,20 @@ export const FOCUS_AREAS: Record<Focus, readonly Area[]> = {
 };
 
 const MAX_PICKS = 3;
-const MAX_REST_DAYS = 14;                 // longer rest does not raise the score
+const MAX_REST_DAYS = 14;                 // longer rest does not raise the score, and an area that rested this long was left out
 const LITTLE_DAYS = 1;                    // trained a little today or yesterday...
 const LITTLE_COST = 0.5;                  // ...takes this off the score
 const SHARE_WORKOUTS = 20;                // how often an area is trained goes by the last ones
 const LEAST_SHARE = 0.3;                  // what an area not in any of them still counts for
 const LEAST_TIMES = 2;                    // done less often it was only tried: a small area in those workouts, a muscle or part on any day
 const RECENT_DAYS = 60;                   // exercises done since then take turns, and a muscle done since then was not only tried
-const SMALL_AFTER = 2;                    // for any day, a small area comes after this many exercises of the workout...
-const SMALL_FIRST_AFTER = 4;              // ...and one that is due comes first after this many
+const SMALL_AFTER = 2;                    // a small area waits for this many exercises of the workout...
+const FIRST_AFTER = 4;                    // ...and after this many, the arm or small area furthest past its gap comes first
+const HELD_DAYS = 21;                     // a big area further past its gap is one they leave out, so it does not hold that back
+const BIG_TIMES = 2;                      // on a day for some muscles, this many exercises for each big one come before the rest
+const SKIPS = 3;                          // passed over in this many workouts, an exercise steps back behind the others of its area
+/** The days for what is small elsewhere, where it does not wait. */
+const SMALL_DAYS: readonly Focus[] = ['arms', 'core'];
 
 /** A muscle and an area with the same name are the same. */
 export type Target = Muscle | Area | Part;
@@ -138,73 +146,150 @@ function targetsOf(exercise: Candidate): Set<Target> {
   return new Set([...exercise.primary, ...areas, ...areas.flatMap((area) => partOf(exercise, area) ?? [])]);
 }
 
-interface Past { daysAgo: number; days: number }
+/** The last day it was done, and on how many. Days are counted from a fixed one. */
+interface Past { last: number; days: number }
+type Pasts<K> = Map<K, Past>;
+/** What was done up to some moment. */
+interface History { exercises: Pasts<string>; targets: Pasts<Target> }
+/** The exercises of one day. */
+interface Workout { day: number; ids: Set<string> }
 
-/** How long ago each was done and on how many days, for what `keysOf` gives of an exercise. */
-function pastOf<K>(done: DoneExercise[], today: LocalDate, keysOf: (exerciseId: string) => Iterable<K>): Map<K, Past> {
-  const dates = new Map<K, Set<LocalDate>>();
+const dayOf = (date: LocalDate): number => daysBetween('2000-01-01', date);
+const daysSince = <K>(pasts: Pasts<K>, key: K, day: number): number | undefined => {
+  const past = pasts.get(key);
+  return past && day - past.last;
+};
+
+/** Oldest first. Travelling west can leave a workout dated after today, which counts as today. */
+function workoutsOf(done: DoneExercise[], today: LocalDate): Workout[] {
+  const byDate = new Map<LocalDate, Set<string>>();
   for (const { exerciseId, date } of done) {
-    for (const key of keysOf(exerciseId)) dates.set(key, (dates.get(key) ?? new Set()).add(date));
+    const day = date > today ? today : date;
+    const ids = byDate.get(day);
+    if (ids) ids.add(exerciseId);
+    else byDate.set(day, new Set([exerciseId]));
   }
-  return new Map([...dates].map(([key, days]) => {
-    const last = [...days].reduce((latest, date) => (date > latest ? date : latest));
-    // Travelling west can leave a workout dated after today, which counts as today.
-    return [key, { daysAgo: Math.max(0, daysBetween(last, today)), days: days.size }];
-  }));
+  return [...byDate].sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, ids]) => ({ day: dayOf(date), ids }));
 }
 
-const exercisesIn = (done: DoneExercise[], today: LocalDate) => pastOf(done, today, (id) => [id]);
+type TargetsById = Map<string, Set<Target>>;
+const targetsById = (all: Candidate[]): TargetsById => new Map(all.map((exercise) => [exercise.id, targetsOf(exercise)]));
 
-function targetsIn(all: Candidate[], done: DoneExercise[], today: LocalDate): Map<Target, Past> {
-  const targets = new Map(all.map((exercise) => [exercise.id, targetsOf(exercise)]));
-  return pastOf(done, today, (id) => targets.get(id) ?? []);
+function addTo(history: History, { day, ids }: Workout, targets: TargetsById): void {
+  const add = <K>(pasts: Pasts<K>, key: K) => pasts.set(key, { last: day, days: (pasts.get(key)?.days ?? 0) + 1 });
+  const trained = new Set<Target>();
+  for (const id of ids) {
+    add(history.exercises, id);
+    for (const target of targets.get(id) ?? []) trained.add(target);
+  }
+  for (const target of trained) add(history.targets, target);
+}
+
+function historyOf(workouts: Workout[], targets: TargetsById): History {
+  const history: History = { exercises: new Map(), targets: new Map() };
+  for (const workout of workouts) addTo(history, workout, targets);
+  return history;
 }
 
 /** The days since each muscle, area and part was mainly trained. One that never was is not in it. */
-export const lastTrained = (all: Candidate[], done: DoneExercise[], today: LocalDate): Map<Target, number> =>
-  new Map([...targetsIn(all, done, today)].map(([target, { daysAgo }]) => [target, daysAgo]));
+export function lastTrained(all: Candidate[], done: DoneExercise[], today: LocalDate): Map<Target, number> {
+  const { targets } = historyOf(workoutsOf(done, today), targetsById(all));
+  return new Map([...targets].map(([target, { last }]) => [target, dayOf(today) - last]));
+}
 
-interface Need { score: number; isDue: boolean }
+/** The one of `WHOLE_AREAS` that it is in. */
+const wholeOf = (area: Area): Area => WHOLE_AREAS.find((one) => AREAS[one].muscles.includes(AREAS[area].muscles[0]))!;
 
-/** How much each area needs an exercise. */
-function needsOf(
-  areas: readonly Area[], all: Candidate[], done: DoneExercise[], past: Map<string, Past>, trained: Map<Target, Past>, today: LocalDate,
-): Map<Area, Need> {
-  const workouts = new Map<LocalDate, string[]>();
-  for (const { exerciseId, date } of done) {
-    const day = date > today ? today : date;
-    const own = workouts.get(day);
-    if (own) own.push(exerciseId);
-    else workouts.set(day, [exerciseId]);
-  }
-  const lately = [...workouts].sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, SHARE_WORKOUTS).map(([, ids]) => new Set(ids));
-  return new Map(areas.map((area) => {
-    const { muscles, gap } = AREAS[area];
-    const whole = WHOLE_AREAS.find((one) => AREAS[one].muscles.includes(muscles[0]))!;
-    const own = all.filter((exercise) => past.has(exercise.id) && works(exercise, area));
-    const times = lately.filter((ids) => own.some(({ id }) => ids.has(id))).length;
-    const isLittle = all.some((exercise) => (past.get(exercise.id)?.daysAgo ?? Infinity) <= LITTLE_DAYS
-      && !works(exercise, whole) && muscles.some((muscle) => exercise.secondary.includes(muscle)));
-    const days = trained.get(area)?.daysAgo ?? MAX_REST_DAYS;
-    return [area, {
-      isDue: days >= gap && times >= (MAIN_AREAS.includes(whole) ? 1 : LEAST_TIMES),
-      score: (Math.min(days, MAX_REST_DAYS) / gap - (isLittle ? LITTLE_COST : 0)) * (LEAST_SHARE + times / Math.max(1, lately.length)),
-    }];
-  }));
+interface Need { score: number; isDue: boolean; overdue: number }
+
+/** How much an area needs an exercise. */
+function needOf(area: Area, all: Candidate[], workouts: Workout[], history: History, targets: TargetsById, day: number): Need {
+  const { muscles, gap } = AREAS[area];
+  const whole = wholeOf(area);
+  const lately = workouts.slice(-SHARE_WORKOUTS);
+  const times = lately.filter(({ ids }) => [...ids].some((id) => targets.get(id)?.has(area))).length;
+  const isLittle = all.some((exercise) => (daysSince(history.exercises, exercise.id, day) ?? Infinity) <= LITTLE_DAYS
+    && !works(exercise, whole) && muscles.some((muscle) => exercise.secondary.includes(muscle)));
+  const days = daysSince(history.targets, area, day) ?? MAX_REST_DAYS;
+  return {
+    overdue: days - gap,
+    isDue: days >= gap && times >= (MAIN_AREAS.includes(whole) ? 1 : LEAST_TIMES),
+    score: (Math.min(days, MAX_REST_DAYS) / gap - (isLittle ? LITTLE_COST : 0)) * (LEAST_SHARE + times / Math.max(1, lately.length)),
+  };
 }
 
 const byCommon = (a: Candidate, b: Candidate): number => a.common - b.common || byName(a.name, b.name);
 
+/** Not one only tried long ago. */
+const isTheirs = (target: Target, { targets }: History, day: number): boolean =>
+  (targets.get(target)?.days ?? 0) >= LEAST_TIMES || (daysSince(targets, target, day) ?? Infinity) <= RECENT_DAYS;
+
 /** The first of those that rested longest. One never trained rested longest of all. One only tried long ago is left out, if it can be. */
-function longestRested<T extends Target>(targets: readonly T[], trained: Map<Target, Past>, picked: Set<Target>): T {
-  const isTheirs = (target: T): boolean => {
-    const { daysAgo, days } = trained.get(target) ?? { daysAgo: Infinity, days: 0 };
-    return days >= LEAST_TIMES || daysAgo <= RECENT_DAYS;
-  };
-  const rested = (target: T): number => (picked.has(target) ? -1 : trained.get(target)?.daysAgo ?? Infinity);
+function longestRested<T extends Target>(targets: readonly T[], history: History, day: number, picked: Set<Target>): T {
+  const isOne = (target: T): boolean => isTheirs(target, history, day);
+  const rested = (target: T): number => (picked.has(target) ? -1 : daysSince(history.targets, target, day) ?? Infinity);
   // A part that should not be missing is always one of them.
-  const theirs = targets.some(isTheirs) ? targets.filter((target) => isTheirs(target) || MAIN_PARTS.some(({ part }) => part === target)) : targets;
+  const theirs = targets.some(isOne) ? targets.filter((target) => isOne(target) || MAIN_PARTS.some(({ part }) => part === target)) : targets;
   return theirs.reduce((best, one) => (rested(one) > rested(best) ? one : best));
+}
+
+interface Choosing {
+  history: History;
+  day: number;
+  /** How often each was passed over. */
+  skips: Map<string, number>;
+  isUnsure: ReadonlySet<string>;
+  /** What is trained by the ones chosen already. */
+  picked: Set<Target>;
+}
+
+/** The exercise for an area out of its options, and the muscle or part it is for. */
+function choose(area: Area, options: Candidate[], { history, day, skips, isUnsure, picked }: Choosing): { best: Candidate; target: Target } {
+  const stepsBack = ({ id }: Candidate): number => Math.floor((skips.get(id) ?? 0) / SKIPS);
+  const least = Math.min(...options.map(stepsBack));
+  options = options.filter((exercise) => stepsBack(exercise) === least);
+
+  const muscle = longestRested(AREAS[area].muscles.filter((one) => options.some(({ primary }) => primary.includes(one))), history, day, picked);
+  options = options.filter(({ primary }) => primary.includes(muscle));
+  const own = PARTS[area]?.filter((part) => options.some((exercise) => partOf(exercise, area) === part));
+  const part = own ? longestRested(own, history, day, picked) : null;
+
+  const days = ({ id }: Candidate): number => history.exercises.get(id)?.days ?? 0;
+  const daysAgo = ({ id }: Candidate): number => daysSince(history.exercises, id, day) ?? Infinity;
+  const isRecent = (exercise: Candidate): boolean => daysAgo(exercise) <= RECENT_DAYS;
+  const [best] = options.filter((exercise) => partOf(exercise, area) === part).sort((a, b) =>
+    Number(isRecent(b)) - Number(isRecent(a)) || Number(isUnsure.has(a.id)) - Number(isUnsure.has(b.id))
+    || (isRecent(a) ? daysAgo(b) - daysAgo(a) : 0) || days(b) - days(a) || byCommon(a, b));
+  return { best, target: part ?? muscle };
+}
+
+/**
+ * How often each option was passed over since it was last done, once it had rested for the gap of its area: in a workout that did
+ * something else for the area, or left it out though it had rested as long as counts. A split with one day a week for an area passes
+ * nothing over. What was on screen is not known, so it goes by what these rules would have chosen.
+ */
+function skipsOf(options: Candidate[], added: ReadonlySet<string>, workouts: Workout[], targets: TargetsById, isUnsure: ReadonlySet<string>): Map<string, number> {
+  // It starts at a workout that stays the same for a while, or the count would never move on for one who always passes.
+  const from = Math.max(0, Math.floor(workouts.length / SHARE_WORKOUTS) - 1) * SHARE_WORKOUTS;
+  const history = historyOf(workouts.slice(0, from), targets);
+  const skips = new Map<string, number>();
+  const optionsOf = new Map(WHOLE_AREAS.map((area) => [area, options.filter((exercise) => works(exercise, area))]));
+  for (const workout of workouts.slice(from)) {
+    const { day, ids } = workout;
+    const passed = new Set<string>();
+    for (const [area, all] of optionsOf) {
+      const isTrained = [...ids].some((id) => targets.get(id)?.has(area));
+      if (!isTrained && (daysSince(history.targets, area, day) ?? Infinity) < MAX_REST_DAYS) continue;
+      const own = all.filter(({ id }) => history.exercises.has(id) || added.has(id));
+      if (own.length === 0) continue;
+      const { best } = choose(area, own, { history, day, skips, isUnsure, picked: new Set() });
+      if (!ids.has(best.id) && (daysSince(history.exercises, best.id, day) ?? Infinity) >= AREAS[area].gap) passed.add(best.id);
+    }
+    for (const id of passed) skips.set(id, (skips.get(id) ?? 0) + 1);
+    for (const id of ids) skips.delete(id);
+    addTo(history, workout, targets);
+  }
+  return skips;
 }
 
 /** The main areas that none of the exercises mainly trains, and then the parts. */
@@ -223,116 +308,137 @@ const byNumbers = <T>(numbersOf: (one: T) => number[]) => (a: T, b: T): number =
 };
 
 /**
- * Up to three exercises to do next. Areas that rested come first, then those trained yesterday, then today. Within that one that
- * is due is picked first, and they are shown as big ones, arms and small ones. For any day small ones wait until the end of the
- * workout. In an area the muscle, and then the part, that rested longest comes first, and its exercises take turns. Only what
- * the owner does or added is offered, except that the last one is New while a main area or part is missing, which is one that
- * nothing they do trains. On a first day it is the most common exercises instead.
+ * Up to three exercises to do next. For any day the areas that rested come first, then those trained yesterday, then today, and
+ * within that big ones, arms and small ones. On a day for some muscles its big ones come first, then arms and small ones. Small
+ * ones wait until the end of the workout, one at a time. In an area the muscle, and then the part, that rested longest comes first,
+ * and its exercises take turns. Only what the owner does or added is offered, except that the last one is New while a main area or
+ * part is missing, which is one that nothing they do trains. On a first day it is the most common exercises instead.
  */
 export function suggestNext({
-  all, available, unsure, added, fresh, done, current, workouts, started, today, focus,
+  all, available, unsure, added, fresh, done, away, current, workouts: count, started, today, focus,
 }: NextInput): NextPick[] {
   const areas = focus ? ALL_AREAS.filter((area) => FOCUS_AREAS[focus].includes(area)) : WHOLE_AREAS;
-  const before = new Set(done.map(({ exerciseId }) => exerciseId));
+  const targets = targetsById(all);
+  const before = new Set(done.map(({ exerciseId }) => exerciseId).filter((id) => !away.has(id)));
   const isFirst = !all.some(({ id, primary }) => primary.length > 0 && before.has(id));
 
+  const day = dayOf(today);
+  const earlier = workoutsOf(done, today);
+  const isAgain = earlier.at(-1)?.day === day;
+  const todays = new Set([...(isAgain ? earlier.at(-1)!.ids : []), ...current]);
+  const workouts = [...(isAgain ? earlier.slice(0, -1) : earlier), ...(todays.size > 0 ? [{ day, ids: todays }] : [])];
+  const history = historyOf(workouts, targets);
+  const needs = new Map(areas.map((area) => [area, needOf(area, all, workouts, history, targets, day)]));
+  const need = (area: Area): Need => needs.get(area)!;
+  const since = (target: Target): number | null => daysSince(history.targets, target, day) ?? null;
+  const isToday = ({ id }: Candidate): boolean => daysSince(history.exercises, id, day) === 0;
+  /** 0 when it rested, 1 when it was trained yesterday and 2 when today. */
+  const restPlace = (area: Area): number => 2 - Math.min(since(area) ?? 2, 2);
+
   const newPick = isFirst ? null : pickNew();
-  const picks = pickKnown(MAX_PICKS - (newPick ? 1 : 0));
-  return newPick ? [...picks, newPick] : picks;
+  const picks = [...pickKnown(MAX_PICKS - (newPick ? 1 : 0)), ...(newPick ? [newPick] : [])];
+  return picks.length > 0 ? picks : pickAny();
 
   /** It goes by the time before this workout, so that it stays the same in it. */
   function pickNew(): NextPick | null {
     if (fresh.length === 0) return null;
     const were = missingFrom(all.filter(({ id }) => before.has(id)));
     // This workout had its new one.
-    if (all.some((exercise) => current.includes(exercise.id) && were.some(({ target }) => targetsOf(exercise).has(target)))) return null;
+    if (current.some((id) => were.some(({ target }) => targets.get(id)?.has(target)))) return null;
 
     const missing = missingFrom(all.filter(({ id }) => before.has(id) || added.has(id)));
-    const isHere = new Set(available.map(({ id }) => id));
     const muscles = new Set(areas.flatMap((area) => AREAS[area].muscles));
     const options = missing.filter(({ area }) => AREAS[area].muscles.some((muscle) => muscles.has(muscle))).flatMap(({ area, target }) => {
-      const [best] = fresh.filter((exercise) => targetsOf(exercise).has(target))
-        .sort((a, b) => a.common - b.common || Number(isHere.has(b.id)) - Number(isHere.has(a.id)) || byName(a.name, b.name));
+      const best = mostCommon(target);
       return best ? [{ area, pick: { exerciseId: best.id, target, daysAgo: null, isNew: true } }] : [];
     });
     if (options.length === 0) return null;
-    const trained = targetsIn(all, done, started);
+    const then = started === today && current.length === 0 ? history : historyOf(workoutsOf(done, started), targets);
     const upper = options.find(({ pick }) => pick.target === 'upper chest');
-    if (upper && needsOf(['chest'], all, done, exercisesIn(done, started), trained, started).get('chest')!.isDue) return upper.pick;
-    const rested = options.filter(({ area }) => (trained.get(area)?.daysAgo ?? Infinity) > LITTLE_DAYS);
+    if (upper && needOf('chest', all, workoutsOf(done, started), then, targets, dayOf(started)).isDue) return upper.pick;
+    const rested = options.filter(({ area }) => (daysSince(then.targets, area, dayOf(started)) ?? Infinity) > LITTLE_DAYS);
     const turns = rested.length > 0 ? rested : options;
-    return turns[workouts % turns.length].pick;
+    return turns[count % turns.length].pick;
   }
 
-  function pickKnown(count: number): NextPick[] {
-    const history = [...done, ...current.map((exerciseId) => ({ exerciseId, date: today }))];
-    const past = exercisesIn(history, today);
-    const trained = targetsIn(all, history, today);
-    const needs = needsOf(areas, all, history, past, trained, today);
+  /** Of the library. What this place has goes first between equally common ones. */
+  function mostCommon(target: Target): Candidate | undefined {
+    const isHere = new Set(available.map(({ id }) => id));
+    return fresh.filter((exercise) => targets.get(exercise.id)!.has(target) && !isToday(exercise))
+      .sort((a, b) => a.common - b.common || Number(isHere.has(b.id)) - Number(isHere.has(a.id)) || byName(a.name, b.name))[0];
+  }
+
+  /** One of the library, when nothing they do is left for this day. */
+  function pickAny(): NextPick[] {
+    const ranked = [...areas].sort(byNumbers((area) => [restPlace(area), AREAS[area].row, -need(area).score]));
+    for (const area of ranked) {
+      const best = mostCommon(area);
+      if (best) return [{ exerciseId: best.id, target: area, daysAgo: since(area), isNew: !before.has(best.id) }];
+    }
+    return [];
+  }
+
+  function pickKnown(most: number): NextPick[] {
     const isUnsure = new Set(unsure.map(({ id }) => id));
-    const left = new Set([...available, ...unsure].filter(({ id }) => (isFirst || before.has(id) || added.has(id)) && past.get(id)?.daysAgo !== 0));
-    const picked = new Set<Target>();
-    const found: { area: Area; place: number; turn: number; pick: NextPick }[] = [];
-
+    const theirs = [...available, ...unsure].filter(({ id }) => isFirst || before.has(id) || added.has(id));
+    const skips = skipsOf(theirs, added, earlier, targets, isUnsure);
+    const left = new Set(theirs.filter((exercise) => !isToday(exercise)));
     const optionsFor = (area: Area): Candidate[] => [...left].filter((exercise) => works(exercise, area));
-    const pickFor = (area: Area, place: number, turn: number): Candidate | null => {
-      let options = optionsFor(area);
-      if (options.length === 0) return null;
-      const muscle = longestRested(AREAS[area].muscles.filter((one) => options.some(({ primary }) => primary.includes(one))), trained, picked);
-      options = options.filter(({ primary }) => primary.includes(muscle));
-      const own = PARTS[area]?.filter((part) => options.some((exercise) => partOf(exercise, area) === part));
-      const part = own ? longestRested(own, trained, picked) : null;
-      const days = ({ id }: Candidate): number => past.get(id)?.days ?? 0;
-      const daysAgo = ({ id }: Candidate): number => past.get(id)?.daysAgo ?? Infinity;
-      const isRecent = (exercise: Candidate): boolean => daysAgo(exercise) <= RECENT_DAYS;
-      const [best] = options.filter((exercise) => partOf(exercise, area) === part).sort((a, b) =>
-        Number(isRecent(b)) - Number(isRecent(a)) || Number(isUnsure.has(a.id)) - Number(isUnsure.has(b.id))
-        || (isRecent(a) ? daysAgo(b) - daysAgo(a) : 0) || days(b) - days(a) || byCommon(a, b));
+
+    const picked = new Set<Target>();
+    const times = new Map(areas.map((area) => [area, 0]));
+    const found: { pick: NextPick; shown: number[] }[] = [];
+    const take = (area: Area, shown: number[]): void => {
+      const { best, target } = choose(area, optionsFor(area), { history, day, skips, isUnsure, picked });
       left.delete(best);
-      for (const target of targetsOf(best)) picked.add(target);
-      const since = (target: Target): number | null => trained.get(target)?.daysAgo ?? null;
-      const target = since(part ?? muscle) === since(area) ? area : part ?? muscle;
-      found.push({ area, place, turn, pick: { exerciseId: best.id, target, daysAgo: since(target), isNew: false } });
-      return best;
-    };
-    /** The areas take turns until there are enough or nothing is left. */
-    const takeTurns = (turns: Area[], place: number, { enough = count, once }: { enough?: number; once?: Area } = {}): void => {
-      for (let turn = 0, wasAdded = true; wasAdded && found.length < enough; turn++) {
-        wasAdded = false;
-        const covered = new Set<Target>();
-        for (const area of turns) {
-          if (found.length === enough) return;
-          const best = covered.has(area) || (area === once && turn > 0) ? null : pickFor(area, place, turn);
-          if (!best) continue;
-          wasAdded = true;
-          for (const target of targetsOf(best)) covered.add(target);
-        }
-      }
+      for (const one of targets.get(best.id)!) picked.add(one);
+      for (const one of areas) if (works(best, one)) times.set(one, times.get(one)! + 1);
+      const named = since(target) === since(area) ? area : target;
+      found.push({ shown, pick: { exerciseId: best.id, target: named, daysAgo: since(named), isNew: false } });
     };
 
-    const need = (area: Area): Need => needs.get(area)!;
-    const isSmall = (area: Area): boolean => AREAS[area].row === SMALL_ROW;
-    /** 0 when it rested, 1 when it was trained yesterday and 2 when today. */
-    const restPlace = (area: Area): number => 2 - Math.min(trained.get(area)?.daysAgo ?? 2, 2);
-    const ranked = areas.filter((area) => optionsFor(area).length > 0)
-      .sort(byNumbers((area) => [Number(!need(area).isDue), AREAS[area].row, -need(area).score]));
+    const rowOf = (area: Area): number => AREAS[area].row;
+    const hasWaiting = !focus || !SMALL_DAYS.includes(focus);
+    const isForMuscles = hasWaiting && Boolean(focus);
+    const timesToday = new Map(areas.map((area) => [area, [...todays].filter((id) => targets.get(id)?.has(area)).length]));
 
-    let waiting: Area[] = [];
-    let next: Area | undefined;
-    if (!focus) {
-      const small = ranked.filter(isSmall);
-      const isBigDue = ranked.some((area) => AREAS[area].row === BIG_ROW && need(area).isDue);
-      const isFirstNow = current.length >= SMALL_FIRST_AFTER && !isBigDue && small.length > 0 && need(small[0]).isDue;
-      if (isFirstNow) takeTurns([small[0]], -1, { enough: 1 });
-      // One at a time. The others only take a place that would stay empty.
-      if (!isFirstNow && current.length >= SMALL_AFTER) next = [...small].sort(byNumbers((area) => [restPlace(area)]))[0];
-      waiting = small;
+    if (hasWaiting && current.length >= FIRST_AFTER) {
+      const open = areas.filter((area) => optionsFor(area).length > 0 && need(area).isDue);
+      const isHeld = open.some((area) => rowOf(area) === BIG_ROW && need(area).overdue <= HELD_DAYS);
+      const hadSmall = areas.some((area) => rowOf(area) === SMALL_ROW && timesToday.get(area)! > 0);
+      // On a day for some muscles its arms come before its small ones. Not for Full body, where calves and abs would never have their turn.
+      const isArmLeft = isForMuscles && focus !== 'full' && areas.some((area) => rowOf(area) === ARM_ROW && optionsFor(area).length > 0 && timesToday.get(area) === 0);
+      const [first] = open.filter((area) => rowOf(area) === ARM_ROW || (rowOf(area) === SMALL_ROW && !hadSmall && !isArmLeft))
+        .sort(byNumbers((area) => [-need(area).overdue, rowOf(area)]));
+      if (first && !isHeld) take(first, [-1]);
     }
-    for (const place of [0, 1, 2]) {
-      takeTurns(ranked.filter((area) => (area === next || !waiting.includes(area)) && restPlace(area) === place), place, { once: next });
+
+    const isWaiting = (area: Area): boolean => hasWaiting && rowOf(area) === SMALL_ROW
+      && (current.length < SMALL_AFTER || areas.some((one) => rowOf(one) === SMALL_ROW && times.get(one)! > 0));
+    /** A leg or back muscle only tried long ago, while they train another one. */
+    const isTried = (area: Area): boolean => wholeOf(area) !== area && !isTheirs(area, history, day)
+      && areas.some((one) => wholeOf(one) === wholeOf(area) && isTheirs(one, history, day) && optionsFor(one).length > 0);
+    /** Lower ones are taken first. */
+    const orderOf = (area: Area): number[] => {
+      const { isDue, score } = need(area);
+      if (!isForMuscles) return [Number(isWaiting(area)), restPlace(area), times.get(area)!, Number(!isDue), rowOf(area), -score];
+      const nth = times.get(area)! + timesToday.get(area)!;
+      const isEnough = nth >= (rowOf(area) === BIG_ROW ? BIG_TIMES : 1);
+      return [Number(isWaiting(area)), isEnough || isTried(area) ? SMALL_ROW + 1 : rowOf(area), nth, restPlace(area), Number(!isDue), -score];
+    };
+    while (found.length < most) {
+      const [area] = areas.filter((one) => optionsFor(one).length > 0).sort(byNumbers(orderOf));
+      if (!area) break;
+      take(area, isForMuscles ? [0] : [Number(isWaiting(area)) * 3 + restPlace(area), rowOf(area), times.get(area)!, -need(area).score]);
     }
-    takeTurns(waiting, 3);
-    return found.sort(byNumbers(({ area, place, turn }) => [place, AREAS[area].row, turn, -need(area).score])).map(({ pick }) => pick);
+    const known = found.sort(byNumbers(({ shown }) => shown)).map(({ pick }) => pick);
+    // A push day does not open with the rear shoulders while it has another one for the chest or the shoulders.
+    const isRear = ({ exerciseId }: NextPick): boolean => targets.get(exerciseId)!.has('rear shoulders');
+    if (focus === 'push' && known[0] && isRear(known[0]) && !timesToday.get('chest') && !timesToday.get('shoulders')) {
+      const press = known.findIndex((pick) => !isRear(pick) && (['chest', 'shoulders'] as const).some((area) => targets.get(pick.exerciseId)!.has(area)));
+      if (press > 0) known.unshift(...known.splice(press, 1));
+    }
+    return known;
   }
 }
 
