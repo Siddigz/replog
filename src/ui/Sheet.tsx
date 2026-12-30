@@ -4,6 +4,7 @@ import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, S
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconButton } from './Button';
 import { useNavigationBar } from './navigationBar';
+import { useStill } from './still';
 import { Text } from './Text';
 import { EDGE, SHADE, colours } from './theme';
 
@@ -14,16 +15,19 @@ export function Sheet({ title, subtitle, open, onClose, children }: SheetProps) 
   const { top, bottom } = useSafeAreaInsets();
   const { buttons, space } = useNavigationBar();
   const [below] = useState(() => new Animated.Value(0));
+  // The second tap of a double one must not close the sheet that the first one opened, or answer it.
+  const still = useStill();
 
   useEffect(() => {
     if (!open) return;
+    still.hold();
     below.setValue(80);
     Animated.timing(below, { toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
-  }, [open, below]);
+  }, [open, below, still]);
 
   return (
     <Modal visible={open} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-bottom} style={[styles.shade, { paddingTop: top + 24 }]}>
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-bottom} style={[styles.shade, { paddingTop: top + 24 }]} {...still.catcher}>
         {/* TalkBack has the X for this. */}
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} importantForAccessibility="no" />
         <Animated.View style={[styles.sheet, { transform: [{ translateY: below }] }]}>
