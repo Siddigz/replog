@@ -98,7 +98,7 @@ export default function Home() {
           </View>
         </View>
       </Screen>
-      <NewGymSheet open={sheet === 'gym'} onClose={close} onFailedLate={failedLate} />
+      <NewGymSheet open={sheet === 'gym'} onClose={close} onFailedLate={failedLate} onPlace={(text) => setMessage({ text })} />
       <BodyWeightSheet
         open={sheet === 'weight'} onClose={close} onFailedLate={failedLate}
         onSaved={(weight) => setMessage({ text: `Saved ${weight}`, icon: 'scale' })}

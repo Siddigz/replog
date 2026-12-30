@@ -47,6 +47,7 @@ export default function Settings() {
       <NewGymSheet
         open={isAdding} onClose={() => setAdding(false)}
         onFailedLate={(name) => setMessage({ text: `${name} was not saved. Try again.` })}
+        onPlace={(text) => setMessage({ text })}
       />
       <Toast message={isAdding ? null : message} onDone={() => setMessage(null)} />
     </>
