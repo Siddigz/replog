@@ -724,6 +724,14 @@ describe('backupStatus', () => {
     expect((await backupStatus(db, clock)).warn).toBe(false);
   });
 
+  it('does not warn about one without a real time, also after it changed a few times', async () => {
+    await sync(fakeOnline());
+    clock = NOW + 100 * DAY;
+    await newStore(db).put('machines', { id: 'm', exercise_id: 'press' });
+    await db.run('UPDATE machines SET updated_at = 3');
+    expect((await backupStatus(db, clock)).warn).toBe(false);
+  });
+
   it('does not warn when a set after a long time away brings back or takes back what it uses', async () => {
     const logging = createStore(db, { now: () => clock, newId: () => `set-${clock}` });
     await store.put('exercises', { id: 'press', name: 'Press', kind: 'machine' });

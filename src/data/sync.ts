@@ -4,7 +4,7 @@ import type { Change, CopyReply, SyncReply, SyncRequest } from '../../server/src
 import type { Db } from './db';
 import { reviveUsed } from './revive';
 import { SCHEMA, TABLES } from './schema';
-import { createStore } from './store';
+import { FIRST_BY_HAND, createStore } from './store';
 import type { Store } from './store';
 import { BadBackupError, checkRows, dataOf, writeRows } from './transfer';
 import type { Row } from './transfer';
@@ -152,12 +152,12 @@ const unsentRows = TABLES.map((table) =>
   `SELECT ${UNDATED.includes(table) ? '0 AS updated_at' : 'updated_at'} FROM "${table}" WHERE dirty = 1`).join(' UNION ALL ');
 
 /**
- * How many rows are unsent, and when the oldest changed. Rows of no known time count from `undated`. An unnamed
- * machine is made at 0 and taken back at 1.
+ * How many rows are unsent, and when the oldest changed. Rows of no known time count from `undated`. What was made
+ * by use or by an import is dated 0, and a little later with each change.
  */
 async function waitingRows(db: Db, undated: number | null): Promise<{ waiting: number; oldest: number | null }> {
   const [found] = await db.all<{ waiting: number; oldest: number | null }>(
-    `SELECT COUNT(*) AS waiting, MIN(CASE WHEN updated_at <= 1 THEN ? ELSE updated_at END) AS oldest
+    `SELECT COUNT(*) AS waiting, MIN(CASE WHEN updated_at < ${FIRST_BY_HAND} THEN ? ELSE updated_at END) AS oldest
      FROM (${unsentRows})`, [undated]);
   return found;
 }
