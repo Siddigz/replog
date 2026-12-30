@@ -43,7 +43,7 @@ export default function WorkoutsScreen() {
           <Press onPress={() => { void go({ pathname: '/day', params: { date, workoutId } }); }} style={styles.row}>
             <Text kind="strong" size={19} lines={1}>{day}</Text>
             <Text lines={2}>{place}</Text>
-            <Text colour="quiet" lines={2}>{what}</Text>
+            <Text colour="quiet" lines={2} style={styles.what}>{what}</Text>
           </Press>
         ),
       }}
@@ -59,4 +59,6 @@ export default function WorkoutsScreen() {
 const styles = StyleSheet.create({
   hint: { marginBottom: 14 },
   row: { marginBottom: 8, borderRadius: 16, backgroundColor: colours.card, paddingHorizontal: 16, paddingVertical: 12, gap: 1 },
+  // Or the last dot is cut off at the largest text.
+  what: { paddingRight: 10 },
 });
