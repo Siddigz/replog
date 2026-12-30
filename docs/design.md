@@ -32,6 +32,7 @@ consistently and lifting heavier over time.
 | Today's focus | Optional buttons such as Push, Pull and Legs | Saved routines: setup to keep up to date, and machines differ between gyms |
 | Days on a suggestion | Since that exercise was done | Since its muscle was trained: the plates above already show that |
 | Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |
+| Training at home | A place beside the gyms that starts empty and has only what is added there | A gym with every free weight on: it would suggest a barbell at home. No place at all: the same |
 | What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |
 | Same name at two gyms | Two machines unless said otherwise | Assuming one: mixed numbers are hard to separate |
 | Taking a machine out of a gym | Its history is kept, and ticking it again brings it back | Deleting it: a slip would cost the history |
