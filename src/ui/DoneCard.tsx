@@ -33,7 +33,7 @@ export function DoneCard<S extends DoneSet>({ exercise, onPress, onSet }: DoneCa
   return onSet ? <View style={styles.card}>{inside}</View> : <Press onPress={onPress} disabled={!onPress} style={styles.card}>{inside}</Press>;
 }
 
-function Line({ set: { weight, unit, reps, seconds, record }, number }: { set: DoneSet; number: number }) {
+function Line({ set: { weight, load, unit, reps, seconds, record }, number }: { set: DoneSet; number: number }) {
   return (
     <>
       <Text colour="quiet" style={styles.number}>{number}</Text>
@@ -41,7 +41,7 @@ function Line({ set: { weight, unit, reps, seconds, record }, number }: { set: D
         {record && <Icon name="trophy" size={18} colour="gold" />}
       </View>
       {/* Without added weight, a body-weight exercise shows only its reps. */}
-      {weight > 0 ? <Amount value={formatNumber(weight)} unit={unit} /> : <View style={styles.amount} />}
+      {load ? <Text size={19} lines={2} style={[styles.amount, styles.load]}>{load}</Text> : weight > 0 ? <Amount value={formatNumber(weight)} unit={unit} /> : <View style={styles.amount} />}
       {seconds === null ? <Amount value={String(reps)} unit={reps === 1 ? 'rep' : 'reps'} /> : <Amount value={String(seconds)} unit="s" />}
     </>
   );
@@ -58,5 +58,6 @@ const styles = StyleSheet.create({
   button: { minHeight: 48 },
   number: { minWidth: 30 },
   record: { width: 28, alignItems: 'center' },
+  load: { flex: 1.5 },
   amount: { flex: 1, textAlign: 'right' },
 });

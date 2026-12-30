@@ -1,5 +1,6 @@
 // One exercise of the workout in progress: last time, today, and what to do in the next set.
 import { toLocal } from '../core/dates';
+import { canHaveHelp } from '../core/help';
 import { DEFAULT_PLATES, pairFor, platesPerSide } from '../core/plates';
 import { repBests } from '../core/records';
 import { setupFor } from '../core/setup';
@@ -12,6 +13,8 @@ import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
 import { amountText, inUnit, round, shown } from './amounts';
+import { loadOf, onSide, sidesIn } from './help';
+import type { NextSides, Side, Sides } from './help';
 import { askSame, chooseMachine, readMachines, setsOn } from './machines';
 import type { MachineOption, Of, SameQuestion } from './machines';
 import { dateText, listText, machineNamer } from './names';
@@ -25,6 +28,8 @@ export interface TodaySet extends DoneSet {
   text: string;
   /** Where minus stops when it is changed: the weight with no plates on, in the unit of the set. */
   least: number;
+  /** For an exercise that can have help, with the other weight in the unit of the set. */
+  sides: Sides | null;
 }
 
 /** One line for each set, with what was done last time beside today. */
@@ -37,7 +42,7 @@ export interface SetRow {
 
 export type Bests =
   /** `own` is false for a weight that was done for more reps. */
-  | { kind: 'weight'; rows: { reps: number; weight: number; date: string; own: boolean }[] }
+  | { kind: 'weight'; rows: { reps: number; weight: number; load: string | null; date: string; own: boolean }[] }
   | { kind: 'reps' | 'seconds'; rows: { amount: number; date: string }[] };
 
 export interface ExerciseView extends Title {
@@ -47,6 +52,8 @@ export interface ExerciseView extends Title {
   noWeight: boolean;
   /** What the box starts with: the suggested weight, or else the bar of a barbell. Null leaves it empty. */
   startWeight: number | null;
+  /** Added weight or help, for an exercise that can have both. */
+  sides: NextSides | null;
   /** Null when the exercise uses none, or when the first set makes it. */
   machineId: string | null;
   machines: MachineOption[];
@@ -101,9 +108,12 @@ export async function readExercise(
   const isNew = onMachine && machineId === null;
   const history = isNew ? [] : await store.history(of, unit);
   const holds = !isNew && (exercise.measure === 'time' || own.some(({ seconds }) => seconds !== null)) ? await store.holds(of) : [];
-  const today: TodaySet[] = withRecords(own, history, holds, unit)
+  const marked = withRecords(own, history, holds, unit);
+  const hasHelp = canHaveHelp(exerciseId);
+  const sidesOf = sidesIn(exerciseId, history, marked, setup);
+  const today: TodaySet[] = marked
     .map((set) => ({
-      ...set, text: amountText({ ...set, weight: inUnit(set.weight, set.unit, unit) }),
+      ...set, text: textIn(exerciseId, unit)({ ...set, weight: inUnit(set.weight, set.unit, unit) }), sides: sidesOf(set.weight, set.unit),
       least: setupFor(exercise, machine && { ...machine, unit: null }, set.unit).emptyWeight ?? 0,
     }));
 
@@ -115,44 +125,63 @@ export async function readExercise(
     muscleDates: await store.muscleDates(exerciseId, workoutId),
     today: toLocal(now, timeZone).date,
   };
-  const { suggestion, reason, last } = exercise.measure === 'time'
-    ? nextHold(holds, today, training, muscles.primary)
-    : nextSet({
-      history, today, training, setup, pair: exercise.kind === 'barbell' ? pairFor(setup.unit, setup.step) : null,
-      muscles: muscles.primary, repMin: exercise.rep_min, repMax: exercise.rep_max,
-      elsewhere: history.length === 0 && onMachine ? await store.lastElsewhere(of, unit) : null,
-    });
+  const elsewhere = history.length === 0 && onMachine ? await store.lastElsewhere(of, unit) : null;
+  /** With a side, from what was done on it alone, and staying on it. */
+  const nextOn = (side?: Side): Next => nextSet({
+    ...(side ? onSide(side, { history, today }) : { history, today }), exerciseId, training, setup, elsewhere,
+    canAdd: hasHelp && side !== 'help', pair: exercise.kind === 'barbell' ? pairFor(setup.unit, setup.step) : null,
+    muscles: muscles.primary, repMin: exercise.rep_min, repMax: exercise.rep_max,
+  });
+  const whole = exercise.measure === 'time' ? nextHold(holds, today, training, muscles.primary) : nextOn();
+  // What was done last, whichever side it was on, only says which side comes next.
+  const start = hasHelp ? sidesOf(weightOf(whole) ?? 0, unit)!.start : null;
+  const { suggestion, reason } = start ? nextOn(start) : whole;
+  const { last } = whole;
 
   const noWeight = exercise.kind === 'bodyweight' || exercise.kind === 'other';
   const next = today.length + 1;
+  const startWeight = suggestion && 'weight' in suggestion ? suggestion.weight : noWeight ? 0 : exercise.kind === 'barbell' ? setup.emptyWeight : null;
   const count = Math.max(last.length, today.length, 1);
   return {
     ...machineNamer(names)(exercise.name, machineId),
     gymId, measure: exercise.measure, noWeight,
-    startWeight: suggestion && 'weight' in suggestion ? suggestion.weight : noWeight ? 0 : exercise.kind === 'barbell' ? setup.emptyWeight : null,
+    startWeight, sides: start && { start, other: onOther(nextOn(start === 'help' ? 'added' : 'help')) },
     machineId, machines: options?.all ?? [], canPick: options !== null && options.known + Number(machineId === null) > 1, mustPick,
     same: machineId === null || own.length > 0 ? null : await askSame(store, { exerciseId, machineId }, gymId, names, unit),
     muscles, note: machine?.note ?? exercise.note, setup,
     rows: Array.from({ length: count }, (_, i) => ({
       last: last[i]?.text ?? null, today: today[i] ?? null,
-      hint: i === next - 1 && last[i] && suggestion ? hintText(suggestion, last[i], unit) : null,
+      hint: i === next - 1 && last[i] && suggestion ? hintText(suggestion, last[i], exerciseId, unit) : null,
     })),
     today, next, suggestion, reason,
-    bests: readBests(exercise.measure, history, holds, today, workout.date, unit),
+    bests: readBests(exerciseId, exercise.measure, history, holds, today, workout.date, unit),
   };
 }
+
+/** Writes a set of an exercise whose weight is in this unit. */
+const textIn = (exerciseId: string, unit: Unit) => (set: { weight: number; reps: number | null; seconds: number | null }): string =>
+  amountText({ ...set, load: loadOf(exerciseId, set.weight, unit) });
 
 /** A set of last time, as it is shown and as the next one is compared with it. */
 interface LastSet { text: string; weight: number | null; reps: number; seconds: number | null }
 
 interface Next { suggestion: PlannedSet | { seconds: number } | null; reason: string | null; last: LastSet[] }
 
-function nextSet({ history, today, training, setup, pair, muscles, repMin, repMax, elsewhere }: {
+const weightOf = ({ suggestion }: Next): number | null => (suggestion && 'weight' in suggestion ? suggestion.weight : null);
+
+/** Without anything done on the other side it is body weight, for the reps that are in the box. */
+const onOther = (next: Next): NextSides['other'] => (next.suggestion && 'weight' in next.suggestion
+  ? { ...next.suggestion, reason: next.reason } : { weight: 0, reps: null, reason: null });
+
+function nextSet({ exerciseId, canAdd, history, today, training, setup, pair, muscles, repMin, repMax, elsewhere }: {
+  exerciseId: string;
+  /** Whether weight is added after body weight. */
+  canAdd: boolean;
   history: PastSession[]; today: TodaySet[]; training: Training; setup: Setup; pair: number | null; muscles: Muscle[];
   repMin: number; repMax: number; elsewhere: PastSession | null;
 }): Next {
   const { unit, step, emptyWeight: minWeight } = setup;
-  const input = { ...training, history, elsewhere, repMin, repMax, step, minWeight, pair };
+  const input = { ...training, history, elsewhere, repMin, repMax, step, minWeight, pair, help: canAdd };
   const plan = suggestSets(input);
   const logged = today.filter(({ reps }) => reps !== null)
     // As earlier workouts are, since the unit can be changed in between.
@@ -163,21 +192,23 @@ function nextSet({ history, today, training, setup, pair, muscles, repMin, repMa
 
   const done = history.map(({ sets }) => sets.filter(({ reps }) => reps > 0)).findLast((sets) => sets.length > 0) ?? [];
   const isLess = (part: 'weight' | 'reps') => plan.sets.some((set, i) => set[part] < done[i][part]);
-  const less = plan.mode !== 'lighter' ? null : isLess('weight') ? 'Lighter' : isLess('reps') ? 'Fewer reps' : null;
+  const isLighter = plan.mode === 'lighter' && isLess('weight');
+  const isHelp = () => plan.sets.every(({ weight }, i) => weight < 0 || weight >= done[i].weight);
+  const less = plan.mode !== 'lighter' ? null : isLighter ? (isHelp() ? 'More help' : 'Lighter') : isLess('reps') ? 'Fewer reps' : null;
   const target = plan.mode === 'comeback' ? comebackTarget(input) : null;
   // The next set follows from the ones of today, so the reason for the plan is only true while they kept to it.
   const isAsPlanned = logged.length < plan.sets.length && logged.every(({ weight, reps }, i) => {
     const planned = plan.sets[i];
-    return Math.abs(weight - planned.weight) < 0.01 && (less === 'Lighter' || plan.mode === 'comeback' || reps <= planned.reps);
+    return Math.abs(weight - planned.weight) < 0.01 && (isLighter || plan.mode === 'comeback' || reps <= planned.reps);
   });
   return {
     suggestion: next && { weight: round(next.weight, 2), reps: next.reps },
     reason: isAsPlanned ? reasonText(plan, {
-      muscles, less, target: target === null ? undefined : `${formatNumber(round(target, 1))} ${unit}`,
+      muscles, less, target: target === null ? undefined : targetText(exerciseId, round(target, 1), unit),
       isRounded: done.some((set, i) => round(shown(set), 2) !== round(plan.sets[i].weight, 2)),
     }) : null,
     last: done.map(({ weight, reps, converted }) => ({
-      text: amountText({ weight: shown({ weight, converted }), reps, seconds: null }),
+      text: textIn(exerciseId, unit)({ weight: shown({ weight, converted }), reps, seconds: null }),
       // The next one is rounded to a step, so it would seem to be a little more or less.
       weight: converted ? null : weight, reps, seconds: null,
     })),
@@ -200,13 +231,21 @@ function nextHold(
   };
 }
 
-function hintText(next: PlannedSet | { seconds: number }, last: LastSet, unit: Unit): string | null {
+function targetText(exerciseId: string, weight: number, unit: Unit): string {
+  const load = loadOf(exerciseId, weight, unit);
+  return load && weight === 0 ? load.toLowerCase() : load ?? `${formatNumber(weight)} ${unit}`;
+}
+
+function hintText(next: PlannedSet | { seconds: number }, last: LastSet, exerciseId: string, unit: Unit): string | null {
   if ('seconds' in next) {
     const more = next.seconds - (last.seconds ?? next.seconds);
     return more > 0 ? `${more} s more` : null;
   }
   if (last.weight === null) return null;
   const heavier = round(next.weight - last.weight, 2);
+  // From help to added weight the difference is neither.
+  if (last.weight < 0 && next.weight > 0) return loadOf(exerciseId, next.weight, unit);
+  if (last.weight < 0 && heavier > 0) return `${formatNumber(heavier)} ${unit} less help`;
   if (heavier > 0) return `${formatNumber(heavier)} ${unit} more`;
   const more = next.reps - last.reps;
   if (heavier < 0 || more <= 0) return null;
@@ -245,18 +284,18 @@ export function markedRow(bests: Bests, reps: number | null): number | null {
 const MOST_ROWS = 5;
 
 function readBests(
-  measure: Measure, history: PastSession[], holds: { date: LocalDate; seconds: number[] }[], today: TodaySet[],
+  exerciseId: string, measure: Measure, history: PastSession[], holds: { date: LocalDate; seconds: number[] }[], today: TodaySet[],
   date: LocalDate, unit: Unit,
 ): Bests {
   const lifts = [
     ...history.flatMap((session) => session.sets.map((set) => ({ weight: shown(set), reps: set.reps, date: session.date }))),
     ...today.map((set) => ({ weight: inUnit(set.weight, set.unit, unit), reps: set.reps ?? 0, date })),
   ];
-  if (measure === 'reps' && lifts.some(({ weight }) => weight > 0)) {
+  if (measure === 'reps' && lifts.some(({ weight }) => weight !== 0)) {
     return {
       kind: 'weight',
       rows: repBests(lifts).map((best) => (
-        { reps: best.reps, weight: best.weight, date: dateText(best.date, date), own: best.fromReps === best.reps })),
+        { reps: best.reps, weight: best.weight, load: loadOf(exerciseId, best.weight, unit), date: dateText(best.date, date), own: best.fromReps === best.reps })),
     };
   }
   const amounts = measure === 'reps' ? lifts.map(({ reps, date: day }) => ({ amount: reps, day })) : [

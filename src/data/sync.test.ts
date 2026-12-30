@@ -842,3 +842,13 @@ describe('restoreCopy', () => {
     expect(await db.all('SELECT id FROM gyms')).toEqual([{ id: 'a' }]);
   });
 });
+
+it('sends help on a pull-up, a weight below 0, to another device', async () => {
+  const online = fakeOnline();
+  await store.put('workouts', { id: 'w1', date: '2026-01-10', started_at: NOW });
+  await store.put('sets', { id: 's1', workout_id: 'w1', exercise_id: 'Pullups', position: 0, weight: -52.5, unit: 'lb', reps: 8 });
+  await sync(online);
+  const other = await emptyDb();
+  await sync(online, other);
+  expect(await one('sets', 's1', other)).toMatchObject({ weight: -52.5, dirty: 0 });
+});

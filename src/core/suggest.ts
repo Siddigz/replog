@@ -20,6 +20,7 @@ export interface SuggestInput extends Training {
   repMin: number; repMax: number; step: number;
   minWeight?: number | null;                                             // with no plates on, if it takes them
   pair?: number | null;                                                  // `pairFor` the bar, if it has one
+  help?: boolean;                                                        // `canHaveHelp`: a weight below 0 is help
 }
 export interface PlannedSet { weight: number; reps: number }
 /**
@@ -94,8 +95,9 @@ export function loadable(set: PastSet, load: Load): PastSet {
 
 /** The same, but still exact if it goes to the bar later. */
 function unrounded(set: PastSet, load: Load): PastSet {
-  if (!set.converted || set.weight <= 0) return set;
+  if (!set.converted || set.weight === 0) return set;
   const { step } = load;
+  if (set.weight < 0) return { ...set, weight: -Math.max(roundToStep(-set.weight, step), step) };
   const minWeight = load.minWeight ?? 0;
   // The empty weight may itself be converted, so the two are compared as finely as that is rounded.
   const least = roundToStep(set.weight, SMALLEST) >= minWeight ? minWeight : 0;
@@ -147,6 +149,15 @@ function lighterFactor(daysAway: number): number {
   if (daysAway > 112) return 0.7;
   if (daysAway > 56) return 0.8;
   return 0.9;
+}
+
+/** Of the part taken off a weight, each tenth is a step more help. A part of the help itself would be less of it. */
+const moreHelp = (daysAway: number, step: number): number => Math.round((1 - lighterFactor(daysAway)) * 10) * step;
+
+/** A step up. Help goes down to body weight first, before any weight is added. The first that is has what it hangs on. */
+function stepUp(weight: number, { step, minWeight, help }: Pick<SuggestInput, 'step' | 'minWeight' | 'help'>): number {
+  if (weight < 0) return Math.min(0, weight + step);
+  return weight === 0 && help ? Math.max(step, minWeight ?? 0) : weight + step;
 }
 
 /**
@@ -204,6 +215,10 @@ export function suggestSets(input: SuggestInput): Suggestion {
     const factor = lighterFactor(reason.daysAway!);
     const minWeight = input.minWeight ?? 0;
     for (const set of sets) {
+      if (set.weight < 0) {
+        set.weight -= moreHelp(reason.daysAway!, step);
+        continue;
+      }
       const lighter = set.weight * factor;
       const rounded = missesBar(input) ? lighter : roundToStep(lighter, step);
       // A light weight can round to nothing; last time's weight is kept instead.
@@ -220,14 +235,14 @@ export function suggestSets(input: SuggestInput): Suggestion {
   if (target !== null) {
     const aimed = Math.min(top.suggestedReps ?? repMin, repMax);
     sets[topIndex] = top.reps >= aimed
-      ? { weight: heavierOnBar(Math.min(top.weight + step, target), top.weight, input), reps: Math.min(top.reps, repMax) }
+      ? { weight: heavierOnBar(Math.min(stepUp(top.weight, input), target), top.weight, input), reps: Math.min(top.reps, repMax) }
       : { weight: onBar(top.weight, input), reps: aimed };
     return { ...result, mode: 'comeback' };
   }
 
   const beaten = top.suggestedReps !== null && top.reps >= top.suggestedReps + 2;
-  if (top.weight !== 0 && (top.reps >= repMax || beaten)) {
-    sets[topIndex] = { weight: heavierOnBar(top.weight + step, top.weight, input), reps: Math.min(repMin, top.reps) };
+  if ((top.weight !== 0 || input.help) && (top.reps >= repMax || beaten)) {
+    sets[topIndex] = { weight: heavierOnBar(stepUp(top.weight, input), top.weight, input), reps: Math.min(repMin, top.reps) };
   } else {
     // Heavier only because last time's weight does not fit the bar. Whoever was asked for that and did the old weight
     // again gets the rep, or nothing would ever change. Less than a quarter more comes from converting.
@@ -238,21 +253,27 @@ export function suggestSets(input: SuggestInput): Suggestion {
   return result;
 }
 
-/** The top weight from before a long break that has not been reached again, if any, as the bar can make it. */
+/**
+ * The top weight from before a long break that has not been reached again, if any, as the bar can make it. Null while the
+ * last session had help and that weight was added, or the other way round.
+ */
 export function comebackTarget(
   { exerciseDates, muscleDates, ...past }: Omit<SuggestInput, 'elsewhere' | 'today' | 'repMin' | 'repMax'>,
 ): number | null {
   let target: number | null = null;
-  counted(past).forEach((session, i, sessions) => {
+  const done = counted(past);
+  done.forEach((session, i, sessions) => {
     const previous = sessions[i - 1];
     // Asked first, because looking for the gaps takes a while with years of training.
     const mayBeBreak = previous && daysBetween(previous.date, session.date) > LONG_BREAK_DAYS;
     if (mayBeBreak && longest(gapsBetween(previous.date, session.date, muscleDates ?? exerciseDates)) > LONG_BREAK_DAYS) {
-      target = Math.max(target ?? 0, onBar(topWeight(previous), past));
+      const before = onBar(topWeight(previous), past);
+      target = target === null ? before : Math.max(target, before);
     }
     if (target !== null && onBar(topWeight(session), past) >= target) target = null;
   });
-  return target;
+  const last = done.at(-1);
+  return target !== null && last && target * topWeight(last) < 0 ? null : target;
 }
 
 /** The plan for the set after the logged ones, following any change made to the weight. The rest is as in `SuggestInput`. */
@@ -263,10 +284,15 @@ export function nextPlanned(
   const last = logged.at(-1);
   if (i >= planned.length) return last ? { weight: onBar(last.weight, { minWeight, pair }), reps: last.reps } : null;
   if (i === 0) return planned[0];
-  const shift = logged[i - 1].weight - planned[i - 1].weight;
+  const done = logged[i - 1].weight;
+  // Help in place of added weight, or the other way round, says nothing about the rest of the plan.
+  if (done * planned[i - 1].weight < 0) return { ...logged[i - 1] };
+  const next = planned[i].weight;
+  // Nor does a change carry the next set over body weight to a side that neither is on.
+  const most = Math.max(next, done) > 0 ? Infinity : 0;
   // When less than the empty weight was planned or done, that is not raised.
-  const least = Math.min(minWeight ?? 0, planned[i].weight, logged[i - 1].weight);
-  return { weight: onBar(Math.max(least, planned[i].weight + shift), { minWeight, pair }), reps: planned[i].reps };
+  const least = Math.min(next, done) < 0 ? -Infinity : Math.min(minWeight ?? 0, next, done);
+  return { weight: onBar(Math.min(most, Math.max(least, next + done - planned[i - 1].weight)), { minWeight, pair }), reps: planned[i].reps };
 }
 
 /** The set after the logged ones in a session that started from a guess: a step up or down if the reps were far off. */

@@ -3,7 +3,9 @@ import { StyleSheet, View } from 'react-native';
 import { DEFAULT_STEP } from '../core/setup';
 import type { Setup } from '../core/setup';
 import type { TodaySet } from '../view/exercise';
+import type { Side } from '../view/help';
 import { Button } from './Button';
+import { LoadStepper } from './LoadStepper';
 import { useSave } from './save';
 import { Sheet } from './Sheet';
 import { Stepper } from './Stepper';
@@ -26,21 +28,38 @@ interface EditSetSheetProps {
 
 export function EditSetSheet({ set, number, name, setup, open, onSave, onDelete, onFailedLate, onClose }: EditSetSheetProps) {
   const [amounts, setAmounts] = useState<Amounts>(set);
+  const [side, setSide] = useState<Side>('added');
   const { failed, save } = useSave(open, onClose);
   // Not when the set changes under it, or what was typed would be lost.
-  useEffect(() => { if (open) setAmounts(set); }, [open, set.id]);
+  useEffect(() => {
+    if (!open) return;
+    setAmounts(set);
+    setSide(set.sides?.start ?? 'added');
+  }, [open, set.id]);
 
   const { weight, reps, seconds } = amounts;
+  const step = set.unit === setup.unit ? setup.step : DEFAULT_STEP[set.unit];
+  const { sides } = set;
   return (
     <Sheet title={`Set ${number}`} subtitle={name} open={open} onClose={onClose}>
       <View style={styles.numbers}>
         {seconds === null ? (
           <>
-            <Stepper
-              label="Weight" unit={set.unit} value={weight} min={0} start={set.least}
-              step={set.unit === setup.unit ? setup.step : DEFAULT_STEP[set.unit]}
-              onChange={(value) => setAmounts({ ...amounts, weight: value ?? 0 })}
-            />
+            {sides ? (
+              <LoadStepper
+                side={side} weight={weight} unit={set.unit} step={step} start={set.least}
+                onSide={(chosen) => {
+                  setSide(chosen);
+                  setAmounts({ ...amounts, weight: chosen === sides.start ? set.weight : sides.other.weight });
+                }}
+                onChange={(value) => setAmounts({ ...amounts, weight: value })}
+              />
+            ) : (
+              <Stepper
+                label="Weight" unit={set.unit} value={weight} min={0} start={set.least} step={step}
+                onChange={(value) => setAmounts({ ...amounts, weight: value ?? 0 })}
+              />
+            )}
             <Stepper label="Reps" value={reps} step={1} min={1} onChange={(value) => setAmounts({ ...amounts, reps: value })} />
           </>
         ) : <Stepper label="Seconds" value={seconds} step={5} min={1} onChange={(value) => setAmounts({ ...amounts, seconds: value })} />}

@@ -9,25 +9,27 @@ export interface Measured { date: LocalDate; value: number }
 /**
  * A line and loose dots on the same scale, spaced from left to right by date.
  * `height` is where the axis is, `right` the room kept for the last value. The height stands for at least the `least` part of
- * the highest value, so that a small change does not look large.
+ * the largest number, so that a small change does not look large. `zero` is where 0 is, when there are values on both sides
+ * of it.
  */
 export function lineChart(
   points: Measured[], dots: Measured[], { width, height, right, least = 0 }: { width: number; height: number; right: number; least?: number },
-): { line: Point[]; dots: Point[] } {
+): { line: Point[]; dots: Point[]; zero: number | null } {
   const TOP = 14, BOTTOM = 10, LEFT = 8;
   const all = [...points, ...dots];
-  if (all.length === 0) return { line: [], dots: [] };
+  if (all.length === 0) return { line: [], dots: [], zero: null };
   const values = all.map(({ value }) => value);
   const low = Math.min(...values);
   const high = Math.max(...values);
-  const span = Math.max(high - low, high * least);
+  const span = Math.max(high - low, Math.max(Math.abs(high), Math.abs(low)) * least);
   const dates = all.map(({ date }) => date).sort();
   const days = daysBetween(dates[0], dates[dates.length - 1]);
+  const yOf = (value: number) => TOP + (span === 0 ? 0.5 : 0.5 + ((high + low) / 2 - value) / span) * (height - TOP - BOTTOM);
   const place = (list: Measured[]) => list.map(({ date, value }) => ({
     x: LEFT + (days && (daysBetween(dates[0], date) / days) * (width - right - LEFT)),
-    y: TOP + (span === 0 ? 0.5 : 0.5 + ((high + low) / 2 - value) / span) * (height - TOP - BOTTOM),
+    y: yOf(value),
   }));
-  return { line: place(points), dots: place(dots) };
+  return { line: place(points), dots: place(dots), zero: low < 0 && high > 0 ? yOf(0) : null };
 }
 
 /** Where the first value fits without the line through it: above its point, under it or beside it. Null for nowhere. */

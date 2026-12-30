@@ -32,7 +32,7 @@ export function BestsSheet({ bests, unit, name, reps, open, onClose }: BestsShee
         {bests.kind === 'weight' ? bests.rows.map((row, i) => (
           <View key={row.reps} accessible style={line(i)}>
             <Amount value={String(row.reps)} unit={row.reps === 1 ? 'rep' : 'reps'} />
-            {row.weight > 0
+            {row.load ? <Text size={19} lines={2} colour={row.own ? 'text' : 'quiet'} style={[styles.cell, styles.load]}>{row.load}</Text> : row.weight > 0
               ? <Amount value={formatNumber(row.weight)} unit={unit} quiet={!row.own} centre />
               : <Text colour="quiet" lines={1} style={[styles.cell, styles.centre]}>No weight</Text>}
             <Text colour="quiet" lines={1} style={[styles.cell, styles.date]}>{row.date}</Text>
@@ -63,6 +63,7 @@ const styles = StyleSheet.create({
   line: { borderTopColor: colours.line },
   marked: { borderRadius: 10, borderTopWidth: 0, backgroundColor: colours.button },
   cell: { flex: 1 },
+  load: { flex: 1.4, textAlign: 'center' },
   centre: { textAlign: 'center' },
   date: { textAlign: 'right' },
   none: { paddingHorizontal: 10, paddingVertical: 8 },

@@ -49,6 +49,17 @@ describe('lineChart', () => {
     expect(lineChart(daily(0, 0), [], { ...size, least: 0.15 }).line.map((point) => point.y)).toEqual([52, 52]);
   });
 
+  it('takes the least height from the largest number, also below 0', () => {
+    const small = lineChart(daily(-200, -194), [], { ...size, least: 0.15 }).line.map((point) => point.y);
+    expect(small[0]).toBeCloseTo(59.6);
+    expect(small[1]).toBeCloseTo(44.4);
+  });
+
+  it('says where 0 is when the values are on both sides of it', () => {
+    expect(lineChart(daily(-30, 0, 10), [], size).zero).toBe(33);
+    for (const values of [[-30, 0], [0, 10], [5, 10], [0, 0], []]) expect(lineChart(daily(...values), [], size).zero, String(values)).toBeNull();
+  });
+
   it('copes with one value, one day and none', () => {
     expect(lineChart(daily(80), [], size).line).toEqual([{ x: 8, y: 52 }]);
     const day = [{ date: '2026-10-01', value: 80 }, { date: '2026-10-01', value: 80 }];

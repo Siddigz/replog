@@ -34,7 +34,7 @@ export function repBests(sets: { weight: number; reps: number; date: LocalDate }
   return Array.from({ length: Math.min(highest, most) }, (_, index) => {
     const reps = index + 1;
     const enough = sets.filter((set) => set.reps >= reps);
-    const heaviest = enough.reduce((weight, set) => Math.max(weight, set.weight), 0);
+    const heaviest = enough.reduce((weight, set) => Math.max(weight, set.weight), -Infinity);
     const [best] = enough
       .filter((set) => heaviest - set.weight < SAME_WEIGHT)
       .sort((a, b) => a.reps - b.reps || a.date.localeCompare(b.date));

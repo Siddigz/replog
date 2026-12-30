@@ -775,3 +775,121 @@ describe('a bar that not every weight can be made with', () => {
     expect(nextPlanned(planned, [{ weight: 48, reps: 9 }], 22)).toEqual({ weight: 48, reps: 8 });
   });
 });
+
+// Help is a weight below 0.
+describe('with help from the assisted machine', () => {
+  const next = (sets: Set[], more: Partial<SuggestInput> = {}) => go([s('2026-07-02', ...sets)], '2026-07-05', { help: true, ...more }).sets;
+
+  it('takes off help, then is body weight, then adds weight', () => {
+    expect(next([[-10, 12]])).toEqual([{ weight: -5, reps: 8 }]);
+    expect(next([[-5, 12]])).toEqual([{ weight: 0, reps: 8 }]);
+    expect(next([[0, 12]])).toEqual([{ weight: 5, reps: 8 }]);
+    expect(next([[5, 12]])).toEqual([{ weight: 10, reps: 8 }]);
+  });
+
+  it('goes by the step, and stops at body weight on the way', () => {
+    expect(next([[-10, 12]], { step: 10 })).toEqual([{ weight: 0, reps: 8 }]);
+    expect(next([[-3, 12]], { step: 10 })).toEqual([{ weight: 0, reps: 8 }]);
+    expect(next([[0, 12]], { step: 2.5 })).toEqual([{ weight: 2.5, reps: 8 }]);
+  });
+
+  it('asks for one more rep first', () => {
+    expect(next([[-10, 9]])).toEqual([{ weight: -10, reps: 10 }]);
+    expect(next([[0, 9]])).toEqual([{ weight: 0, reps: 10 }]);
+  });
+
+  it('takes off a step after 2 reps more than suggested', () => {
+    expect(next([[-10, 10, 8]])).toEqual([{ weight: -5, reps: 8 }]);
+    expect(next([[0, 10, 8]])).toEqual([{ weight: 5, reps: 8 }]);
+  });
+
+  it('counts the least help as the heaviest, also beside a set without any', () => {
+    expect(next([[-50, 12], [-30, 9]])).toEqual([{ weight: -50, reps: 12 }, { weight: -30, reps: 10 }]);
+    expect(next([[0, 5], [-50, 8]])).toEqual([{ weight: 0, reps: 6 }, { weight: -50, reps: 8 }]);
+    expect(next([[-50, 8], [25, 5]])).toEqual([{ weight: -50, reps: 8 }, { weight: 25, reps: 6 }]);
+  });
+
+  it('gives a step more help for each step of a break, and never less', () => {
+    const after = (today: LocalDate, ...sets: Set[]) => go([s('2026-01-01', ...sets)], today, { help: true });
+    expect(after('2026-01-20', [-50, 10])).toMatchObject({ mode: 'repeat', sets: [{ weight: -50, reps: 10 }] });
+    expect(after('2026-02-05', [-50, 10])).toMatchObject({ mode: 'lighter', sets: [{ weight: -55, reps: 10 }] });
+    expect(after('2026-03-05', [-50, 10])).toMatchObject({ mode: 'lighter', sets: [{ weight: -60, reps: 10 }] });
+    expect(after('2026-05-05', [-50, 10])).toMatchObject({ mode: 'lighter', sets: [{ weight: -65, reps: 10 }] });
+    expect(after('2026-02-05', [-3, 10]).sets).toEqual([{ weight: -8, reps: 10 }]);
+  });
+
+  it('keeps body weight and takes off added weight as ever after a break', () => {
+    const after = (...sets: Set[]) => go([s('2026-01-01', ...sets)], '2026-03-05', { help: true }).sets;
+    expect(after([0, 14])).toEqual([{ weight: 0, reps: 12 }]);
+    expect(after([50, 8])).toEqual([{ weight: 40, reps: 8 }]);
+    expect(after([-20, 10], [0, 8], [50, 5])).toEqual([{ weight: -30, reps: 10 }, { weight: 0, reps: 8 }, { weight: 40, reps: 5 }]);
+  });
+
+  it('builds back up to less help', () => {
+    const history = [s('2026-01-01', [-50, 10]), s('2026-03-05', [-60, 10, 10])];
+    expect(target(history)).toBe(-50);
+    expect(go(history, '2026-03-08', { help: true })).toMatchObject({ mode: 'comeback', sets: [{ weight: -55, reps: 10 }] });
+    expect(target([...history, s('2026-03-08', [-55, 10]), s('2026-03-11', [-50, 10])])).toBeNull();
+  });
+
+  it('builds back up from help to body weight, and from there to added weight', () => {
+    const from = (weight: number, now: number, step = 5) =>
+      go([s('2026-01-01', [weight, 8]), s('2026-03-05', [now, 8, 8])], '2026-03-08', { help: true, step });
+    expect(from(0, -5)).toMatchObject({ mode: 'comeback', sets: [{ weight: 0, reps: 8 }] });
+    expect(from(20, 0)).toMatchObject({ mode: 'comeback', sets: [{ weight: 5, reps: 8 }] });
+  });
+
+  it('does not aim for added weight with help, nor the other way round', () => {
+    const history = [s('2026-01-01', [25, 6]), s('2026-02-05', [-50, 10])];
+    expect(target(history)).toBeNull();
+    expect(go(history, '2026-02-08', { help: true })).toMatchObject({ mode: 'progress', sets: [{ weight: -50, reps: 11 }] });
+    // It still counts on the next day with added weight.
+    expect(target([...history, s('2026-02-11', [10, 6])])).toBe(25);
+    expect(target([s('2026-01-01', [-20, 6]), s('2026-02-05', [-30, 6]), s('2026-02-08', [10, 6])])).toBeNull();
+  });
+
+  it('adds at least what a belt weighs with no plates on', () => {
+    expect(next([[0, 12]], { minWeight: 10 })).toEqual([{ weight: 10, reps: 8 }]);
+    expect(next([[-5, 12]], { minWeight: 10 })).toEqual([{ weight: 0, reps: 8 }]);
+    expect(next([[10, 12]], { minWeight: 10 })).toEqual([{ weight: 15, reps: 8 }]);
+    expect(go([s('2026-01-01', [20, 8]), s('2026-03-05', [0, 8, 8])], '2026-03-08', { help: true, minWeight: 10 }))
+      .toMatchObject({ mode: 'comeback', sets: [{ weight: 10, reps: 8 }] });
+  });
+
+  it('rounds converted help to a step, and never to nothing', () => {
+    const set = (weight: number) => loadable({ weight, reps: 8, suggestedReps: null, converted: true }, { step: 5 }).weight;
+    expect(set(-44.09)).toBe(-45);
+    expect(set(-1.1)).toBe(-5);
+  });
+
+  describe('the next set', () => {
+    const after = (planned: number[], ...logged: number[]) => nextPlanned(
+      planned.map((weight) => ({ weight, reps: 8 })), logged.map((weight) => ({ weight, reps: 6 })));
+
+    it('follows a change on the same side', () => {
+      expect(after([-50, -40], -60)).toEqual({ weight: -50, reps: 8 });
+      expect(after([0, 0], -10)).toEqual({ weight: -10, reps: 8 });
+      expect(after([0, 0], 10)).toEqual({ weight: 10, reps: 8 });
+    });
+
+    it('is never carried over body weight to the other side', () => {
+      expect(after([-50, -40], 0)).toEqual({ weight: 0, reps: 8 });
+      expect(after([25, 5], 10)).toEqual({ weight: 0, reps: 8 });
+      expect(after([-10, 0], 0)).toEqual({ weight: 0, reps: 8 });
+    });
+
+    it('repeats the one just done when that was on the other side than planned', () => {
+      expect(after([-50, -40, -30], 25)).toEqual({ weight: 25, reps: 6 });
+      expect(after([25, 35], -50)).toEqual({ weight: -50, reps: 6 });
+    });
+
+    it('goes on with the plan when that crosses body weight itself', () => {
+      expect(after([-50, 0, 25], -50, 0)).toEqual({ weight: 25, reps: 8 });
+      expect(after([0, -50], 0)).toEqual({ weight: -50, reps: 8 });
+    });
+  });
+});
+
+it('a body-weight exercise that cannot have help never gets weight by itself', () => {
+  expect(go([s('2026-07-02', [0, 12, 8])], '2026-07-05').sets).toEqual([{ weight: 0, reps: 13 }]);
+});

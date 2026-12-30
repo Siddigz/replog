@@ -8,6 +8,7 @@ consistently and lifting heavier over time.
 | Platform | One Expo codebase: Android app plus a web app for iPhone | Web only: can't send reminders or beep while locked. Two native apps: twice the work |
 | iPhone | Web app for now; the same code can become an iPhone app later | iPhone app now: free installs expire after 7 days, and the paid account is US$99 a year |
 | Suggested weights | Only the heaviest set goes up; lighter after a long break | Raising every set: lighter sets are mostly warm-up. AI: simple rules are enough and work offline |
+| Pull-ups with a belt or on the assisted machine | One history, with help saved as a weight below 0 and written as "Help 50 lb" | Two exercises: the way from help to added weight would be cut in two. A column of its own: everything that compares weights would need both. An app from before this refuses a backup that holds help, so every device needs an update first |
 | Which gym | Checks location once when the app opens | Tracking in the background: more battery and permissions for little gain |
 | Asking for the location | When a gym's place is saved | When the app opens: a question before it is clear what it is for |
 | Reading the location | Android's own service, once | Google's: not needed for one reading |

@@ -111,3 +111,19 @@ describe('repBests', () => {
     expect(repBests([on(200, 0)])).toEqual([]);
   });
 });
+
+describe('help from the assisted machine, a weight below 0', () => {
+  it('is a record with less help, at body weight, and with weight added', () => {
+    const before = [{ weight: -50, reps: 10 }];
+    expect(isRecord(before, { weight: -45, reps: 1 })).toBe(true);
+    expect(isRecord(before, { weight: 0, reps: 1 })).toBe(true);
+    expect(isRecord(before, { weight: -50, reps: 11 })).toBe(true);
+    expect(isRecord(before, { weight: -60, reps: 10 })).toBe(false);
+    expect(isRecord([...before, { weight: 25, reps: 5 }], { weight: -40, reps: 5 })).toBe(false);
+  });
+
+  it('has a best for each number of reps', () => {
+    const on = (weight: number, reps: number) => ({ weight, reps, date: '2026-03-01' });
+    expect(repBests([on(-50, 4), on(-30, 3), on(0, 2), on(25, 1)]).map(({ weight }) => weight)).toEqual([25, 0, -30, -50]);
+  });
+});

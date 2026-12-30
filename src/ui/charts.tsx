@@ -113,12 +113,20 @@ interface LineChartProps {
   least?: number;
 }
 
+/** The top of the words for the line at 0, clear of the last value and of the dates. */
+function besideLast(zero: number, last: number, scale: number, axis: number): number {
+  const [above, below] = [last - 27 * scale, last + 10 * scale];
+  return last < zero && below + 17 * scale <= axis ? Math.max(zero - 9 * scale, below) : Math.min(zero - 9 * scale, above);
+}
+
 export function LineChart({ points, dots = [], first, now, from, to, least }: LineChartProps) {
   const scale = useScale();
   const [widths, setWidths] = useState({ from: 0, to: 0 });
   if (points.length === 0) return null;
   const axis = 99;
-  const place = (width: number) => lineChart(points, dots, { width, height: axis, right: 8 + 58 * scale, least });
+  // Words such as "Help 50 lb" or "Body weight" are longer than a number.
+  const wide = Math.max(58, now.length * 7.3, points.some(({ value }) => value < 0) ? 76 : 0);
+  const place = (width: number) => lineChart(points, dots, { width, height: axis, right: 8 + wide * scale, least });
   const last = points.length - 1;
   return (
     <Plot
@@ -126,12 +134,13 @@ export function LineChart({ points, dots = [], first, now, from, to, least }: Li
       places={(width) => place(width).line.map((point) => point.x)}
     >
       {(width, chosen) => {
-        const { line, dots: loose } = place(width);
+        const { line, dots: loose, zero } = place(width);
         const beside = dots.length === 0 && last > 0 ? firstLabel(line, { width: first.length * 8.5 * scale, height: 18 * scale }, axis) : null;
         return (
           <>
             <Svg width={width} height={axis + 1}>
               <Path d={`M0 ${axis}H${width}`} stroke={colours.line} strokeWidth={1.5} />
+              {zero !== null && <Path d={`M0 ${zero}H${line[last].x}`} stroke={colours.steel} strokeWidth={1.4} strokeDasharray="4 4" />}
               {loose.map((dot, i) => <Circle key={i} cx={dot.x} cy={dot.y} r={3.7} fill={colours.darkSteel} />)}
               <Path
                 d={`M${line.map(({ x, y }) => `${x} ${y}`).join('L')}`} fill="none" stroke={colours.gold} strokeWidth={2.3}
@@ -142,6 +151,9 @@ export function LineChart({ points, dots = [], first, now, from, to, least }: Li
               ))}
             </Svg>
             {beside && <Label {...beside} at="start"><Text size={14} colour="quiet">{first}</Text></Label>}
+            {zero !== null && points[last].value !== 0 && (
+              <Label x={line[last].x + 9} y={besideLast(zero, line[last].y, scale, axis)} at="start"><Text size={13} colour="quiet">Body weight</Text></Label>
+            )}
             <Label x={line[last].x + 9} y={line[last].y - 10 * scale} at="start">
               <Text size={15} kind="strong">{now}</Text>
             </Label>

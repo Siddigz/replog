@@ -1280,6 +1280,8 @@ describe('put checks its values', () => {
     ['a deleted mark that is not 0 or 1', 'gyms', { id: 'gymA', deleted: 2 }],
     ['a setting that is not JSON', 'settings', { id: 'unit', value: 'lb' }],
     ['a negative weight', 'sets', { ...press, reps: 5, weight: -5 }],
+    ['help on an exercise that has none', 'sets', { ...press, exercise_id: 'Bench_Dips', reps: 5, weight: -5 }],
+    ['help on a hold', 'sets', { ...press, exercise_id: 'Pullups', seconds: 5, weight: -5 }],
     ['negative seconds', 'sets', { ...press, seconds: -5 }],
     ['a body weight of 0', 'body_weights', { date: '2026-03-01', value: 0, unit: 'lb' }],
     ['a step of 0', 'exercises', { id: 'bench', step: 0 }],
@@ -1305,6 +1307,11 @@ describe('put checks its values', () => {
     await store.put('exercises', { id: 'bench', rep_min: 1, rep_max: 1, rest_seconds: 0, bar_weight: 0.5, bar_unit: 'kg' });
     await store.put('machines', { id: 'm1', exercise_id: 'legPress', empty_weight: 0, empty_unit: 'lb', plates: 0 });
     expect(await store.get('exercises', 'bench')).toMatchObject({ rep_min: 1, rep_max: 1 });
+  });
+
+  it('takes help on a pull-up as a weight below 0', async () => {
+    await store.put('sets', { ...press, exercise_id: 'Pullups', reps: 5, weight: -52.5, unit: 'lb' });
+    expect(await store.get('sets', 's1')).toMatchObject({ weight: -52.5 });
   });
 
   it('has no photo for a machine', async () => {

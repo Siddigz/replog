@@ -1,6 +1,7 @@
 // Looking back at earlier workouts, and correcting them.
 import { daysBetween, mondayOf, toLocal } from '../core/dates';
 import { dayType } from '../core/dayType';
+import { canHaveHelp } from '../core/help';
 import { DEFAULT_STEP, setupFor } from '../core/setup';
 import type { ExerciseSetup, Setup } from '../core/setup';
 import type { LocalDate, Muscle } from '../core/types';
@@ -10,6 +11,7 @@ import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
 import { amountText, inUnit } from './amounts';
 import type { TodaySet } from './exercise';
+import { loadOf, sidesIn } from './help';
 import { listGyms } from './gyms';
 import type { Gym } from './gyms';
 import { DAY_NAMES } from './home';
@@ -76,15 +78,19 @@ export async function readDay(
   const counts = countSets(await store.doneIn({ workoutIds: workouts.map(({ id }) => id) }));
   const primaryOf = (id: string) => exercises.get(id)?.primary ?? [];
 
-  async function withSetup(done: DoneExercise): Promise<PastExercise> {
+  async function withSetup(done: DoneExercise, workoutId: string): Promise<PastExercise> {
     const [exercise, machine] = await Promise.all([
       store.get<ExerciseSetup>('exercises', done.exerciseId),
       done.machineId === null ? null : store.get<Machine>('machines', done.machineId),
     ]);
+    const setup: Setup = exercise ? setupFor(exercise, machine, unit) : { unit, step: DEFAULT_STEP[unit], plates: false, emptyWeight: null };
+    const history = canHaveHelp(done.exerciseId)
+      ? await store.history({ exerciseId: done.exerciseId, machineId: done.machineId, beforeWorkoutId: workoutId }, setup.unit) : [];
+    const sidesOf = sidesIn(done.exerciseId, history, done.sets, setup);
     return {
-      ...done, setup: exercise ? setupFor(exercise, machine, unit) : { unit, step: DEFAULT_STEP[unit], plates: false, emptyWeight: null },
+      ...done, setup,
       sets: done.sets.map((set) => ({
-        ...set, text: amountText(set),
+        ...set, text: amountText(set), sides: sidesOf(set.weight, set.unit),
         least: exercise ? setupFor(exercise, machine && { ...machine, unit: null }, set.unit).emptyWeight ?? 0 : 0,
       })),
     };
@@ -95,7 +101,7 @@ export async function readDay(
     workouts: await Promise.all(workouts.reverse().map(async (workout) => {
       const done = await readDone(store, await store.setsOf(workout.id), { beforeWorkoutId: workout.id }, { exercises, machines });
       return {
-        id: workout.id, place: placeText(workout, gyms, counts, primaryOf), minutes: lengthOf(workout), exercises: await Promise.all(done.map(withSetup)),
+        id: workout.id, place: placeText(workout, gyms, counts, primaryOf), minutes: lengthOf(workout), exercises: await Promise.all(done.map((one) => withSetup(one, workout.id))),
       };
     })),
   };
@@ -145,7 +151,8 @@ export async function readPast(
     const sets = setsOn(await store.setsIn({ workoutIds: workouts.map(({ id }) => id), exerciseId: of.exerciseId }), of, onMachine, machines);
     for (const { workout_id: id, weight, unit: from, reps, seconds } of sets) {
       // The line breaks between two sets, never inside one.
-      const text = amountText({ weight: inUnit(weight ?? 0, from ?? unit, unit), reps, seconds }).replaceAll(' ', '\u00a0');
+      const own = inUnit(weight ?? 0, from ?? unit, unit);
+      const text = amountText({ weight: own, reps, seconds, load: loadOf(of.exerciseId, own, unit) }).replaceAll(' ', '\u00a0');
       whats.set(id, whats.has(id) ? `${whats.get(id)}, ${text}` : text);
     }
   } else {
@@ -177,8 +184,9 @@ export function editPastSet(
   store: Store, { workoutId, setId, weight, reps, seconds }: { workoutId: string; setId: string } & Amounts,
 ): Promise<'done' | 'gone'> {
   return store.transaction(async (inside) => {
-    check({ weight, reps, seconds });
-    if ((await inside.get<{ workout_id: string }>('sets', setId))?.workout_id !== workoutId) return 'gone';
+    const set = await inside.get<{ workout_id: string; exercise_id: string }>('sets', setId);
+    if (set?.workout_id !== workoutId) return 'gone';
+    check({ weight, reps, seconds }, set.exercise_id);
     await inside.put('sets', { id: setId, weight, reps, seconds });
     return 'done';
   });

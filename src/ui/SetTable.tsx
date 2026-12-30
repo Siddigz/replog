@@ -16,6 +16,9 @@ interface SetTableProps {
   onLine(index: number, line: LayoutRectangle): void;
 }
 
+/** At large text a long weight takes two lines, with the reps on the second. */
+const together = (text: string): string => text.replaceAll(' ', '\u00a0').replace('\u00a0×', ' ×');
+
 /** Last time beside today, with a line for each set. Tapping one of today opens it. */
 export function SetTable({ rows, onPress, onEarlier, onLayout, onLine }: SetTableProps) {
   return (
@@ -40,9 +43,9 @@ export function SetTable({ rows, onPress, onEarlier, onLayout, onLine }: SetTabl
           ].filter(Boolean).join(', ')}
         >
           <Text colour="quiet" style={styles.number}>{i + 1}</Text>
-          <Text colour="quiet" lines={1} style={styles.cell}>{last ?? (rows.length === 1 ? 'First time' : '')}</Text>
+          <Text colour="quiet" lines={2} style={styles.cell}>{last ? together(last) : (rows.length === 1 ? 'First time' : '')}</Text>
           <View style={[styles.cell, styles.today]}>
-            {today ? <Text kind="strong" lines={1}>{today.text}</Text> : hint && <Text colour="gold" lines={1}>{hint}</Text>}
+            {today ? <Text kind="strong" lines={2} style={styles.text}>{together(today.text)}</Text> : hint && <Text colour="gold" lines={2} style={styles.text}>{hint}</Text>}
             {today?.record && <Icon name="trophy" size={17} colour="gold" />}
           </View>
         </Press>
@@ -54,8 +57,9 @@ export function SetTable({ rows, onPress, onEarlier, onLayout, onLine }: SetTabl
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', minHeight: 27 },
   earlier: { minHeight: 27, paddingBottom: 7, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', minHeight: 31, borderTopWidth: 1.5, borderTopColor: colours.line },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 31, paddingVertical: 2, borderTopWidth: 1.5, borderTopColor: colours.line },
   number: { width: 44 },
   cell: { flex: 1 },
+  text: { flexShrink: 1 },
   today: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });

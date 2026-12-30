@@ -1,4 +1,5 @@
 // Logging the next set of an exercise, and changing or deleting one of today.
+import { canHaveHelp } from '../core/help';
 import type { Kind, LocalDate } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { LogSet, Store } from '../data/store';
@@ -18,17 +19,18 @@ export type Logged = 'closed' | 'already' | { id: string; old: OldMachine[] };
 export interface Amounts { weight: number; reps: number | null; seconds: number | null }
 
 /** Fails for what is not a set. */
-export function check({ weight, reps, seconds }: Amounts): void {
+export function check({ weight, reps, seconds }: Amounts, exerciseId: string): void {
   const isCount = (value: number) => Number.isInteger(value) && value >= 1 && value <= MAX;
   const amount = reps ?? seconds;
-  if (!(weight >= 0 && weight <= MAX) || (reps !== null && seconds !== null) || amount === null || !isCount(amount)) {
+  const least = canHaveHelp(exerciseId) && reps !== null ? -MAX : 0;
+  if (!(weight >= least && weight <= MAX) || (reps !== null && seconds !== null) || amount === null || !isCount(amount)) {
     throw new Error('Not a set');
   }
 }
 
 export function logNext(store: Store, { number, ...set }: NextSet, now: number): Promise<Logged> {
   return store.transaction(async (inside) => {
-    check(set);
+    check(set, set.exerciseId);
     const { workoutId, exerciseId } = set;
     const workout = await stillOpen(inside, workoutId, now);
     if (!workout) return 'closed';
@@ -67,7 +69,8 @@ function change(store: Store, { workoutId, setId }: SetOf, now: number, work: (i
 /** The weight is in the unit the set was logged in. */
 export function editSet(store: Store, { weight, reps, seconds, ...of }: SetOf & Amounts, now: number): Promise<Changed> {
   return change(store, of, now, async (inside) => {
-    check({ weight, reps, seconds });
+    const { exercise_id: exerciseId } = (await inside.get<{ exercise_id: string }>('sets', of.setId))!;
+    check({ weight, reps, seconds }, exerciseId);
     await inside.put('sets', { id: of.setId, weight, reps, seconds });
   });
 }

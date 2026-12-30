@@ -173,6 +173,36 @@ describe('progress', () => {
     expect(first).toBe('no weight');
   });
 
+  describe('of a pull-up, with help or added weight', () => {
+    const pullUp = { exerciseId: 'Pullups', machineId: null };
+    const pull = (weight: number, reps = 8) => ({ exercise: 'Pullups', weight, reps });
+    beforeEach(() => test.store.put('exercises', { id: 'Pullups', name: 'Pull-Up', kind: 'bodyweight' }));
+
+    it('goes up from help over body weight to added weight, in words', async () => {
+      await past('2026-03-02 18:00', [pull(-50), pull(-20, 5)]);
+      await past('2026-03-05 18:00', [pull(0, 5), pull(-30)]);
+      await past('2026-03-09 18:00', [pull(10, 3)]);
+      const { points, unit, first, now } = await progress(pullUp);
+      expect(points.map(({ value }) => value)).toEqual([-20, 0, 10]);
+      expect(points.map(({ detail }) => detail)).toEqual(['Help 20 lb, Mar 2', 'Body weight, Mar 5', '+10 lb, Mar 9']);
+      expect({ unit, first, now }).toEqual({ unit: 'lb', first: 'Help 20 lb', now: '+10 lb' });
+    });
+
+    it('stays about weight with help only, and when the last time was body weight', async () => {
+      await past('2026-03-02 18:00', [pull(-50)]);
+      await past('2026-03-05 18:00', [pull(-45)]);
+      expect(await progress(pullUp)).toMatchObject({ unit: 'lb', points: [{ value: -50 }, { value: -45 }], now: 'Help 45 lb' });
+      await past('2026-03-09 18:00', [pull(0)]);
+      expect(await progress(pullUp)).toMatchObject({ unit: 'lb', points: [{ value: -50 }, { value: -45 }, { value: 0 }], now: 'Body weight' });
+    });
+
+    it('counts reps when the sessions shown are all at body weight', async () => {
+      await past('2026-02-02 18:00', [pull(-50)]);
+      for (let i = 0; i < 12; i++) await past(`2026-03-${String(i + 1).padStart(2, '0')} 18:00`, [pull(0, i + 1)]);
+      expect(await progress(pullUp)).toMatchObject({ unit: 'reps', now: '12 reps' });
+    });
+  });
+
   it('leaves out what was deleted, and goes on with another when the chosen one is', async () => {
     await past('2026-03-01 18:00', [{ exercise: 'squat' }, {}]);
     await test.store.remove('exercises', 'squat');

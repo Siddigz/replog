@@ -1,5 +1,6 @@
 // All stats: what the charts show.
 import { addDays, daysBetween, mondayOf, toLocal } from '../core/dates';
+import { canHaveHelp } from '../core/help';
 import { setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
 import type { LocalDate, Measure, Unit } from '../core/types';
@@ -13,6 +14,7 @@ import { bodyWeights } from './bodyWeight';
 import { monthLabels } from './charts';
 import type { Measured } from './charts';
 import { listGyms } from './gyms';
+import { loadOf } from './help';
 import { DAY_NAMES, mapOf } from './home';
 import type { MapDay } from './home';
 import type { Of } from './machines';
@@ -154,7 +156,10 @@ const mostDone = (exercises: ExerciseDone[]): ExerciseDone | null =>
 
 interface Best extends Measured { reps: number }
 
-/** The heaviest set of each session with its reps, or the most reps or seconds where the last one had no weight. */
+/**
+ * The heaviest set of each session with its reps, or the most reps or seconds where the last one had no weight. With help or
+ * added weight, body weight is a step between them, so then any session that is shown decides.
+ */
 async function bestOfSessions(store: Store, { exerciseId, machineId }: Of, defaultUnit: Unit): Promise<{ values: Best[]; unit: string; none: string }> {
   const exercise = (await store.get<ExerciseSetup & { measure: Measure }>('exercises', exerciseId))!;
   const none = exercise.kind === 'bodyweight' ? 'no added weight' : 'no weight';
@@ -165,7 +170,11 @@ async function bestOfSessions(store: Store, { exerciseId, machineId }: Of, defau
   const { unit } = setupFor(exercise, machineId === null ? null : await store.get<Machine>('machines', machineId), defaultUnit);
   const sessions = (await store.history({ exerciseId, machineId }, unit))
     .map(({ date, sets }) => ({ date, sets: sets.filter(({ reps }) => reps > 0) })).filter(({ sets }) => sets.length > 0);
-  const hasWeight = sessions.at(-1)?.sets.some(({ weight }) => weight > 0);
+  // With fewer days, all of them.
+  const from = [...new Set(sessions.map(({ date }) => date))].slice(-SESSIONS)[0];
+  const hasWeight = canHaveHelp(exerciseId)
+    ? sessions.some(({ date, sets }) => date >= from && sets.some(({ weight }) => weight !== 0))
+    : sessions.at(-1)?.sets.some(({ weight }) => weight > 0);
   return {
     values: sessions.map(({ date, sets }) => sets
       .map((set) => ({ date, value: hasWeight ? round(shown(set), 2) : set.reps, reps: set.reps })).reduce(better)),
@@ -186,10 +195,12 @@ async function readProgress(store: Store, of: ExerciseChoice, defaultUnit: Unit,
     byDay.set(date, { ...(other ? better(other, one) : one), date });
   }
   const best = [...byDay.values()].slice(-SESSIONS);
+  // Null for reps, seconds and any other exercise.
+  const load = (value: number): string | null => (unit === 'lb' || unit === 'kg' ? loadOf(exerciseId, value, unit) : null);
   const points = best.map(({ date, value, reps }) => ({
-    date, value, detail: `${value > 0 ? withUnit(value, unit) : `${withUnit(reps, 'reps')}, ${none}`}, ${inText(date, today)}`,
+    date, value, detail: `${load(value) ?? (value > 0 ? withUnit(value, unit) : `${withUnit(reps, 'reps')}, ${none}`)}, ${inText(date, today)}`,
   }));
-  return { exerciseId, machineId, title, unit, points, ...ends(points, unit, today) };
+  return { exerciseId, machineId, title, unit, points, ...ends(points, unit, today, load) };
 }
 
 const withUnit = (value: number, unit: string): string => `${formatNumber(value)} ${unit === 'reps' && value === 1 ? 'rep' : unit}`;
@@ -199,11 +210,14 @@ const dayName = (date: LocalDate, today: LocalDate): string => (date === today ?
 /** The same after a comma. */
 const inText = (date: LocalDate, today: LocalDate): string => (date === today ? 'today' : dateText(date, today));
 
-function ends(measured: Measured[], unit: string, today: LocalDate): Omit<Line, 'points' | 'unit'> {
+/** `load` gives the words for a value, if it has any. */
+function ends(
+  measured: Measured[], unit: string, today: LocalDate, load: (value: number) => string | null = () => null,
+): Omit<Line, 'points' | 'unit'> {
   if (measured.length === 0) return { first: '', now: '', from: '', to: '' };
   const [first, last] = [measured[0], measured.at(-1)!];
   return {
-    first: first.value > 0 ? formatNumber(first.value) : 'no weight', now: withUnit(last.value, unit),
+    first: load(first.value) ?? (first.value > 0 ? formatNumber(first.value) : 'no weight'), now: load(last.value) ?? withUnit(last.value, unit),
     from: dayName(first.date, today), to: dayName(last.date, today),
   };
 }

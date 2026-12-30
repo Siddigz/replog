@@ -165,6 +165,45 @@ describe('correcting an earlier workout', () => {
   });
 });
 
+describe('help on a pull-up', () => {
+  beforeEach(() => exercise('Pullups', 'bodyweight'));
+  const pull = (weight: number, reps = 8, unit: 'lb' | 'kg' = 'lb') => ({ exercise: 'Pullups', weight, reps, unit });
+
+  it('is in words on its day, and a set to correct has the choice, from what was done up to then', async () => {
+    await past('a', '2026-02-20 18:00', [pull(25, 5)]);
+    await past('b', '2026-02-24 18:00', [pull(-50, 10), pull(0, 6)]);
+    await past('c', '2026-02-26 18:00', [pull(35, 5)]);
+    const [{ exercises: [{ sets }] }] = (await day('2026-02-24')).workouts;
+    expect(sets.map(({ text, load }) => [text, load])).toEqual([['Help 50 lb × 10', 'Help 50 lb'], ['Body weight × 6', 'Body weight']]);
+    expect(sets.map(({ sides }) => sides)).toEqual([
+      { start: 'help', other: { weight: 25, reps: 5 } }, { start: 'help', other: { weight: 25, reps: 5 } },
+    ]);
+    await past('d', '2026-02-27 18:00', [{}]);
+    expect((await day('2026-02-27')).workouts[0].exercises[0].sets[0].sides).toBeNull();
+  });
+
+  it('gives the other side in the unit of the set', async () => {
+    await past('a', '2026-02-20 18:00', [pull(-20, 8, 'kg')]);
+    await past('b', '2026-02-24 18:00', [pull(25, 5)]);
+    expect((await day('2026-02-24')).workouts[0].exercises[0].sets[0].sides).toEqual({ start: 'added', other: { weight: -45, reps: 8 } });
+  });
+
+  it('can be corrected to and from, and is refused for any other exercise', async () => {
+    await past('a', '2026-02-20 18:00', [pull(50), { exercise: 'bench' }]);
+    const edit = (setId: string, weight: number) => editPastSet(test.store, { workoutId: 'a', setId, weight, reps: 8, seconds: null });
+    expect(await edit('a-0', -50)).toBe('done');
+    expect((await day('2026-02-20')).workouts[0].exercises[0].sets[0].text).toBe('Help 50 lb × 8');
+    await expect(edit('a-1', -50)).rejects.toThrow('Not a set');
+    expect(await edit('gone', -50)).toBe('gone');
+  });
+
+  it('is in words in the list of its workouts, in one unit', async () => {
+    await past('a', '2026-02-20 18:00', [pull(-20, 8, 'kg'), pull(0, 5), pull(25, 3)]);
+    const { rows } = await readPast(test.store, { limit: 30, of: { exerciseId: 'Pullups', machineId: null } }, NOW, ZONE);
+    expect(rows[0].what).toBe(solid('Help 44.1 lb × 8, Body weight × 5, +25 lb × 3'));
+  });
+});
+
 describe('the list', () => {
   it('has every workout that is over, newest first, with the place, how long and what was done', async () => {
     await past('fn-w-2025-11-06', '2025-11-06 12:00', [{}], { gym_id: null });
