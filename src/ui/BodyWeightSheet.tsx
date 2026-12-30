@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Unit } from '../core/types';
-import { bodyWeightStart, saveBodyWeight } from '../view/bodyWeight';
+import { bodyWeightStart, saveBodyWeight, weightIn } from '../view/bodyWeight';
+import type { ShownWeight } from '../view/bodyWeight';
 import { formatNumber } from '../view/numbers';
+import { settings } from '../view/settings';
 import { useApp } from './app';
 import { Button } from './Button';
 import { useSave } from './save';
 import { Sheet } from './Sheet';
 import { Stepper } from './Stepper';
 import { Text } from './Text';
+import { Units } from './Units';
 
 interface BodyWeightSheetProps {
   open: boolean;
@@ -21,7 +24,8 @@ interface BodyWeightSheetProps {
 
 export function BodyWeightSheet({ open, onClose, onSaved, onFailedLate }: BodyWeightSheetProps) {
   const app = useApp();
-  const [weight, setWeight] = useState<{ value: number | null; unit: Unit } | 'unreadable' | null>(null);
+  const [weight, setWeight] = useState<ShownWeight | 'unreadable' | null>(null);
+  const [unitFailed, setUnitFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const { failed, save } = useSave(open, onClose);
 
@@ -34,7 +38,19 @@ export function BodyWeightSheet({ open, onClose, onSaved, onFailedLate }: BodyWe
     );
     return () => { current = false; };
   }, [open, attempt, app]);
-  useEffect(() => { if (!open) setWeight(null); }, [open]);
+  useEffect(() => {
+    if (open) return;
+    setWeight(null);
+    setUnitFailed(false);
+  }, [open]);
+
+  // Kept at once, for the next time, also when nothing is saved now.
+  const chooseUnit = (unit: Unit) => {
+    if (!weight || weight === 'unreadable') return;
+    setWeight({ ...weight, unit });
+    settings(app.store).set('bodyUnit', unit).then(() => setUnitFailed(false), () => setUnitFailed(true));
+  };
+  const value = weight && weight !== 'unreadable' ? weightIn(weight.last, weight.unit) : null;
 
   // It waits for the last weight, or an empty number would show first.
   return (
@@ -46,18 +62,20 @@ export function BodyWeightSheet({ open, onClose, onSaved, onFailedLate }: BodyWe
         </>
       ) : weight && (
         <>
+          <View style={styles.units}><Units unit={weight.unit} onChoose={chooseUnit} /></View>
           <View style={styles.number}>
             <Stepper
-              label="Weight" unit={weight.unit} value={weight.value} step={0.5} min={0}
-              onChange={(value) => setWeight({ ...weight, value })}
+              label="Weight" unit={weight.unit} value={value} step={0.5} min={0}
+              onChange={(next) => setWeight({ ...weight, last: next === null ? null : { value: next, unit: weight.unit } })}
             />
           </View>
+          {unitFailed && <Text style={styles.failed}>The unit was not kept for next time.</Text>}
           {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
           <Button
-            kind="main" text="Save" disabled={!weight.value}
+            kind="main" text="Save" disabled={!value}
             onPress={() => {
-              const { value, unit } = weight;
               if (!value) return;
+              const { unit } = weight;
               const text = `${formatNumber(value)} ${unit}`;
               save({
                 work: () => saveBodyWeight(app.store, { value, unit }, app.now(), app.timeZone),
@@ -72,6 +90,7 @@ export function BodyWeightSheet({ open, onClose, onSaved, onFailedLate }: BodyWe
 }
 
 const styles = StyleSheet.create({
+  units: { alignItems: 'center', marginBottom: 4 },
   number: { flexDirection: 'row', marginHorizontal: -9, marginBottom: 10 },
   failed: { marginBottom: 14 },
 });

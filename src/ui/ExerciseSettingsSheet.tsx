@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import type { Unit } from '../core/types';
+import { StyleSheet } from 'react-native';
 import { nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings } from '../view/exerciseSettings';
 import type { ExerciseChanges, ExerciseSettings, SettingsOf } from '../view/exerciseSettings';
 import { addedText, undoEmptyWeight } from '../view/emptyWeight';
@@ -23,7 +22,7 @@ import { Sheet } from './Sheet';
 import { StepRow } from './Stepper';
 import { Switch } from './Switch';
 import { Text } from './Text';
-import { colours } from './theme';
+import { Units } from './Units';
 
 type Page = 'all' | 'empty' | 'kind' | 'join' | 'delete' | 'own';
 
@@ -242,7 +241,7 @@ export function ExerciseSettingsSheet(
             onMore={() => change({ step: nextStep(latest.current!.step, 1, unit) })}
           />
           {hasMachine && (
-            <Row title="Weight unit" right={<Units unit={unit} onChoose={(chosen) => { if (chosen !== unit) change({ unit: chosen }); }} />} />
+            <Row title="Weight unit" right={<Units unit={unit} onChoose={(chosen) => change({ unit: chosen })} />} />
           )}
           <Row title="Show plates to load" right={<Switch label="Show plates to load" on={plates} onChange={(on) => change({ plates: on })} />} />
           {/* A bar weighs what it weighs. */}
@@ -268,25 +267,7 @@ export function ExerciseSettingsSheet(
   );
 }
 
-function Units({ unit, onChoose }: { unit: Unit; onChoose(unit: Unit): void }) {
-  return (
-    <View style={styles.units}>
-      {(['lb', 'kg'] as const).map((one) => (
-        <Press
-          key={one} onPress={() => onChoose(one)} accessibilityState={{ selected: one === unit }}
-          style={[styles.unit, one === unit && styles.chosen]}
-        >
-          <Text kind="strong" colour={one === unit ? 'background' : 'text'}>{one}</Text>
-        </Press>
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   space: { marginBottom: 14 },
   explain: { marginTop: 14 },
-  units: { flexDirection: 'row', gap: 6 },
-  unit: { width: 48, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colours.button },
-  chosen: { backgroundColor: colours.text },
 });

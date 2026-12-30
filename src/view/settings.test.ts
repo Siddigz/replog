@@ -12,7 +12,7 @@ beforeEach(async () => {
 it('starts with the defaults', async () => {
   const { get } = settings(store);
   expect([await get('unit'), await get('restSeconds'), await get('weeklyGoal'), await get('daysOff'), await get('remind'),
-    await get('fixedMinute'), await get('gymId')]).toEqual(['lb', 90, 3, 3, true, null, null]);
+    await get('fixedMinute'), await get('gymId'), await get('bodyUnit')]).toEqual(['lb', 90, 3, 3, true, null, null, null]);
 });
 
 it('keeps what is set, also null', async () => {

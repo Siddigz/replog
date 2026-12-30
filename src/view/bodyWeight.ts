@@ -12,17 +12,27 @@ async function bodyWeights(store: Store): Promise<BodyWeight[]> {
     .sort((a, b) => (a.date === b.date ? (a.measured_at ?? 0) - (b.measured_at ?? 0) : a.date < b.date ? -1 : 1));
 }
 
-/** What the sheet opens with: the last weight in the unit from settings, or null without one. */
-export async function bodyWeightStart(store: Store): Promise<{ value: number | null; unit: Unit }> {
-  const unit = await settings(store).get('unit');
+type Weight = Pick<BodyWeight, 'value' | 'unit'>;
+
+/** `last` is the weight as it was saved or typed, and `unit` the one to show it in. */
+export interface ShownWeight { last: Weight | null; unit: Unit }
+
+/** What the sheet opens with. Without a unit chosen for body weight it follows the app. */
+export async function bodyWeightStart(store: Store): Promise<ShownWeight> {
+  const { get } = settings(store);
+  const unit = await get('bodyUnit') ?? await get('unit');
   const last = (await bodyWeights(store)).at(-1);
-  if (!last) return { value: null, unit };
-  return { value: last.unit === unit ? last.value : Math.round(convert(last.value, last.unit, unit) * 10) / 10, unit };
+  return { last: last ? { value: last.value, unit: last.unit } : null, unit };
+}
+
+export function weightIn(weight: Weight | null, unit: Unit): number | null {
+  if (!weight || weight.unit === unit) return weight && weight.value;
+  return Math.round(convert(weight.value, weight.unit, unit) * 10) / 10;
 }
 
 /** One for each day: saving again corrects it. */
 export function saveBodyWeight(
-  store: Store, { value, unit }: { value: number; unit: Unit }, now: number, timeZone: string,
+  store: Store, { value, unit }: Weight, now: number, timeZone: string,
 ): Promise<string> {
   const { date } = toLocal(now, timeZone);
   return store.transaction(async (inside) => {

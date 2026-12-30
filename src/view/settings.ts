@@ -5,6 +5,8 @@ import type { Store } from '../data/store';
 
 export interface Settings {
   unit: Unit;
+  /** For body weight, or null to follow `unit`. */
+  bodyUnit: Unit | null;
   restSeconds: number;
   weeklyGoal: number;
   /** How many days without a workout before a reminder. */
@@ -21,6 +23,7 @@ const within = (low: number, high: number) => (value: unknown): boolean =>
 
 const SETTINGS: { [K in keyof Settings]: { usual: Settings[K]; allows(value: unknown): boolean } } = {
   unit: { usual: 'lb', allows: (value) => value === 'lb' || value === 'kg' },
+  bodyUnit: { usual: null, allows: (value) => value === null || value === 'lb' || value === 'kg' },
   restSeconds: { usual: 90, allows: within(0, 3600) },
   weeklyGoal: { usual: DEFAULT_REMINDERS.weeklyGoal, allows: within(1, 7) },
   daysOff: { usual: DEFAULT_REMINDERS.daysOff, allows: within(1, 365) },

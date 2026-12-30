@@ -56,4 +56,5 @@ consistently and lifting heavier over time.
 | Rest timer | Only the seconds left, on the exercise screen; the buzz comes on any screen | Buttons to skip or add time: not needed, and one more thing on the screen |
 | Best lifts | Best weight at each number of reps | Only the heaviest: hides progress at higher reps |
 | Body weight | One a day, and saving again corrects it | Several a day: a typing mistake would stay |
+| Unit of body weight | Its own, chosen where it is entered | The unit of the app: gyms have plates in lb, and a scale at home can be in kg |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |
