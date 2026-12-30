@@ -22,13 +22,14 @@ import { Tick } from '../../ui/Tick';
 import { Toast } from '../../ui/Toast';
 import type { Message } from '../../ui/Toast';
 import { searchKey } from '../../view/find';
-import { PARTS, inOrder, readGym, rowText, tick, untick } from '../../view/gymList';
-import type { GymList, GymRow, MachineOrder, Part } from '../../view/gymList';
+import { PARTS, inOrder, readGym, rowKey, rowText, tick, untick } from '../../view/gymList';
+import type { GymList, GymRow, Part, RowOrder } from '../../view/gymList';
+import { wordsAt } from '../../view/gyms';
 import { answerSame } from '../../view/machines';
 import type { SameQuestion } from '../../view/machines';
 
 type Item = { heading: string } | GymRow;
-interface Shown { list: GymList; order: MachineOrder; filter: string; isSearch: boolean }
+interface Shown { list: GymList; order: RowOrder; filter: string; isSearch: boolean }
 const ALL = 'All';
 
 export default function GymScreen() {
@@ -44,7 +45,7 @@ export default function GymScreen() {
     if (!list && !live.value) throw new Error('This gym was deleted');
     if (!list) return live.value!;
     // The order is set when the list opens or another part of it is shown.
-    const held = live.value?.filter === filter ? live.value.order : list.yours.map(({ machineId }) => machineId);
+    const held = live.value?.filter === filter ? live.value.order : list.yours.map(rowKey);
     const { rows, order } = inOrder(list.yours, held, gymId);
     return { list: { ...list, yours: rows }, order, filter, isSearch: searchKey(text) !== '' };
   }, filter);
@@ -59,8 +60,9 @@ export default function GymScreen() {
   const { value, error } = live;
   if (!value) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
   const { list: { name, yours, others }, isSearch } = value;
+  const words = wordsAt(gymId);
 
-  const say = (words: string) => setMessage({ text: words });
+  const say = (what: string) => setMessage({ text: what });
   const close = () => { if (!isBusy()) setSheet(null); };
   const change = async (of: GymRow) => {
     try {
@@ -87,7 +89,8 @@ export default function GymScreen() {
     setSheet('row');
   };
   const items: Item[] = [
-    ...(yours.length > 0 ? [{ heading: 'Your machines' }, ...yours] : []),
+    // At Home they are all in one list.
+    ...(yours.length > 0 && words.title === null ? [{ heading: 'Your machines' }] : []), ...yours,
     ...(others.length > 0 ? [{ heading: isSearch ? 'Other exercises' : 'Other common machines' }, ...others] : []),
   ];
 
@@ -108,18 +111,20 @@ export default function GymScreen() {
           )),
         }}
       >
-        <Header title={name} onBack={() => router.back()}>
-          <IconButton icon="settings" label="Settings of this gym" onPress={() => setSheet('gym')} />
+        <Header title={words.title ?? name} onBack={() => router.back()}>
+          <IconButton icon="settings" label={words.settings} onPress={() => setSheet('gym')} />
         </Header>
-        <Text colour="quiet">Tick what’s here. Free weights are already on.</Text>
+        <Text colour="quiet">{words.hint}</Text>
         <View style={styles.tools}>
           <View style={styles.search}><Search value={text} onChange={setText} placeholder="Search" /></View>
           <Button kind="add" icon="plus" text="Add a machine" onPress={() => setSheet('add')} />
         </View>
-        <Chips
-          options={[ALL, ...PARTS].map((part) => ({ key: part, text: part }))} chosen={group ?? ALL}
-          onChoose={(part) => setGroup(part === ALL ? null : part as Part)}
-        />
+        <View style={words.title !== null && styles.noHeading}>
+          <Chips
+            options={[ALL, ...PARTS].map((part) => ({ key: part, text: part }))} chosen={group ?? ALL}
+            onChoose={(part) => setGroup(part === ALL ? null : part as Part)}
+          />
+        </View>
         {items.length === 0 && (
           <Text colour="quiet" style={styles.nothing}>
             {!isSearch ? 'No machines for this part of the body.'
@@ -177,5 +182,6 @@ const styles = StyleSheet.create({
   search: { flex: 1, flexDirection: 'row' },
   heading: { marginTop: 20, marginBottom: 10 },
   row: { marginBottom: 8 },
+  noHeading: { marginBottom: 14 },
   nothing: { marginTop: 20 },
 });

@@ -1,3 +1,4 @@
+import { HOME, isHome } from '../core/home';
 import type { Store } from '../data/store';
 import { plain } from './names';
 import { closeStaleWorkouts } from './openWorkout';
@@ -6,14 +7,37 @@ import { settings } from './settings';
 
 export interface Gym { id: string; name: string }
 
+/** With Home as the last one, once it was chosen. */
 export async function listGyms(store: Store): Promise<Gym[]> {
-  return (await store.list<Gym>('gyms')).map(({ id, name }) => ({ id, name }));
+  const all = (await store.list<Gym>('gyms')).map(({ id, name }) => ({ id, name }));
+  return [...withoutHome(all), ...all.filter(({ id }) => isHome(id))];
 }
 
-/** The gym used last, or the first one when that is gone. */
+export const withoutHome = (gyms: Gym[]): Gym[] => gyms.filter(({ id }) => !isHome(id));
+
+const GYM_WORDS = {
+  notHere: 'Not at this gym',
+  /** The title of its page, instead of its name. */
+  title: null as string | null,
+  hint: 'Tick what’s here. Free weights are already on.',
+  settings: 'Settings of this gym',
+  showAll: 'Show what other gyms have',
+};
+const HOME_WORDS: typeof GYM_WORDS = {
+  notHere: 'Not at home',
+  title: 'What you do at home',
+  hint: 'Only what you tick or log is suggested.',
+  settings: 'Settings of Home',
+  showAll: 'Show all exercises',
+};
+
+/** What reads differently at Home. */
+export const wordsAt = (gymId: string | null) => (isHome(gymId) ? HOME_WORDS : GYM_WORDS);
+
+/** The gym used last, or the first one when that is gone. Home only when it was used last. */
 export async function currentGym(store: Store, gyms: Gym[]): Promise<string | null> {
   const last = await settings(store).get('gymId');
-  return (gyms.find(({ id }) => id === last) ?? gyms[0])?.id ?? null;
+  return (gyms.find(({ id }) => id === last) ?? withoutHome(gyms)[0])?.id ?? null;
 }
 
 /** Where the owner is: at the gym of the workout in progress, which can be none, or else at the one that is chosen. */
@@ -25,9 +49,10 @@ export async function placeOf(store: Store, gyms: Gym[]): Promise<string | null>
 /** Says where to set the gym when the owner is at none. */
 export const noGymText = (hasGyms: boolean, why: string): string => `${hasGyms ? 'Choose' : 'Add'} your gym on the first screen to ${why}.`;
 
-/** Sets where the owner is. A workout in progress moves along whole: it was started with the wrong gym, or without one. */
+/** Sets where the owner is, and makes Home the first time. A workout in progress moves along whole: it was started with the wrong gym, or without one. */
 export function chooseGym(store: Store, gymId: string, now: number): Promise<void> {
   return store.transaction(async (inside) => {
+    if (isHome(gymId) && !await inside.get('gyms', gymId)) await inside.put('gyms', HOME);
     await settings(inside).set('gymId', gymId);
     // One left open hours ago was at the gym it says.
     await closeStaleWorkouts(inside, now);
@@ -41,7 +66,7 @@ export function addGym(store: Store, name: string, now: number): Promise<string>
   const wanted = name.trim();
   return store.transaction(async (inside) => {
     if (!wanted) throw new Error('A gym needs a name');
-    const same = (await listGyms(inside)).find((gym) => gym.name.toLowerCase() === wanted.toLowerCase());
+    const same = withoutHome(await listGyms(inside)).find((gym) => gym.name.toLowerCase() === wanted.toLowerCase());
     const id = same?.id ?? await inside.put('gyms', { name: wanted });
     await chooseGym(inside, id, now);
     return id;
@@ -53,8 +78,9 @@ export function renameGym(store: Store, id: string, name: string): Promise<void>
   return store.transaction(async (inside) => {
     if (!wanted) throw new Refused('A gym needs a name');
     const gyms = await listGyms(inside);
+    if (isHome(id)) throw new Refused('Home keeps its name');
     if (!gyms.some((gym) => gym.id === id)) throw new Error('This gym was deleted');
-    if (gyms.some((gym) => gym.id !== id && plain(gym.name) === plain(wanted))) {
+    if (withoutHome(gyms).some((gym) => gym.id !== id && plain(gym.name) === plain(wanted))) {
       throw new Refused(`You already have a gym called ${wanted}`);
     }
     await inside.put('gyms', { id, name: wanted });
@@ -64,6 +90,7 @@ export function renameGym(store: Store, id: string, name: string): Promise<void>
 /** Its workouts and machines keep pointing at it, so that all is as before when it comes back. */
 export function deleteGym(store: Store, id: string, now: number): Promise<void> {
   return store.transaction(async (inside) => {
+    if (isHome(id)) throw new Refused('Home cannot be deleted');
     await closeStaleWorkouts(inside, now);
     if ((await inside.openWorkouts()).some((workout) => workout.gym_id === id)) {
       throw new Refused('A workout is going on there. End it or move it to another gym first');

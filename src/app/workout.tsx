@@ -2,6 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Focus, Group } from '../core/groups';
+import { HOME } from '../core/home';
 import { useApp } from '../ui/app';
 import { Button } from '../ui/Button';
 import { Chips } from '../ui/Chips';
@@ -22,7 +23,7 @@ import { Failure, Start } from '../ui/Start';
 import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
-import { noGymText } from '../view/gyms';
+import { noGymText, wordsAt } from '../view/gyms';
 import { agoText } from '../view/names';
 import { dayText, endWorkout, minutesSince, readWorkout, setFocus } from '../view/workout';
 import type { NextExercise, Workout } from '../view/workout';
@@ -51,7 +52,7 @@ export default function WorkoutScreen() {
   const { value: workout, error } = live;
   if (!workout) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
-  const { gymId, gymName, hasGyms, focus, rest, next, done } = workout;
+  const { gymId, gymName, hasGyms, focus, rest, next, isHomeEmpty, done } = workout;
   const close = () => setSheet(null);
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
   const choose = (chosen: Focus | null) => { setFocus(app.store, id, chosen, app.now()).catch(failed); };
@@ -96,10 +97,12 @@ export default function WorkoutScreen() {
 
         <Heading>Do next</Heading>
         <View style={styles.next}>
-          <Chips
-            fill options={DAYS} chosen={focus === null ? 'any' : MORE_DAYS.some((day) => day.focus === focus) ? 'more' : focus}
-            onChoose={(key) => (key === 'more' ? setSheet('day') : choose(key === 'any' ? null : key))}
-          />
+          {!isHomeEmpty && (
+            <Chips
+              fill options={DAYS} chosen={focus === null ? 'any' : MORE_DAYS.some((day) => day.focus === focus) ? 'more' : focus}
+              onChoose={(key) => (key === 'more' ? setSheet('day') : choose(key === 'any' ? null : key))}
+            />
+          )}
           <View style={styles.list}>
             {next.map((one) => {
               const ago = agoText(one.daysAgo, 'Not done yet');
@@ -116,7 +119,10 @@ export default function WorkoutScreen() {
                 />
               );
             })}
-            {next.length === 0 && <Text colour="quiet">Nothing left to suggest{focus && ' for today’s focus'}.</Text>}
+            {isHomeEmpty && (
+              <Button kind="main" text="Choose what you do at home" onPress={() => { void go({ pathname: '/gym/[id]', params: { id: HOME.id } }); }} />
+            )}
+            {next.length === 0 && !isHomeEmpty && <Text colour="quiet">Nothing left to suggest{focus && ' for today’s focus'}.</Text>}
             {gymId === null && <Text colour="quiet">{noGymText(hasGyms, 'get its machines here too')}</Text>}
             <Button kind="tool" icon="search" text="Find another exercise" onPress={() => { void go('/find'); }} />
           </View>
@@ -138,7 +144,7 @@ export default function WorkoutScreen() {
       />
       <RestSheet rest={rest.find((one) => one.group === group) ?? null} open={sheet === 'rest'} onClose={close} />
       <Sheet title={held?.title ?? ''} subtitle={held?.type ?? undefined} open={sheet === 'hide'} onClose={close}>
-        <Button kind="other" text="Not at this gym" onPress={hide} />
+        <Button kind="other" text={wordsAt(gymId).notHere} onPress={hide} />
         <Text colour="quiet" style={styles.explain}>Stops suggesting it here. Logging it brings it back.</Text>
       </Sheet>
       <Sheet title="Nothing logged. Remove this workout?" open={sheet === 'empty'} onClose={close}>

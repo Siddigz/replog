@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { isHome } from '../core/home';
 import { bringBackGym, deleteGym, renameGym } from '../view/gyms';
 import { bringBack, deletedMachines } from '../view/joining';
 import type { JoinOption } from '../view/joining';
@@ -23,7 +24,7 @@ interface GymSettingsSheetProps {
   onFailedLate(text: string): void;
 }
 
-/** The name is saved when its field or the sheet is left. */
+/** The name is saved when its field or the sheet is left. Home has no name to change and cannot be deleted. */
 export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted, onFailedLate }: GymSettingsSheetProps) {
   const app = useApp();
   const { failed, refusal, isBusy, clear, once } = useOnce();
@@ -124,11 +125,15 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
   }
   return (
     <Sheet title={saved} open={open} onClose={close}>
-      <Field label="Name" value={name} onChange={setName} onLeave={keepName} />
-      {problem && <Text style={styles.space}>{problem}</Text>}
-      <Row title="Save this place" detail={isPlaceAsked ? 'Comes with the next update' : undefined} onPress={() => setPlaceAsked(true)} />
+      {!isHome(gymId) && (
+        <>
+          <Field label="Name" value={name} onChange={setName} onLeave={keepName} />
+          {problem && <Text style={styles.space}>{problem}</Text>}
+          <Row title="Save this place" detail={isPlaceAsked ? 'Comes with the next update' : undefined} onPress={() => setPlaceAsked(true)} />
+        </>
+      )}
       <Row title="Deleted machines" value={gone ? `${gone.length}` : undefined} onPress={() => show('deleted')} />
-      <Row title="Delete this gym" onPress={() => show('delete')} />
+      {!isHome(gymId) && <Row title="Delete this gym" onPress={() => show('delete')} />}
     </Sheet>
   );
 }

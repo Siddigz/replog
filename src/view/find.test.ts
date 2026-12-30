@@ -84,7 +84,7 @@ describe('searching', () => {
   });
 
   it('finds nothing for a name that is not there', async () => {
-    expect(await look({ text: 'zzz' })).toEqual({ main: [], little: [], elsewhere: [] });
+    expect(await look({ text: 'zzz' })).toEqual({ main: [], little: [], elsewhere: [], isHomeEmpty: false });
   });
 });
 
@@ -163,7 +163,7 @@ describe('several muscles', () => {
     // Then what mainly works more of them.
     expect(titles(little)).toEqual(['Close-Grip Press', 'Barbell Bench Press', 'Dip', 'Throw']);
     expect(titles((await look({ muscles: ['shoulders', 'neck'] })).little)).toEqual(['Lateral Raise', 'Close-Grip Press']);
-    expect(await look({ muscles: ['neck', 'calves'] })).toEqual({ main: [], little: [], elsewhere: [] });
+    expect(await look({ muscles: ['neck', 'calves'] })).toEqual({ main: [], little: [], elsewhere: [], isHomeEmpty: false });
   });
 
   it('go together with the switch', async () => {
@@ -267,13 +267,13 @@ describe('machines', () => {
     expect((await look({ text: 'name' })).main).toEqual([
       { exerciseId: 'press', machineId: 'b', title: 'Second Name', detail: 'Chest Press', daysAgo: 2 },
     ]);
-    expect(await look({ text: 'first' })).toEqual({ main: [], little: [], elsewhere: [] });
+    expect(await look({ text: 'first' })).toEqual({ main: [], little: [], elsewhere: [], isHomeEmpty: false });
   });
 
   it('that were deleted are gone, and the exercise takes their place', async () => {
     await machine('iso', 'Iso Press', gymA);
     await test.store.remove('machines', 'iso');
-    expect(await look({ text: 'iso' })).toEqual({ main: [], little: [], elsewhere: [] });
+    expect(await look({ text: 'iso' })).toEqual({ main: [], little: [], elsewhere: [], isHomeEmpty: false });
     expect((await look({ text: 'chest press' })).main).toMatchObject([{ title: 'Chest Press', machineId: null }]);
   });
 
@@ -298,7 +298,7 @@ describe('machines', () => {
 it('a deleted exercise is not listed, nor are its machines', async () => {
   await machine('iso', 'Iso Press', gymA);
   await test.store.remove('exercises', 'press');
-  expect(await look({ text: 'iso' })).toEqual({ main: [], little: [], elsewhere: [] });
+  expect(await look({ text: 'iso' })).toEqual({ main: [], little: [], elsewhere: [], isHomeEmpty: false });
 });
 
 it('goes by the gym of the workout in progress, or else by the chosen one', async () => {
@@ -313,7 +313,7 @@ it('goes by the gym of the workout in progress, or else by the chosen one', asyn
 
 it('says what was not found', () => {
   const one: Found = { exerciseId: 'dip', machineId: null, title: 'Dip', detail: '', daysAgo: null };
-  const none = { main: [], little: [], elsewhere: [] };
+  const none = { main: [], little: [], elsewhere: [], isHomeEmpty: false };
   const say = (text: string, muscles: Muscle[], here: string | null, found = {}) =>
     nothingText({ text, muscles }, here, { ...none, ...found });
   expect(say('', ['neck'], 'Gym A', { main: [one] })).toBeNull();

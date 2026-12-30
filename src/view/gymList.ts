@@ -1,4 +1,5 @@
 // What a gym has: a list to tick, and adding a machine to it.
+import { isHome } from '../core/home';
 import { byName } from '../core/names';
 import type { Kind, Muscle } from '../core/types';
 import { likeness, words } from '../data/fitnotes';
@@ -48,7 +49,9 @@ export interface GymRow {
 
 export interface GymList { name: string; yours: GymRow[]; others: GymRow[] }
 
-export type MachineOrder = readonly (string | null)[];
+/** What tells the rows of a list apart, in the order they stand. */
+export type RowOrder = readonly string[];
+export const rowKey = ({ exerciseId, machineId }: Of): string => machineId ?? exerciseId;
 
 /** What stands under the title. */
 export function rowText({ type, on, elsewhere, isOld: fromFitNotes, apart }: GymRow): string {
@@ -60,7 +63,8 @@ interface ExerciseRow { id: string; name: string; kind: Kind; common: number; cu
 
 /**
  * The owner's machines, those at the gym first and then by name, and after them the types they have none of. Free weights
- * only come up in a search. Null without the gym.
+ * only come up in a search. For Home every exercise is in `yours`, with what is there first and no machines of the gyms.
+ * Null without the gym.
  */
 export async function readGym(
   store: Store, gymId: string, { text, group }: { text: string; group: Part | null },
@@ -72,6 +76,7 @@ export async function readGym(
   ]);
   const gym = gyms.find(({ id }) => id === gymId);
   if (!gym) return null;
+  const atHome = isHome(gymId);
   const endOf = (id: string) => names.get(id)?.id ?? id;
   const isShown = new Set(available.map(({ id }) => id));
   const at = new Map<string, Set<string>>();
@@ -85,6 +90,7 @@ export async function readGym(
   /** Whether to list a machine. */
   const isKnown = (id: string): boolean => {
     if (here.has(id)) return true;
+    if (atHome && !takenOut.has(id)) return false;
     const { name, gyms: places } = names.get(id)!;
     // Without a name it can only be told from others at the gym it was used in.
     if (name === null) return places.length === 0 && takenOut.has(id) && used.has(id);
@@ -125,9 +131,11 @@ export async function readGym(
     }
     // It can be marked as here before any of its machines is.
     const isMarked = isShown.has(exerciseId) && !own.some((id) => here.has(id));
-    if (usesMachines(kind) ? (own.length === 0 || isMarked) && matches(name) : wanted && matches(name)) others.push(row(null, {}));
+    const isType = own.length === 0 || isMarked;
+    if (matches(name) && (usesMachines(kind) || atHome ? isType : wanted)) (atHome ? yours : others).push(row(null, {}));
   }
-  yours.sort((a, b) => Number(b.on) - Number(a.on) || byName(a.title, b.title) || byName(a.elsewhere.join(), b.elsewhere.join()));
+  // At Home the rest stays in the order of how common it is.
+  yours.sort((a, b) => Number(b.on) - Number(a.on) || (atHome ? 0 : byName(a.title, b.title) || byName(a.elsewhere.join(), b.elsewhere.join())));
   const twins = sameNames(yours.map(({ title }) => title));
   const unit = await settings(store).get('unit');
   for (const one of yours) if (twins.has(plain(one.title))) one.apart = await apartText(store, one, one.elsewhere, unit);
@@ -138,14 +146,14 @@ export async function readGym(
  * Keeps the rows where they were, so that none moves when it is ticked. `before` is the order this gave last, with machines
  * that are gone too, in case they come back. One that is different from another takes its place, and a new one comes first.
  */
-export function inOrder(rows: GymRow[], before: MachineOrder, gymId: string): { rows: GymRow[]; order: MachineOrder } {
-  const placeOf = ({ machineId }: GymRow): number => {
-    const place = before.indexOf(machineId);
-    return place >= 0 ? place : before.findIndex((id) => id !== null && differentId(id, gymId) === machineId);
+export function inOrder(rows: GymRow[], before: RowOrder, gymId: string): { rows: GymRow[]; order: RowOrder } {
+  const placeOf = (row: GymRow): number => {
+    const place = before.indexOf(rowKey(row));
+    return place >= 0 ? place : before.findIndex((id) => differentId(id, gymId) === row.machineId);
   };
   return {
     rows: [...rows].sort((a, b) => placeOf(a) - placeOf(b)),
-    order: [...rows.filter((row) => placeOf(row) < 0).map(({ machineId }) => machineId), ...before],
+    order: [...rows.filter((row) => placeOf(row) < 0).map(rowKey), ...before],
   };
 }
 

@@ -173,7 +173,7 @@ describe('two machines with one name', () => {
 });
 
 describe('the order', () => {
-  const ids = (rows: GymRow[]) => rows.map(({ machineId }) => machineId);
+  const ids = (rows: GymRow[]) => rows.map(({ machineId }) => machineId!);
   beforeEach(async () => {
     await machine('m', 'Red Press', gymA);
     await machine('n', 'Blue Press', gymA);

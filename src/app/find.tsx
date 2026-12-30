@@ -23,7 +23,7 @@ import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
 import { find, headings, nothingText, readPlace, searchKey } from '../view/find';
 import type { Found } from '../view/find';
-import { noGymText } from '../view/gyms';
+import { noGymText, wordsAt } from '../view/gyms';
 import { startWorkout } from '../view/home';
 import { agoText } from '../view/names';
 import { currentWorkout } from '../view/openWorkout';
@@ -68,7 +68,7 @@ export default function FindScreen() {
   const items: Item[] = [
     ...main,
     ...(little.length > 0 ? [{ heading: heading.little }, ...little] : []),
-    ...(elsewhere.length > 0 ? [{ heading: 'Not at this gym yet' }, ...elsewhere] : []),
+    ...(elsewhere.length > 0 ? [{ heading: `${wordsAt(query.gymId).notHere} yet` }, ...elsewhere] : []),
   ];
 
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
@@ -106,7 +106,7 @@ export default function FindScreen() {
             <View style={styles.end}>
               {isEmpty && isSearch && query.muscles.length > 0 && <Button kind="other" text="Search every muscle" onPress={() => setMuscles([])} />}
               {isEmpty && !isSearch && query.onlyHere && gym && (
-                <Button kind="main" text="Show what other gyms have" onPress={() => setOnlyHere(false)} />
+                <Button kind="main" text={wordsAt(gym.id).showAll} onPress={() => setOnlyHere(false)} />
               )}
               <Button
                 kind={isEmpty && isSearch ? 'main' : 'tool'} icon="plus"
@@ -124,13 +124,14 @@ export default function FindScreen() {
           <View style={styles.title}>
             <Heading {...headingSize}>{heading.main}</Heading>
           </View>
-          {gym && (
+          {gym && !results.isHomeEmpty && (
             <>
               <Text kind="strong" lines={2} style={styles.only}>Only at {gym.name}</Text>
               <Switch label={`Only at ${gym.name}`} on={onlyHere} onChange={setOnlyHere} />
             </>
           )}
         </View>
+        {results.isHomeEmpty && <Text colour="quiet" style={styles.nothing}>Home is empty. Log an exercise to add it.</Text>}
         {nothing && <Text colour="quiet" style={styles.nothing}>{nothing}</Text>}
         {!gym && <Text colour="quiet" style={styles.nothing}>{noGymText(hasGyms, 'see only what it has')}</Text>}
       </Screen>

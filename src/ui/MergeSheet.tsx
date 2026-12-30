@@ -75,7 +75,7 @@ export function MergeSheet({ machineId, title, deletes, sets, open, onClose, onJ
             })}
           />
         </View>
-        <Text colour="quiet">You can bring it back from the settings of any gym.</Text>
+        <Text colour="quiet">You can bring it back from the settings of any gym, or of Home.</Text>
       </Sheet>
     );
   }

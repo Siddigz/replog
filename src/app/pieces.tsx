@@ -94,7 +94,7 @@ export default function Pieces() {
           <Row title="Long names" right={<Switch label="Long names" on={long} onChange={setLong} />} />
 
           <Chips
-            options={[{ key: 'a', text: called('Gym A') }, { key: 'b', text: 'Gym B' }, { key: 'c', text: 'Gym C' }]}
+            options={[{ key: 'a', text: called('Gym A') }, { key: 'b', text: 'Gym B' }, { key: 'home', text: 'Home', icon: 'house' }]}
             chosen={gym} onChoose={setGym} end={<IconButton icon="plus" label="Add a gym" onPress={none} />}
           />
           <Bar week={{ done: ['Mon'], goal: 3 }} />

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_DATA, PAGE } from '../../server/src/shared';
 import type { Change, SyncReply, SyncRequest } from '../../server/src/shared';
+import { HOME } from '../core/home';
+import { chooseGym, listGyms } from '../view/gyms';
 import type { Db, SqlValue } from './db';
 import { importFitnotes } from './fitnotes';
 import { openNodeDb } from './nodeDb';
@@ -586,6 +588,35 @@ describe('a workout moved to another gym', () => {
     await sync(online);
     expect((await store.availableAt('A')).map((exercise) => exercise.id)).toEqual([id]);
     expect(await store.machinesAt(id, 'A')).toHaveLength(id === 'bench' ? 0 : 1);
+  });
+});
+
+describe('Home on two phones', () => {
+  it.each([[[0, 1, 0]], [[1, 0, 1]]])('is one place, with what each of them added (synced in the order %j)', async (order) => {
+    const online = fakeOnline();
+    const otherDb = await emptyDb();
+    let ids = 0;
+    const phones = [db, otherDb].map((on, i) => createStore(on, { now: () => clock, newId: () => `made-${i}-${++ids}` }));
+    for (const [i, on] of phones.entries()) {
+      for (const id of ['curl', 'dip', 'row']) {
+        await on.put('exercises', { id, name: id, kind: id === 'row' ? 'cable' : 'other', everywhere: id === 'row' ? 0 : 1 });
+      }
+      clock += 1000;
+      await chooseGym(on, HOME.id, clock);
+      const workoutId = await on.put('workouts', { id: `w${i}`, gym_id: HOME.id, date: '2026-01-10', started_at: clock });
+      for (const exerciseId of [['curl', 'dip'][i], 'row']) {
+        await on.logSet({
+          workoutId, exerciseId, machineId: null, weight: 20, unit: 'lb', reps: 8, seconds: null, suggestedReps: null,
+        });
+      }
+    }
+    for (const turn of order) expect(await sync(online, [db, otherDb][turn])).toEqual({ ok: true });
+    expect(await everything(otherDb)).toEqual(await everything());
+    for (const on of phones) {
+      expect(await listGyms(on)).toEqual([HOME]);
+      expect((await on.availableAt(HOME.id)).map(({ id }) => id).sort()).toEqual(['curl', 'dip', 'row']);
+      expect(await on.machinesAt('row', HOME.id)).toHaveLength(1);
+    }
   });
 });
 

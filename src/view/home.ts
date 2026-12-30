@@ -2,7 +2,7 @@
 import { addDays, daysBetween, mondayOf, toLocal } from '../core/dates';
 import type { LocalDate } from '../core/types';
 import type { OpenWorkout, Store } from '../data/store';
-import { currentGym, listGyms, placeOf } from './gyms';
+import { currentGym, listGyms, placeOf, withoutHome } from './gyms';
 import type { Gym } from './gyms';
 import { closeStaleWorkouts } from './openWorkout';
 import { settings } from './settings';
@@ -10,6 +10,7 @@ import { settings } from './settings';
 export interface MapDay { date: LocalDate; trained: boolean; future: boolean; today: boolean }
 
 export interface Home {
+  /** Without Home, which can always be chosen. */
   gyms: Gym[];
   /** Where the owner is. */
   gymId: string | null;
@@ -42,7 +43,7 @@ export async function readHome(store: Store, now: number, timeZone: string): Pro
   const last = [...trained].at(-1);
 
   return {
-    gyms, gymId, open,
+    gyms: withoutHome(gyms), gymId, open,
     daysSince: last === undefined ? null : daysBetween(last, today),
     week: { days: DAY_NAMES.filter((_, i) => trained.has(addDays(monday, i))), goal },
     weeks: Array.from({ length: WEEKS }, (_, week) => Array.from({ length: 7 }, (_, day) =>

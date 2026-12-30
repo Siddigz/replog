@@ -1,6 +1,7 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { StyleSheet, Text as NativeText, View } from 'react-native';
+import { HOME } from '../core/home';
 import { remindInOneHour } from '../device/reminders';
 import { Bar } from '../ui/Bar';
 import { BodyWeightSheet } from '../ui/BodyWeightSheet';
@@ -67,13 +68,12 @@ export default function Home() {
         </View>
       )}>
         <View style={styles.parts}>
-          {gyms.length > 0 ? (
-            <Chips
-              options={gyms.map(({ id, name }) => ({ key: id, text: name }))} chosen={gymId}
-              onChoose={(id) => { chooseGym(app.store, id, app.now()).catch(failed); }}
-              end={<IconButton icon="plus" label="Add a gym" onPress={() => setSheet('gym')} />}
-            />
-          ) : <Button kind="pill" icon="plus" text="Add your gym" style={styles.first} onPress={() => setSheet('gym')} />}
+          <Chips
+            options={[...gyms.map(({ id, name }) => ({ key: id, text: name })), { key: HOME.id, text: HOME.name, icon: 'house' }]}
+            chosen={gymId} onChoose={(id) => { chooseGym(app.store, id, app.now()).catch(failed); }}
+            start={gyms.length === 0 && <Button kind="pill" icon="plus" text="Add your gym" style={styles.first} onPress={() => setSheet('gym')} />}
+            end={gyms.length > 0 && <IconButton icon="plus" label="Add a gym" onPress={() => setSheet('gym')} />}
+          />
 
           <View style={styles.since}>
             <View accessible accessibilityRole="header" style={styles.sinceText}>
@@ -109,7 +109,7 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   parts: { gap: 26 },
-  first: { alignSelf: 'flex-start', paddingLeft: 14 },
+  first: { paddingLeft: 14 },
   since: { flexDirection: 'row', alignItems: 'flex-start', gap: 14 },
   sinceText: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 14 },
   // The line is as tall as the digits, so that they stand level with the words.

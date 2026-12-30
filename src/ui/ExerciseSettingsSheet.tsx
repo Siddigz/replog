@@ -3,6 +3,7 @@ import { StyleSheet } from 'react-native';
 import { nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings } from '../view/exerciseSettings';
 import type { ExerciseChanges, ExerciseSettings, SettingsOf } from '../view/exerciseSettings';
 import { addedText, undoEmptyWeight } from '../view/emptyWeight';
+import { wordsAt } from '../view/gyms';
 import { bringBack } from '../view/joining';
 import { UNNAMED } from '../view/machines';
 import { KINDS, capital } from '../view/names';
@@ -250,7 +251,7 @@ export function ExerciseSettingsSheet(
         <Row title="Kind of exercise" value={KINDS.find(({ key }) => key === shown.kind)!.text} onPress={() => setPage('kind')} />
       )}
       {gymName && machineId !== UNNAMED && (
-        <Row title="Not at this gym" onPress={hide} />
+        <Row title={wordsAt(gymId).notHere} onPress={hide} />
       )}
       {hasMachine && machineId !== null && machineId !== UNNAMED && (
         <>

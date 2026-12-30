@@ -1,3 +1,4 @@
+import { isHome } from '../core/home';
 import { byName } from '../core/names';
 import type { Candidate, DoneExercise } from '../core/next';
 import { shareMuscle } from '../core/suggest';
@@ -104,7 +105,7 @@ export interface Store {
   /** The same machine, made if needed. */
   unnamedMachine(exerciseId: string, gymId: string | null): Promise<string>;
   machineNames(): Promise<Map<string, MachineName>>;                                       // by id, also of deleted ones
-  availableAt(gymId: string | null): Promise<Candidate[]>;                                 // without a gym, what is everywhere
+  availableAt(gymId: string | null): Promise<Candidate[]>;                                 // without a gym, what is everywhere; at Home, only what was added
   /**
    * "Not at this gym": takes a machine out of a gym, and hides the exercise there when none of its machines
    * is left, or when no machine is given. Logging a set undoes it, and so does `undoHide` with what this gives.
@@ -625,9 +626,9 @@ function createSteps(db: Db, deps: Deps): Steps {
     availableAt(gymId) {
       const link = 'SELECT 1 FROM exercise_gyms g WHERE g.exercise_id = e.id AND g.gym_id = ? AND g.deleted = 0';
       return exercisesWhere(
-        `(e.everywhere = 1 OR EXISTS (${link} AND g.available = 1))
+        `((e.everywhere = 1 AND ?) OR EXISTS (${link} AND g.available = 1))
          AND NOT EXISTS (${link} AND g.available = 0)`,
-        [gymId, gymId]);
+        [isHome(gymId) ? 0 : 1, gymId, gymId]);
     },
 
     hideAt(exerciseId, machineId, gymId) {

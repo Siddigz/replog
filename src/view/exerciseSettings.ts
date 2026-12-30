@@ -1,4 +1,5 @@
 // The settings of an exercise and of a machine, and adding an exercise.
+import { isHome } from '../core/home';
 import { STEPS, setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
 import type { Kind, Measure, Muscle, Unit } from '../core/types';
@@ -202,7 +203,7 @@ export function addExercise(
     const id = await inside.put('exercises', {
       name: wanted, kind, primary_muscles: JSON.stringify(muscles), custom: 1, everywhere: usesMachines(kind) ? 0 : 1,
     });
-    if (gymId !== null && usesMachines(kind)) {
+    if (gymId !== null && (usesMachines(kind) || isHome(gymId))) {
       await inside.put('exercise_gyms', { exercise_id: id, gym_id: gymId, available: 1 });
     }
     return id;

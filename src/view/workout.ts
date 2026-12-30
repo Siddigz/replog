@@ -2,12 +2,13 @@
 import { daysBetween, toLocal } from '../core/dates';
 import { groupRest } from '../core/groups';
 import type { Focus, GroupRest } from '../core/groups';
+import { isHome } from '../core/home';
 import { suggestNext } from '../core/next';
 import type { Candidate } from '../core/next';
 import type { Kind, LocalDate } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { LoggedSet, Store } from '../data/store';
-import { listGyms } from './gyms';
+import { listGyms, withoutHome } from './gyms';
 import { machineNamer, musclesText } from './names';
 import type { Title } from './names';
 import { stillOpen } from './openWorkout';
@@ -41,6 +42,8 @@ export interface Workout {
   focus: Focus | null;
   rest: GroupRest[];
   next: NextExercise[];
+  /** At Home with nothing added, so nothing can be suggested. */
+  isHomeEmpty: boolean;
   /** In the order started. */
   done: DoneExercise[];
 }
@@ -108,7 +111,8 @@ export async function readWorkout(
 
   return {
     startedAt, minutes: minutesSince(startedAt, now), gymId, focus,
-    gymName: gyms.find(({ id }) => id === gymId)?.name ?? null, hasGyms: gyms.length > 0,
+    gymName: gyms.find(({ id }) => id === gymId)?.name ?? null, hasGyms: withoutHome(gyms).length > 0,
+    isHomeEmpty: isHome(gymId) && available.length === 0,
     rest: groupRest(all, history, today),
     next: await Promise.all(picks.map(({ exerciseId }) => toNext(exercises.get(exerciseId)!))),
     done: await Promise.all([...cards.values()].map(toDone)),
@@ -131,8 +135,9 @@ const DAYS: Record<Focus, string> = {
 };
 
 /** What stands above the minutes, such as "Push day at Gym A". */
-export function dayText({ focus, gymName }: Pick<Workout, 'focus' | 'gymName'>): string {
+export function dayText({ focus, gymId, gymName }: Pick<Workout, 'focus' | 'gymId' | 'gymName'>): string {
   const day = focus ? DAYS[focus] : 'Workout';
+  if (isHome(gymId)) return `${day} at home`;
   return gymName === null ? day : `${day} at ${gymName}`;
 }
 

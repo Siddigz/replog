@@ -1,11 +1,12 @@
 // Finding an exercise by its name, by the name on a machine, or by a muscle.
 import { daysBetween, toLocal } from '../core/dates';
 import { GROUP_MUSCLES } from '../core/groups';
+import { isHome } from '../core/home';
 import { byName } from '../core/names';
 import type { Kind, LocalDate, Muscle } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
-import { listGyms, placeOf } from './gyms';
+import { listGyms, placeOf, withoutHome } from './gyms';
 import type { Gym } from './gyms';
 import { KINDS, capital, listText, machineNamer, musclesText } from './names';
 
@@ -37,6 +38,8 @@ export interface Results {
   little: Found[];
   /** With `onlyHere`, what else a search matches. */
   elsewhere: Found[];
+  /** At Home with nothing added. Everything is listed then, as without `onlyHere`. */
+  isHomeEmpty: boolean;
 }
 
 /** In the order of the buttons: as on the plates, then the rest. */
@@ -68,6 +71,7 @@ export async function find(
   const endOf = (id: string) => names.get(id)?.id ?? id;
   const nameOf = machineNamer(names);
   const isHere = new Set(available.map(({ id }) => id));
+  const isHomeEmpty = isHome(gymId) && available.length === 0;
   const atGym = new Set(links.filter((link) => link.gym_id === gymId).map((link) => endOf(link.machine_id)));
 
   const lastDone = new Map<string, LocalDate>();
@@ -98,7 +102,7 @@ export async function find(
 
     const add = (machineId: string | null, here: boolean) => {
       if (!matches(name) && !(machineId !== null && matches(names.get(machineId)?.name))) return;
-      const isElsewhere = onlyHere && gymId !== null && !here;
+      const isElsewhere = onlyHere && gymId !== null && !isHomeEmpty && !here;
       if (isElsewhere && !wanted) return;
       const { title, type } = nameOf(name, machineId);
       const what = type ?? (chosen.length === 0 ? musclesText({ primary, secondary: [] }) : KINDS.find(({ key }) => key === kind)!.text);
@@ -131,7 +135,7 @@ export async function find(
   const of = (here: boolean, main: boolean) => rows.filter((row) => row.isElsewhere !== here && row.isMain === main).map(({ found }) => found);
   const main = of(true, true);
   return {
-    main, little: isSeveral && main.length > 0 ? [] : of(true, false),
+    isHomeEmpty, main, little: isSeveral && main.length > 0 ? [] : of(true, false),
     elsewhere: rows.filter((row) => row.isElsewhere && (!isSeveral || !hasAll || row.isMain)).map(({ found }) => found),
   };
 }
@@ -149,14 +153,15 @@ export function headings({ text, muscles }: Pick<Query, 'text' | 'muscles'>, isF
 export async function readPlace(store: Store): Promise<{ gym: Gym | null; hasGyms: boolean }> {
   const gyms = await listGyms(store);
   const gymId = await placeOf(store, gyms);
-  return { gym: gyms.find(({ id }) => id === gymId) ?? null, hasGyms: gyms.length > 0 };
+  return { gym: gyms.find(({ id }) => id === gymId) ?? null, hasGyms: withoutHome(gyms).length > 0 };
 }
 
-/** What to say in place of the main results when there are none. `gym` is given only when just that one counts. */
+/** What to say in place of the main results when there are none. `only` is given only when just that one counts. */
 export function nothingText(
-  { text, muscles }: Pick<Query, 'text' | 'muscles'>, gym: string | null, { main, little, elsewhere }: Results,
+  { text, muscles }: Pick<Query, 'text' | 'muscles'>, only: string | null, { main, little, elsewhere, isHomeEmpty }: Results,
 ): string | null {
   if (main.length > 0) return null;
+  const gym = isHomeEmpty ? null : only;
   const isAll = little.length + elsewhere.length === 0;
   const [muscle, ...others] = new Set(muscles);
   if (others.length > 0) {
