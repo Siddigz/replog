@@ -509,6 +509,23 @@ describe('a barbell', () => {
     expect(await read('bench')).toMatchObject({ suggestion: { weight: 135 }, startWeight: 135 });
   });
 
+  it('is suggested a weight that its bar can make, and sets that were logged stay', async () => {
+    await test.store.put('exercises', {
+      id: 'EZ-Bar_Curl', name: 'curl', kind: 'barbell', everywhere: 1, primary_muscles: '["biceps"]', bar_weight: 22, bar_unit: 'lb',
+    });
+    await earlier('2026-03-02', 'EZ-Bar_Curl', [[50, 12]]);
+    const view = await read('EZ-Bar_Curl');
+    expect(view).toMatchObject({ suggestion: { weight: 57 }, startWeight: 57, rows: [{ last: '50 × 12', hint: '7 lb more' }] });
+    expect(platesFor(view.setup, 57)).toMatchObject({ makes: null });
+    await press('EZ-Bar_Curl', { weight: 50, reps: 8 });
+    expect(await read('EZ-Bar_Curl')).toMatchObject({ suggestion: { weight: 52, reps: 8 }, today: [{ text: '50 × 8' }] });
+    // The same with the plates off, but not without a bar.
+    await test.store.put('exercises', { id: 'EZ-Bar_Curl', plates: 0 });
+    expect((await read('EZ-Bar_Curl')).suggestion).toMatchObject({ weight: 52 });
+    await earlier('2026-03-02', 'fly', [[23, 8]]);
+    expect((await read('fly')).suggestion).toMatchObject({ weight: 23 });
+  });
+
   it('others start empty, or at 0 with only the body', async () => {
     await machine('m', 'Red Press');
     expect([(await read('fly')).startWeight, (await read('press', 'm')).startWeight, (await read('dip')).startWeight]).toEqual([null, null, 0]);

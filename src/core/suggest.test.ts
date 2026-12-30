@@ -650,3 +650,57 @@ describe('suggestHold', () => {
     expect(after([0], 3)).toMatchObject({ seconds: null, mode: 'none' });
   });
 });
+
+describe('a bar that not every weight can be made with', () => {
+  const bar = { minWeight: 22, pair: 5 };
+  const on = (sets: Set[], more: Partial<SuggestInput> = {}, today: LocalDate = '2026-07-05') =>
+    go([s('2026-07-02', ...sets)], today, { ...bar, ...more }).sets.map(({ weight, reps }) => [weight, reps]);
+
+  it('gives the nearest weight that plates in pairs make', () => {
+    expect(on([[50, 8], [48, 8], [22, 8]])).toEqual([[52, 9], [47, 8], [22, 8]]);
+  });
+
+  it('gives the lighter one in a tie', () => {
+    expect(on([[49.5, 8]])).toEqual([[47, 9]]);
+  });
+
+  it('goes a step up to one that fits, and to the next one when that would be the same', () => {
+    expect(on([[50, 12]])).toEqual([[57, 8]]);
+    expect(on([[52, 12]])).toEqual([[57, 8]]);
+    expect(on([[52, 12]], { step: 1 })).toEqual([[57, 8]]);
+    expect(on([[52, 12]], { step: 2.5 })).toEqual([[57, 8]]);
+  });
+
+  it('is never heavier after a break', () => {
+    // 25 less a tenth is rounded to 25, for which 27 would be the nearest.
+    expect(on([[25, 8]], {}, '2026-08-15')).toEqual([[22, 8]]);
+    expect(on([[50, 8]], {}, '2026-08-15')).toEqual([[47, 8]]);
+  });
+
+  it('keeps building back up when the step is small', () => {
+    const history = [s('2026-01-01', [62, 8]), s('2026-03-01', [52, 8, 8])];
+    expect(go(history, '2026-03-04', { ...bar, step: 1 })).toMatchObject({ mode: 'comeback', sets: [{ weight: 57, reps: 8 }] });
+  });
+
+  it('leaves a weight below the bar as it is', () => {
+    expect(on([[20, 8]])).toEqual([[20, 9]]);
+  });
+
+  it('changes nothing where the weights fit', () => {
+    for (const weight of [45, 95, 100, 135, 185]) {
+      for (const reps of [6, 12]) {
+        for (const today of ['2026-07-05', '2026-07-20', '2026-08-15', '2026-12-01']) {
+          const history = [s('2026-07-02', [weight, reps], [95, 10])];
+          expect(go(history, today, { minWeight: 45, pair: 5 })).toEqual(go(history, today, { minWeight: 45 }));
+        }
+      }
+    }
+  });
+
+  it('holds for the sets that follow', () => {
+    const planned = [{ weight: 52, reps: 9 }, { weight: 52, reps: 8 }];
+    expect(nextPlanned(planned, [{ weight: 48, reps: 9 }], 22, 5)).toEqual({ weight: 47, reps: 8 });
+    expect(nextPlanned(planned, [{ weight: 52, reps: 9 }, { weight: 50, reps: 7 }], 22, 5)).toEqual({ weight: 52, reps: 7 });
+    expect(nextPlanned(planned, [{ weight: 48, reps: 9 }], 22)).toEqual({ weight: 48, reps: 8 });
+  });
+});

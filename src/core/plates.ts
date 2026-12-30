@@ -5,6 +5,9 @@ export const DEFAULT_PLATES: Record<Unit, number[]> = {
   kg: [25, 20, 15, 10, 5, 2.5, 1.25],
 };
 
+/** What the lightest plate weighs on both sides together. Every weight on a bar is the bar and a number of these. */
+export const lightestPair = (unit: Unit): number => 2 * Math.min(...DEFAULT_PLATES[unit]);
+
 const MAX_TARGET = 2000;                  // keeps a mistyped weight from taking forever
 
 /**

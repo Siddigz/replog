@@ -1,6 +1,6 @@
 // One exercise of the workout in progress: last time, today, and what to do in the next set.
 import { toLocal } from '../core/dates';
-import { DEFAULT_PLATES, platesPerSide } from '../core/plates';
+import { DEFAULT_PLATES, lightestPair, platesPerSide } from '../core/plates';
 import { repBests } from '../core/records';
 import { setupFor } from '../core/setup';
 import type { ExerciseSetup, Setup } from '../core/setup';
@@ -118,7 +118,7 @@ export async function readExercise(
   const { suggestion, reason, last } = exercise.measure === 'time'
     ? nextHold(holds, today, training, muscles.primary)
     : nextSet({
-      history, today, training, setup, muscles: muscles.primary, repMin: exercise.rep_min, repMax: exercise.rep_max,
+      history, today, training, setup, pair: exercise.kind === 'barbell' ? lightestPair(setup.unit) : null, muscles: muscles.primary, repMin: exercise.rep_min, repMax: exercise.rep_max,
       elsewhere: history.length === 0 && onMachine ? await store.lastElsewhere(of, unit) : null,
     });
 
@@ -146,19 +146,19 @@ interface LastSet { text: string; weight: number | null; reps: number; seconds: 
 
 interface Next { suggestion: PlannedSet | { seconds: number } | null; reason: string | null; last: LastSet[] }
 
-function nextSet({ history, today, training, setup, muscles, repMin, repMax, elsewhere }: {
-  history: PastSession[]; today: TodaySet[]; training: Training; setup: Setup; muscles: Muscle[];
+function nextSet({ history, today, training, setup, pair, muscles, repMin, repMax, elsewhere }: {
+  history: PastSession[]; today: TodaySet[]; training: Training; setup: Setup; pair: number | null; muscles: Muscle[];
   repMin: number; repMax: number; elsewhere: PastSession | null;
 }): Next {
   const { unit, step, emptyWeight: minWeight } = setup;
-  const input = { ...training, history, elsewhere, repMin, repMax, step, minWeight };
+  const input = { ...training, history, elsewhere, repMin, repMax, step, minWeight, pair };
   const plan = suggestSets(input);
   const logged = today.filter(({ reps }) => reps !== null)
     // As earlier workouts are, since the unit can be changed in between.
     .map(({ weight, unit: from, reps }): PlannedSet => loadable({
       weight: convert(weight, from, unit), reps: reps!, suggestedReps: null, ...(from !== unit && { converted: true }),
     }, step, minWeight ?? 0));
-  const next = plan.mode === 'guess' ? nextAfterGuess(plan.sets[0], logged, { step, minWeight }) : nextPlanned(plan.sets, logged, minWeight);
+  const next = plan.mode === 'guess' ? nextAfterGuess(plan.sets[0], logged, { step, minWeight }) : nextPlanned(plan.sets, logged, minWeight, pair);
 
   const done = history.map(({ sets }) => sets.filter(({ reps }) => reps > 0)).findLast((sets) => sets.length > 0) ?? [];
   const isLess = (part: 'weight' | 'reps') => plan.sets.some((set, i) => set[part] < done[i][part]);
