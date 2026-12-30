@@ -34,6 +34,12 @@ consistently and lifting heavier over time.
 | Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |
 | What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |
 | Same name at two gyms | Two machines unless said otherwise | Assuming one: mixed numbers are hard to separate |
+| Taking a machine out of a gym | Its history is kept, and ticking it again brings it back | Deleting it: a slip would cost the history |
+| Adding a machine with a name that is taken | Asks whether it is the same one | Refusing it: two gyms, or one, can have two of a kind |
+| Joining machines | Can be undone right after, as a whole | Undoing it at any time: sets logged since could not be told apart |
+| Deleting a machine | Offers joining it first, and it can come back later | Deleting for good: its history would be lost |
+| Deleting a gym | Its workouts and machines are kept | Deleting them too: the history is worth more than the gym |
+| Changing an exercise's name or muscles | Only for exercises added in the app | The library's too: its pictures and suggestions go by them |
 | Old FitNotes machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
 | Weight and reps | Always at the same place, right above Log set; only the sets above them scroll | Scrolling with the rest: after many sets they would be out of sight |
