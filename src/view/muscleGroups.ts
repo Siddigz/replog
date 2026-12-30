@@ -136,11 +136,11 @@ export const readWorks = async (store: Store): Promise<Works> =>
 
 /** The groups with the most sets first. */
 export async function readGroupOrder(store: Store): Promise<MuscleGroup[]> {
-  const [exercises, done] = await Promise.all([store.candidates(), store.done('')]);
+  const [exercises, sets] = await Promise.all([store.candidates(), store.setCounts()]);
   const primary = new Map(exercises.map((one) => [one.id, one.primary]));
-  const sets = (group: MuscleGroup) => done
-    .filter(({ exerciseId }) => primary.get(exerciseId)?.some((muscle) => MUSCLE_GROUPS[group].includes(muscle)))
-    .reduce((sum, one) => sum + one.sets, 0);
-  const counts = new Map(GROUPS.map((group) => [group, sets(group)]));
+  const setsOf = (group: MuscleGroup) => [...sets]
+    .filter(([exerciseId]) => primary.get(exerciseId)?.some((muscle) => MUSCLE_GROUPS[group].includes(muscle)))
+    .reduce((sum, [, count]) => sum + count, 0);
+  const counts = new Map(GROUPS.map((group) => [group, setsOf(group)]));
   return [...GROUPS].sort((a, b) => counts.get(b)! - counts.get(a)!);
 }

@@ -131,6 +131,8 @@ export interface Store {
   /** Workouts with a set, oldest first. An imported one has no real start time. */
   workoutStarts(): Promise<WorkoutStart[]>;
   done(since: LocalDate, exceptWorkoutId?: string): Promise<DoneExercise[]>;
+  /** How many sets there are of each exercise. */
+  setCounts(): Promise<Map<string, number>>;
   /** The gyms each exercise was ever done at. One done in a workout without a gym, such as an imported one, has null too. */
   placesOf(): Promise<Map<string, Set<string | null>>>;
   /** The last day each exercise was done on, one for each machine. */
@@ -786,6 +788,13 @@ function createSteps(db: Db, deps: Deps): Steps {
          GROUP BY s.exercise_id, w.date
          ORDER BY w.date, s.exercise_id`,
         [since, exceptWorkoutId ?? null]);
+    },
+
+    async setCounts() {
+      const rows = await db.all<{ id: string; count: number }>(
+        `SELECT s.exercise_id AS id, COUNT(*) AS count FROM sets s JOIN workouts w ON w.id = s.workout_id
+         WHERE s.deleted = 0 AND w.deleted = 0 GROUP BY s.exercise_id`);
+      return new Map(rows.map(({ id, count }) => [id, count]));
     },
 
     async placesOf() {
