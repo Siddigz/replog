@@ -1017,6 +1017,53 @@ describe('listAt', () => {
     expect((await store.listAt('home')).imported).toEqual(new Set());
   });
 
+  describe('an import that was taken back and brought again', () => {
+    const HANG = { exercise_id: 'hang', gym_id: 'home' };
+    const isImported = async () => (await store.listAt('home')).imported.has('hang');
+    // As the import writes and removes its rows: just after the last change.
+    const imports = () => createStore(db, { now: () => 0, newId: () => 'none' }).put('exercise_gyms', { ...HANG, available: 1 });
+    const removes = () => createStore(db, { now: () => 0, newId: () => 'none' }).remove('exercise_gyms', 'eg|hang|home');
+    const logs = async (id: string) => {
+      await workout(id, 'home');
+      await store.logSet({ workoutId: id, exerciseId: 'hang', machineId: null, weight: 0, unit: 'lb', reps: null, seconds: 30, suggestedReps: null });
+    };
+    beforeEach(() => store.put('gyms', { id: 'home', name: 'Home' }));
+
+    it('still put its exercises on the list of Home', async () => {
+      await imports();
+      for (const time of [2, 4]) {
+        await removes();
+        expect(await isImported()).toBe(false);
+        await imports();
+        expect(await store.get('exercise_gyms', 'eg|hang|home')).toMatchObject({ updated_at: time });
+        expect(await isImported()).toBe(true);
+      }
+    });
+
+    it('is told from a set logged at Home, also one whose workout was moved away and back', async () => {
+      await logs('w1');
+      expect(await isImported()).toBe(false);
+      for (const gymId of ['gymA', 'home', 'gymA', 'home']) await store.moveWorkout('w1', gymId);
+      expect((await store.listAt('home')).added).toEqual(new Set(['hang']));
+      expect(await isImported()).toBe(false);
+    });
+
+    it('is told from a set logged at Home after it was taken back', async () => {
+      await imports();
+      await removes();
+      await logs('w1');
+      expect((await store.listAt('home')).added).toEqual(new Set(['hang']));
+      expect(await isImported()).toBe(false);
+    });
+
+    it('counts after a set logged at Home was moved away', async () => {
+      await logs('w1');
+      await store.moveWorkout('w1', 'gymA');
+      await imports();
+      expect(await isImported()).toBe(true);
+    });
+  });
+
   it('counts everything on the list of Home as put there', async () => {
     await store.put('gyms', { id: 'home', name: 'Home' });
     await workout('w1', 'home');
