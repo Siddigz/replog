@@ -406,8 +406,8 @@ export function suggestNext({
       const open = areas.filter((area) => optionsFor(area).length > 0 && need(area).isDue);
       const isHeld = open.some((area) => rowOf(area) === BIG_ROW && need(area).overdue <= HELD_DAYS);
       const hadSmall = areas.some((area) => rowOf(area) === SMALL_ROW && timesToday.get(area)! > 0);
-      // On a day for some muscles its arms come before its small ones.
-      const isArmLeft = isForMuscles && areas.some((area) => rowOf(area) === ARM_ROW && optionsFor(area).length > 0 && timesToday.get(area) === 0);
+      // On a day for some muscles its arms come before its small ones. Not for Full body, where calves and abs would never have their turn.
+      const isArmLeft = isForMuscles && focus !== 'full' && areas.some((area) => rowOf(area) === ARM_ROW && optionsFor(area).length > 0 && timesToday.get(area) === 0);
       const [first] = open.filter((area) => rowOf(area) === ARM_ROW || (rowOf(area) === SMALL_ROW && !hadSmall && !isArmLeft))
         .sort(byNumbers((area) => [-need(area).overdue, rowOf(area)]));
       if (first && !isHeld) take(first, [-1]);

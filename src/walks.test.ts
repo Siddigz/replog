@@ -229,6 +229,13 @@ describe('eight weeks of taking the first suggestion, and then again', () => {
     }
   }, 60_000);
 
+  it('full body days twice a week have calves and abs on several of them', async () => {
+    const taken = await play([...USUAL, ...MORE_SMALL], [0, 3], 6, { focuses: ['full', 'full'] });
+    const daysWith = (area: Area) => new Set(taken.filter((one) => one.area === area).map(({ day }) => day)).size;
+    for (const area of ['calves', 'abdominals'] as const) expect(daysWith(area), `${area} on ${daysWith(area)} days`).toBeGreaterThanOrEqual(4);
+    for (const area of ['biceps', 'triceps'] as const) expect(longestWithout(taken, area), area).toBeLessThanOrEqual(14);
+  }, 60_000);
+
   it('fills what is missing with one new exercise each time', async () => {
     const missing = ['Incline_Dumbbell_Press', 'Face_Pull', 'Crunches', 'Hanging_Leg_Raise', 'Standing_Calf_Raises'];
     const taken = await play(USUAL.filter((id) => !missing.includes(id)), THREE, 5, { takesNew: true });
