@@ -6,10 +6,12 @@ import type { LabelLine } from './labels';
 const types = library.filter(({ kind }) => kind === 'machine' || kind === 'cable').sort((a, b) => a.common - b.common)
   .map(({ id, name }) => ({ id, name }));
 
+/** A line of letters that are about half as wide as high. */
+const at = (text: string, left: number, y: number, height = 80): LabelLine => ({ text, left, right: left + text.length * height * 0.55, y, height });
 /** Lines under each other, as [text, height]. */
 const label = (...lines: [string, number][]): LabelLine[] => {
   let y = 0;
-  return lines.map(([text, height]) => ({ text, height, x: 100, y: (y += height * 1.4) }));
+  return lines.map(([text, height]) => at(text, 100, (y += height * 1.4), height));
 };
 const nameOf = (...lines: [string, number][]) => readLabel(label(...lines), types)?.name;
 const typesOf = (name: string) => readLabel(label([name, 80]), types)!.types.map((one) => one.name);
@@ -49,21 +51,20 @@ describe('the name on a label', () => {
   it('does not take a line that is far away or much smaller along', () => {
     const [name, muscles] = label(['Leg Press', 90], ['Quadriceps', 40]);
     expect(readLabel([name, muscles], types)!.name).toBe('Leg Press');
-    expect(readLabel([name, { ...muscles, text: 'Row', height: 90, y: 1500 }], types)!.name).toBe('Leg Press');
+    expect(readLabel([name, at('Row', 100, 1500, 90)], types)!.name).toBe('Leg Press');
   });
 
   it('puts words of one line in order, whatever order they were read in', () => {
     expect(readLabel([
-      { text: 'PRESS', x: 700, y: 96, height: 80 }, { text: 'LEG', x: 100, y: 104, height: 76 }, { text: '45°', x: 0, y: 100, height: 70 },
+      at('PRESS', 330, 96), at('LEG', 160, 104, 76), at('45°', 0, 100, 70),
     ], types)!.name).toBe('45° Leg Press');
   });
 
   it('leaves out only the part beside the name', () => {
     expect(readLabel([
-      { text: 'PRECOR', x: 0, y: 100, height: 80 }, { text: 'S/N 1234', x: 900, y: 100, height: 60 }, { text: 'LEG', x: 400, y: 104, height: 76 },
-      { text: 'PRESS', x: 600, y: 104, height: 76 },
+      at('PRECOR', 0, 100), at('S/N 1234', 800, 100, 60), at('LEG', 300, 104, 76), at('PRESS', 470, 104, 76),
     ], types)!.name).toBe('Leg Press');
-    expect(readLabel([{ text: 'HAMMER', x: 0, y: 100, height: 80 }, { text: 'STRENGTH', x: 400, y: 100, height: 80 }], types)).toBeNull();
+    expect(readLabel([at('HAMMER', 0, 100), at('STRENGTH', 300, 100)], types)).toBeNull();
   });
 
   it('writes capitals as a name, and leaves other names as they are', () => {
@@ -123,5 +124,99 @@ describe('the likely types', () => {
     const found = typesOf('PRESS');
     expect(found).toHaveLength(5);
     expect(new Set(found).size).toBe(5);
+  });
+});
+
+describe('a label in English and French', () => {
+  const alone = (name: string) => readLabel([at(name, 100, 100)], types)!;
+  const pairs: [string, string][] = [
+    ['SEATED LEG PRESS', 'PRESSE À JAMBES ASSISE'], ['LEG PRESS', 'PRESSE À JAMBES'], ['CALF RAISE', 'ÉLÉVATION DES MOLLETS'],
+    ['CALF EXTENSION', 'EXTENSION DES MOLLETS'], ['LEG EXTENSION', 'EXTENSION DES JAMBES'], ['HIP ABDUCTION', 'ABDUCTION DES HANCHES'],
+    ['CHEST PRESS', 'PRESSE PECTORALE'], ['TRICEPS EXTENSION', 'EXTENSION DES TRICEPS'], ['TRICEPS EXTENSION', 'EXTENSION TRICEPS'],
+    ['LATERAL RAISE', 'ÉLÉVATION LATÉRALE'], ['SHOULDER PRESS', 'DÉVELOPPÉ ÉPAULES'], ['LAT PULLDOWN', 'TIRAGE VERTICAL'],
+  ];
+  const places: [string, (english: string, french: string) => LabelLine[]][] = [
+    ['under it', (english, french) => [at(english, 100, 100), at(french, 100, 210)]],
+    ['above it', (english, french) => [at(french, 100, 100), at(english, 100, 210)]],
+    ['beside it', (english, french) => [at(english, 100, 100), at(french, 1200, 103)]],
+    ['before it', (english, french) => [at(french, 100, 100), at(english, 1500, 97)]],
+    ['smaller under it', (english, french) => [at(english, 100, 100), at(french, 100, 200, 60)]],
+    ['larger under it', (english, french) => [at(english, 100, 100), at(french, 100, 210, 90)]],
+    ['on the same line', (english, french) => [at(`${english} ${french}`, 100, 100)]],
+    ['after a slash', (english, french) => [at(`${english} / ${french}`, 100, 100)]],
+  ];
+  for (const [place, lines] of places) {
+    it(`gives the English name alone, with the French ${place}`, () => {
+      for (const [english, french] of pairs) expect(readLabel(lines(english, french), types)).toEqual(alone(english));
+    });
+  }
+
+  it('reads French without its accents too', () => {
+    expect(readLabel([at('LEG PRESS', 100, 100), at('PRESSE A JAMBES', 100, 210)], types)).toEqual(alone('LEG PRESS'));
+    expect(readLabel([at('CALF RAISE', 100, 100), at('ELEVATION DES MOLLETS', 100, 210)], types)).toEqual(alone('CALF RAISE'));
+  });
+
+  it('keeps names over two lines apart', () => {
+    const wanted = alone('SEATED LEG PRESS');
+    expect(readLabel([at('SEATED', 100, 100), at('LEG PRESS', 100, 210), at('PRESSE À', 1000, 100), at('JAMBES ASSISE', 1000, 210)], types)).toEqual(wanted);
+    expect(readLabel([at('SEATED', 100, 100), at('LEG PRESS', 100, 210), at('PRESSE À', 100, 320), at('JAMBES ASSISE', 100, 430)], types)).toEqual(wanted);
+    expect(readLabel([at('LEG', 100, 100), at('EXTENSION', 100, 210), at('EXTENSION', 100, 320), at('DES JAMBES', 100, 430)], types))
+      .toEqual(alone('LEG EXTENSION'));
+    expect(readLabel([at('EXTENSION', 100, 100), at('DES MOLLETS', 100, 210), at('CALF', 100, 320), at('RAISE', 100, 430)], types)).toEqual(alone('CALF RAISE'));
+    expect(readLabel([at('CALF RAISE', 100, 100), at('EXTENSION', 100, 210), at('DES MOLLETS', 100, 320)], types)).toEqual(alone('CALF RAISE'));
+  });
+
+  it('takes the French name when there is no other, and still finds the type', () => {
+    for (const [name, written, type] of [
+      ['PRESSE À JAMBES', 'Presse à jambes', 'Leg Press'], ['Presse à cuisses', 'Presse à cuisses', 'Leg Press'],
+      ['EXTENSION DES JAMBES', 'Extension des jambes', 'Leg Extension'], ['FLEXION DES JAMBES ASSISE', 'Flexion des jambes assise', 'Seated Leg Curl'],
+      ['PRESSE PECTORALE', 'Presse pectorale', 'Machine Chest Press'], ['DÉVELOPPÉ ÉPAULES', 'Développé épaules', 'Machine Shoulder Press'],
+      ['TIRAGE VERTICAL', 'Tirage vertical', 'Lat Pulldown'], ['TIRAGE HORIZONTAL', 'Tirage horizontal', 'Seated Row Machine'],
+      ['ÉLÉVATION DES MOLLETS DEBOUT', 'Élévation des mollets debout', 'Standing Calf Raise Machine'],
+      ['ABDUCTION DES HANCHES', 'Abduction des hanches', 'Hip Abductor Machine'], ['ADDUCTION DES HANCHES', 'Adduction des hanches', 'Hip Adductor Machine'],
+      ['EXTENSION DES TRICEPS', 'Extension des triceps', 'Machine Triceps Extension'], ['FLEXION DES BICEPS', 'Flexion des biceps', 'Machine Biceps Curl'],
+      ['ÉLÉVATION LATÉRALE', 'Élévation latérale', 'Machine Lateral Raise'], ['POUSSÉE DES HANCHES', 'Poussée des hanches', 'Hip Thrust Machine'],
+    ]) {
+      const read = readLabel([at(name, 100, 100)], types)!;
+      expect([read.name, read.types[0]?.name]).toEqual([written, type]);
+    }
+    expect(readLabel([at('ABDUCTION', 100, 100), at('DES HANCHES', 100, 210)], types)!.name).toBe('Abduction des hanches');
+  });
+
+  it('never makes an English word of a French one', () => {
+    for (const word of ['LATÉRALE', 'LATERALE', 'VERTICALE', 'HORIZONTALE', 'PECTORALE', 'ABDOMINALE', 'ABDUCTEUR', 'ADDUCTEURS', 'INVERSE', 'ASSISTÉE']) {
+      expect(readLabel([at(word, 100, 100)], types)!.name.toUpperCase()).toBe(word);
+    }
+  });
+
+  it('takes no warning for a name, in either language', () => {
+    for (const text of [
+      'AVERTISSEMENT', 'ATTENTION', 'MISE EN GARDE', 'STOP', 'START', 'ARRÊT', 'DÉPART', 'CHARGE MAXIMALE', 'CHARGE MAX. 200', 'POIDS MAXIMAL',
+      'NE PAS UTILISER', 'Risque de blessure', 'MODÈLE 12', 'NO DE SÉRIE 1234', 'Lire les instructions', 'MAXIMUM LOAD',
+    ]) {
+      expect([text, readLabel([at(text, 100, 100, 120)], types)]).toEqual([text, null]);
+      expect(readLabel([at(text, 100, 100, 120), at('LEG PRESS', 100, 260)], types)).toEqual(alone('LEG PRESS'));
+    }
+  });
+});
+
+describe('the muscles on a label', () => {
+  it('are no part of the name when there is an exercise', () => {
+    for (const muscle of ['PECS', 'TRICEPS', 'BACK', 'CHEST', 'QUADS / GLUTES', 'SHOULDERS, TRICEPS', 'LATS']) {
+      for (const name of ['CHEST PRESS', 'SEATED ROW', 'INCLINE PRESS']) {
+        for (const height of [60, 80, 110]) {
+          expect(nameOf([name, 80], [muscle, height])).toBe(readLabel(label([name, 80]), types)!.name);
+          expect(nameOf([muscle, height], [name, 80])).toBe(readLabel(label([name, 80]), types)!.name);
+        }
+      }
+    }
+  });
+
+  it('are when the exercise needs them, or when there is nothing else', () => {
+    expect(nameOf(['CHEST', 80], ['PRESS', 80])).toBe('Chest Press');
+    expect(nameOf(['LEG', 80], ['EXTENSION', 80], ['QUADS', 80])).toBe('Leg Extension');
+    expect(nameOf(['BACK', 80], ['EXTENSION', 80])).toBe('Back Extension');
+    expect(nameOf(['ABDOMINAL', 80])).toBe('Abdominal');
+    expect(nameOf(['STANDING', 80], ['CALF', 80])).toBe('Standing Calf');
   });
 });
