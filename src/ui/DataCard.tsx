@@ -6,6 +6,7 @@ import { NotFitnotesError, readFitnotes, readImported, removeFitnotes } from '..
 import type { FitnotesData } from '../data/fitnotes';
 import { BadBackupError, exportCsv, exportJson, importJson, previewJson } from '../data/transfer';
 import type { Preview } from '../data/transfer';
+import { readWorkoutCsv } from '../data/workoutCsv';
 import { readChosen, shareFile, writeExport } from '../device/files';
 import { exportName, lastExportText, noteExport, previewLines } from '../view/files';
 import { foundText, hasAnswers, removalText } from '../view/review';
@@ -22,7 +23,7 @@ import { useStill } from './still';
 import { Text } from './Text';
 import type { Message } from './Toast';
 
-type Chosen = { fitnotes: FitnotesData } | { text: string; preview: Preview };
+type Chosen = { other: FitnotesData } | { text: string; preview: Preview };
 
 /** The part of Settings about files and the backup. */
 export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): void; onSheet(isOpen: boolean): void }) {
@@ -70,12 +71,15 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
     }
     try {
       const chosen = await readChosen<Chosen>({
-        database: async (source) => ({ fitnotes: await readFitnotes(source) }),
-        text: async (text) => ({ text, preview: await previewJson(app.db, text) }),
+        database: async (source) => ({ other: await readFitnotes(source) }),
+        text: async (text) => {
+          const other = readWorkoutCsv(text);
+          return other ? { other } : { text, preview: await previewJson(app.db, text) };
+        },
       });
       if (!chosen) return;
-      if ('fitnotes' in chosen) {
-        await openReview(app, chosen.fitnotes);
+      if ('other' in chosen) {
+        await openReview(app, chosen.other);
         // Left meanwhile, it is not put in front of something else. Settings has a row for it.
         if (navigation.isFocused()) await go('/import');
       } else if (navigation.isFocused()) {

@@ -4,7 +4,7 @@ import { removeFitnotes } from '../data/fitnotes';
 import type { FitnotesData } from '../data/fitnotes';
 import { exportCsv } from '../data/transfer';
 import { saveExerciseSettings } from './exerciseSettings';
-import { answerRight, answersFrom, blockedBy, foundText, hasAnswers, importReviewed, nothingYet, partsOf, readAnswers, readLibrary, removalText, resultText, resultTitle, reviewOf, saveAnswers, searchLibrary } from './review';
+import { answerRight, answersFrom, blockedBy, notKeptOf, foundText, hasAnswers, importReviewed, nothingYet, partsOf, readAnswers, readLibrary, removalText, resultText, resultTitle, reviewOf, saveAnswers, searchLibrary } from './review';
 import type { Answers, LibraryExercise, Reviewed, ReviewResult } from './review';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
@@ -120,6 +120,12 @@ describe('a set that RepLog has no place for', () => {
     expect(row({ sets: 1, distances: 0 })).toMatchObject({ isOpen: true, notKept: '1 set without reps is not kept' });
     expect(row({ sets: 2, distances: 0 }).notKept).toBe('2 sets without reps are not kept');
     expect(row({ sets: 0, distances: 1 }).notKept).toBe('The distance of 1 set is not kept');
+    const hang = { id: 9, name: 'Hang', measure: 'time' as const, sets: 1, notKept: { sets: 1, distances: 0 } };
+    expect(reviewOf({ ...data, exercises: [hang], sets: [set(1, 9)] }, library, nothingYet, TODAY)[0].notKept)
+      .toBe('1 set without a time is not kept');
+    expect(notKeptOf(data)).toBeNull();
+    expect(notKeptOf({ ...data, from: 'hevy' })).toBe('Notes, effort, supersets and times of day are not kept.');
+    expect(notKeptOf({ ...data, from: 'hevy', notRead: ['tempo'] })).toMatch(/ RepLog does not know these columns and leaves them out: tempo\.$/);
     expect(row({ sets: 1, distances: 2 }).notKept).toBe('1 set without reps is not kept, nor the distance of 2 sets');
   });
 });
@@ -173,19 +179,31 @@ describe('what the owner reads after', () => {
 describe('what blocks the import', () => {
   it('an unsure match blocks the import until answered', async () => {
     const almost = { ...become(WIGGLE, { to: 'skip' }), othersRight: true };
-    expect(blockedBy(review(almost), almost)).toBe('1 still to check');
+    expect(blockedBy(review(almost), almost, data)).toBe('1 still to check');
     await expect(importReviewed(test.db, data, library, almost, 'UTC')).rejects.toThrow('1 still to check');
     expect(await test.store.list('sets')).toEqual([]);
 
     const done = answerRight(almost, one(SEATED, almost));
-    expect(blockedBy(review(done), done)).toBeNull();
+    expect(blockedBy(review(done), done, data)).toBeNull();
     expect((await importReviewed(test.db, data, library, done, 'UTC')).sets).toBe(4);
   });
 
   it('so does one without a match, and the others until they were looked at', () => {
-    expect(blockedBy(review(), nothingYet)).toBe('2 still to check');
-    expect(blockedBy(review({ ...allAnswered(), othersRight: false }), { ...allAnswered(), othersRight: false })).toBe('Look through the others and tap “Looks right”');
-    expect(blockedBy(review(allAnswered()), allAnswered())).toBeNull();
+    expect(blockedBy(review(), nothingYet, data)).toBe('2 still to check');
+    expect(blockedBy(review({ ...allAnswered(), othersRight: false }), { ...allAnswered(), othersRight: false }, data)).toBe('Look through the others and tap “Looks right”');
+    expect(blockedBy(review(allAnswered()), allAnswered(), data)).toBeNull();
+  });
+
+  it('so does a file that does not say what its weights are in, until it is chosen', async () => {
+    const strong: FitnotesData = { ...data, from: 'strong', asksUnit: true };
+    // Only of FitNotes is it known that this one is to be left out.
+    const answers = { ...allAnswered(), becomes: { ...allAnswered().becomes, ...become(FOREARM, { to: 'skip' }).becomes }, othersRight: true };
+    expect(blockedBy(reviewOf(strong, library, answers, TODAY), answers, strong)).toBe('Choose lb or kg at the top');
+    await expect(importReviewed(test.db, strong, library, answers, 'UTC')).rejects.toThrow('Choose lb or kg');
+    const chosen = { ...answers, unit: 'kg' as const };
+    expect(blockedBy(reviewOf(strong, library, chosen, TODAY), chosen, strong)).toBeNull();
+    await importReviewed(test.db, strong, library, chosen, 'UTC');
+    expect(await test.db.all('SELECT DISTINCT unit FROM sets')).toEqual([{ unit: 'kg' }]);
   });
 
   it('choosing gym or home is no answer to what it is', () => {

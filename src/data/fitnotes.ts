@@ -1,4 +1,5 @@
-// Reads a backup of the FitNotes app, copies its workouts and body weights into the database, and takes them back.
+// Reads a backup of the FitNotes app, copies its workouts and body weights into the database, and takes them back. What
+// `workoutCsv` reads of other apps is copied and taken back in the same way.
 import { isLocalDate, toLocal } from '../core/dates';
 import { canHaveHelp } from '../core/help';
 import { HOME } from '../core/home';
@@ -13,20 +14,29 @@ import { BEFORE_IMPORT, FIRST_BY_HAND, createStore, usesMachines } from './store
 import { NOT_KNOWN, checkRows } from './transfer';
 import { MAX_TEXT, columnsOf, pairId } from './values';
 
-/** The file is not a FitNotes backup, or is a damaged one. The message says which, for the owner. */
+/** The file is not one of another app that is known, or is a damaged one. The message says which, for the owner. */
 export class NotFitnotesError extends Error {}
 
 /** What an exercise was to become cannot be used. The message is for the owner. */
 export class ChoiceError extends Error {}
 
-/** What RepLog has no place for, of an exercise counted in reps: its sets without reps, and the distances of the others. */
+/** What RepLog has no place for: the sets without reps, or without a time for a hold, and the distances of the others. */
 export interface NotKept { sets: number; distances: number }
 
+/** Those besides FitNotes. */
+export type OtherApp = 'strong' | 'hevy';
+
 export interface FitnotesData {
+  /** Missing for FitNotes. */
+  from?: OtherApp;
+  /** The file does not say whether its weights are in pounds. They are given as if they were. */
+  asksUnit?: true;
+  /** Columns that are not known. */
+  notRead?: string[];
   /** Only those with sets. `home` is set for one whose category has "home" in its name, and `notKept` when something is lost. */
   exercises: { id: number; name: string; measure: Measure; sets: number; home?: true; notKept?: NotKept }[];
-  /** One with neither reps nor seconds cannot be kept. */
-  sets: { id: number; exerciseId: number; date: LocalDate; weightLb: number; reps: number | null; seconds: number | null }[];
+  /** One with neither reps nor seconds cannot be kept. With `weightKg`, that is what is saved. */
+  sets: { id: number; exerciseId: number; date: LocalDate; weightLb: number; weightKg?: number; reps: number | null; seconds: number | null }[];
   bodyWeights: { id: number; date: LocalDate; time: string; value: number; unit: Unit }[];
 }
 /** `leftOut` is set for one that is better not imported. */
@@ -36,9 +46,9 @@ const TIMED_TYPE = 1;                            // FitNotes' exercise_type_id f
 const UNITS: Record<string, Unit> = { lbs: 'lb', kgs: 'kg' };
 
 /** A row has a value that cannot be right. The message says which. */
-class BadRow extends Error {}
+export class BadRow extends Error {}
 
-function check(good: boolean, what: string): void {
+export function check(good: boolean, what: string): void {
   if (!good) throw new BadRow(what);
 }
 
@@ -71,7 +81,7 @@ function timeOfDay(value: unknown): string {
 type Raw = Record<string, unknown>;
 
 /** Reads every row, to tell how many are bad. */
-function reader() {
+export function reader() {
   const bad: { what: string; date: string }[] = [];
   return {
     read: <T>(rows: Raw[], one: (row: Raw) => T): T[] => rows.flatMap((row) => {
@@ -83,11 +93,11 @@ function reader() {
         return [];
       }
     }),
-    refuse(): void {
+    refuse(why = 'This file is damaged'): void {
       if (bad.length === 0) return;
       // Those without a date last.
       const [{ what, date }] = [...bad].sort((a, b) => Number(!a.date) - Number(!b.date) || (a.date < b.date ? -1 : 1));
-      throw new NotFitnotesError(`This file is damaged: ${bad.length === 1
+      throw new NotFitnotesError(`${why}: ${bad.length === 1
         ? `1 row has a bad ${what}${date && `, on ${date}`}`
         : `${bad.length} rows are bad, the first${date && ` on ${date}`} with a bad ${what}`}.`);
     },
@@ -210,6 +220,21 @@ const HINTS: { name: string; ids: string[]; unsure?: true; leftOut?: true }[] = 
   { name: 'Barbell Front Squat', ids: ['Front_Barbell_Squat'], unsure: true },
   { name: 'Neutral Chin Up', ids: ['V-Bar_Pullup'], unsure: true },
 ];
+/** The same for the names that Strong and Hevy bring, besides the unsure ones above. */
+const OTHER_HINTS: typeof HINTS = [
+  { name: 'Hip Abduction (Machine)', ids: ['Thigh_Abductor'], unsure: true },
+  { name: 'Hip Adduction (Machine)', ids: ['Thigh_Adductor'], unsure: true },
+  { name: 'Calf Press (Machine)', ids: ['Calf_Press_On_The_Leg_Press_Machine'], unsure: true },
+  { name: 'Calf Extension (Machine)', ids: ['Calf_Press_On_The_Leg_Press_Machine'], unsure: true },
+  { name: 'Chest Fly (Machine)', ids: ['Butterfly'], unsure: true },
+  { name: 'Rear Delt Reverse Fly (Machine)', ids: ['Reverse_Machine_Flyes'], unsure: true },
+  { name: 'Reverse Fly (Machine)', ids: ['Reverse_Machine_Flyes'], unsure: true },
+  { name: 'Overhead Press (Dumbbell)', ids: ['Dumbbell_Shoulder_Press'], unsure: true },
+  { name: 'Preacher Curl (Barbell)', ids: ['Preacher_Curl'], unsure: true },
+  { name: 'Reverse Curl (Barbell)', ids: ['Reverse_Barbell_Curl'], unsure: true },
+  { name: 'Triceps Pushdown (Cable - Straight Bar)', ids: ['Triceps_Pushdown'], unsure: true },
+  { name: 'Triceps Dip (Assisted)', ids: ['Dips_-_Triceps_Version'], unsure: true },
+];
 
 /** An exercise of the library. Without a `measure` it can stand for any. */
 type Named = Pick<Candidate, 'id' | 'name' | 'common'> & { measure?: Measure };
@@ -218,13 +243,14 @@ type Named = Pick<Candidate, 'id' | 'name' | 'common'> & { measure?: Measure };
 export const isAssisted = (name: string): boolean => /\bassist(ed)?\b/i.test(name);
 
 export function matchExercises(data: FitnotesData, library: Named[]): Match[] {
+  const hints = data.from ? [...OTHER_HINTS, ...HINTS.filter(({ unsure }) => unsure)] : HINTS;
   const all = [...library]
     .sort((a, b) => a.common - b.common)
     .map(({ id, name, measure }) => ({ id, measure, words: words(name) }));
   return data.exercises.map(({ id, name, measure, notKept }) => {
     const own = words(name);
     const named = all.filter((one) => one.measure === undefined || one.measure === measure);
-    const hint = HINTS.find((one) => likeness(own, words(one.name)) === 1);
+    const hint = hints.find((one) => likeness(own, words(one.name)) === 1);
     if (hint?.leftOut) return { fitnotesId: id, name, exerciseId: null, sure: true, leftOut: true };
     const known = hint?.ids.find((exerciseId) => named.some((one) => one.id === exerciseId));
     if (known !== undefined) return { fitnotesId: id, name, exerciseId: known, sure: !hint!.unsure && !notKept && !isAssisted(name) };
@@ -259,8 +285,9 @@ function moment(date: LocalDate, time: string, timeZone: string): number {
 /** Text as a column can hold it: without halves of emoji, also where it is cut. */
 const fitting = (text: string): string => text.toWellFormed().slice(0, MAX_TEXT).replace(/[\ud800-\udbff]$/, '');
 
-// An import is told from the rest by its rows: they have ids of their own and are dated 0. What the owner changed has a real
-// time. A row on the list of Home has the id that any phone gives it, so it is told by the imported sets of its exercise.
+// An import is told from the rest by its rows: they have ids of their own, which start with
+// "fn-" for every app, and are dated 0. What the owner changed has a real time. A row on the list of Home has the id that
+// any phone gives it, so it is told by the imported sets of its exercise.
 
 /** What to call a new exercise and what it is. */
 export interface OwnExercise { name: string; kind: Kind; muscles: Muscle[] }
@@ -298,6 +325,8 @@ export async function importFitnotes(
   target: Db, data: FitnotesData, choices: Map<number, string | 'new' | 'skip'>, timeZone: string,
   { own, home, onShare }: ImportMore = {},
 ): Promise<ImportResult> {
+  // FitNotes has numbers as ids, so the names of the others keep theirs apart.
+  const app = data.from ? `${data.from}-` : '';
   return target.transaction(async (tx) => {
     // A clock at 0 makes any later edit of an imported row newer than the import. Every id is given.
     const store = createStore(tx, {
@@ -308,9 +337,9 @@ export async function importFitnotes(
     const held = async (table: string, start: string): Promise<Map<string, boolean>> => new Map(
       (await tx.all<{ id: string; deleted: number }>(`SELECT id, deleted FROM "${table}" WHERE id GLOB ?`, [`${start}*`]))
         .map(({ id, deleted }) => [id, deleted === 1]));
-    interface Held { id: string; workout_id: string; exercise_id: string; position: number; weight: number; reps: number | null; seconds: number | null; deleted: number }
+    interface Held { id: string; workout_id: string; exercise_id: string; position: number; weight: number; unit: Unit | null; reps: number | null; seconds: number | null; deleted: number }
     const oldSets = await tx.all<Held>(
-      `SELECT id, workout_id, exercise_id, position, weight, reps, seconds, deleted FROM sets
+      `SELECT id, workout_id, exercise_id, position, weight, unit, reps, seconds, deleted FROM sets
        WHERE id GLOB 'fn-set-*' OR workout_id GLOB 'fn-w-*'`);
     const isImported = ({ id }: Held): boolean => id.startsWith('fn-set-');
 
@@ -333,7 +362,7 @@ export async function importFitnotes(
     async function exerciseFor(fitnotesId: number): Promise<string> {
       const choice = choices.get(fitnotesId)!;
       if (choice !== 'new') return choice;
-      const id = `fn-ex-${fitnotesId}`;
+      const id = `fn-ex-${app}${fitnotesId}`;
       // One that stayed for its own sets when an import was taken back gets the new answer.
       if (!answered.has(id)) {
         const { name, kind, muscles } = own?.get(fitnotesId) ?? { name: names.get(fitnotesId)!, kind: 'other' as const, muscles: [] };
@@ -368,7 +397,7 @@ export async function importFitnotes(
       }
 
       const groups = await machineGroups(tx);
-      let machineId = `fn-m-${fitnotesId}`;
+      let machineId = `fn-m-${app}${fitnotesId}`;
       const isFree = (): boolean => !groups.has(machineId);
       // Matched to another exercise earlier, or moved to one. That machine keeps its sets, and another is used.
       while (!isFree() && groups.get(machineId)!.end.exercise_id !== exerciseId) machineId += `|${exerciseId}`;
@@ -387,7 +416,7 @@ export async function importFitnotes(
     }
 
     const days = new Map<LocalDate, FitnotesData['sets']>();
-    for (const set of [...data.sets].sort((a, b) => a.id - b.id)) {
+    for (const set of data.from ? data.sets : [...data.sets].sort((a, b) => a.id - b.id)) {
       const sameDay = days.get(set.date);
       if (sameDay) sameDay.push(set);
       else days.set(set.date, [set]);
@@ -398,22 +427,23 @@ export async function importFitnotes(
     // Sets reordered or added by hand since an earlier import may hold the place of a new one.
     const taken = new Map<string, Set<number>>();
     for (const { workout_id: id, position } of oldSets) taken.set(id, (taken.get(id) ?? new Set()).add(position));
-    const weightOf = ({ exerciseId, weightLb }: FitnotesData['sets'][number]): number => (assisted.has(exerciseId) && weightLb > 0 ? -weightLb : weightLb);
+    const weightOf = ({ exerciseId, weightLb, weightKg = weightLb }: FitnotesData['sets'][number]): number => (assisted.has(exerciseId) && weightKg > 0 ? -weightKg : weightKg);
+    const unitOf = ({ weightKg }: FitnotesData['sets'][number]): Unit => (weightKg === undefined ? 'lb' : 'kg');
     const isSame = (old: Held, set: FitnotesData['sets'][number]): boolean => {
       const choice = choices.get(set.exerciseId)!;
-      return old.deleted === 0 && old.exercise_id === (choice === 'new' ? `fn-ex-${set.exerciseId}` : choice)
-        && old.weight === weightOf(set) && old.reps === set.reps && old.seconds === set.seconds;
+      return old.deleted === 0 && old.exercise_id === (choice === 'new' ? `fn-ex-${app}${set.exerciseId}` : choice)
+        && old.weight === weightOf(set) && (!data.from || old.unit === unitOf(set)) && old.reps === set.reps && old.seconds === set.seconds;
     };
 
     const counts = { leftOut: new Map<number, number>(), there: 0, onDeletedDay: 0, differing: 0 };
     const rows = { workouts: [] as NewRow[], sets: [] as NewRow[], body_weights: [] as NewRow[] };
     for (const [date, sets] of days) {
-      const workoutId = `fn-w-${date}`;
+      const workoutId = `fn-w-${app}${date}`;
       const places = taken.get(workoutId) ?? new Set<number>();
       let noon: number | undefined;
       let position = -1;
       for (const set of sets) {
-        const id = `fn-set-${set.id}`;
+        const id = `fn-set-${app}${set.id}`;
         const present = heldSets.get(id);
         // A set already there keeps its place; one added by a later backup goes after it.
         position = present ? present.position : position + 1;
@@ -445,7 +475,7 @@ export async function importFitnotes(
         }
         rows.sets.push({
           id, workout_id: workoutId, exercise_id: exerciseId, machine_id: await machineFor(set.exerciseId, exerciseId),
-          position, weight: weightOf(set), unit: 'lb', reps: set.reps, seconds: set.seconds,
+          position, weight: weightOf(set), unit: unitOf(set), reps: set.reps, seconds: set.seconds,
           suggested_reps: null, logged_at: noon + position,
         });
       }
@@ -504,11 +534,11 @@ async function noteDaysBefore(tx: Db, ids: Set<string>): Promise<void> {
 // it weighed is kept, on this phone only, to compare with the file. It is used once.
 const RAISED = 'fitnotes_raised';
 
-interface Placed { id: string; exercise_id: string; machine_id: string | null; weight: number; reps: number | null }
-/** In pounds, as all of an import: what a set weighed, and the weight without plates then. By `placeOf`. */
+interface Placed { id: string; exercise_id: string; machine_id: string | null; weight: number; unit: Unit | null; reps: number | null }
+/** In pounds: what a set weighed, and the weight without plates then. By `placeOf`. */
 type Raised = Record<string, { weight: number; empty: number }>;
 
-const placeOf = ({ id, exercise_id: on, machine_id: machine }: Omit<Placed, 'weight' | 'reps'>): string => JSON.stringify([id, on, machine]);
+const placeOf = ({ id, exercise_id: on, machine_id: machine }: Omit<Placed, 'weight' | 'unit' | 'reps'>): string => JSON.stringify([id, on, machine]);
 const twoDigits = (value: number): number => Math.round(value * 100) / 100;
 
 async function readRaised(tx: Db): Promise<Raised> {
@@ -522,7 +552,7 @@ async function saveRaised(tx: Db, raised: Raised): Promise<void> {
 }
 
 /** Gives the weight without plates that was entered for where a set is, in pounds, or 0. A barbell always had its bar. */
-async function emptyWeights(tx: Db): Promise<(set: Omit<Placed, 'weight' | 'reps'>) => number> {
+async function emptyWeights(tx: Db): Promise<(set: Omit<Placed, 'weight' | 'unit' | 'reps'>) => number> {
   const groups = await machineGroups(tx);
   const exercises = new Map((await tx.all<{ id: string; kind: Kind; bar_weight: number | null; bar_unit: Unit | null }>(
     'SELECT id, kind, bar_weight, bar_unit FROM exercises')).map((row) => [row.id, row]));
@@ -539,7 +569,7 @@ async function rememberRaised(tx: Db, leaving: Set<string>): Promise<void> {
   // An answer can have taken a set elsewhere meanwhile. What was kept about where it was before stays.
   const raised = await readRaised(tx);
   const emptyFor = await emptyWeights(tx);
-  const sets = await tx.all<Placed & { unit: Unit | null }>(
+  const sets = await tx.all<Placed>(
     "SELECT id, exercise_id, machine_id, weight, unit, reps FROM sets WHERE id GLOB 'fn-set-*' AND weight IS NOT NULL");
   for (const set of sets) {
     delete raised[placeOf(set)];
@@ -573,14 +603,14 @@ async function raiseAgain(tx: Db, sets: Placed[]): Promise<void> {
     // Holds do not go by weight.
     if (set.reps === null) continue;
     const place = JSON.stringify([set.exercise_id, set.machine_id]);
-    places.set(place, [...places.get(place) ?? [], { set, more: twoDigits(old.weight - set.weight), was: old.weight, empty: old.empty }]);
+    places.set(place, [...places.get(place) ?? [], { set, more: twoDigits(old.weight - convert(set.weight, set.unit ?? 'lb', 'lb')), was: old.weight, empty: old.empty }]);
   }
   for (const there of places.values()) {
     const added = addedTo(there);
     if (added === null) continue;
     for (const { set, more, was } of there) {
       // One that was corrected since had it too, unless it weighs less than that.
-      if (more === added || (more !== 0 && was >= added)) set.weight = twoDigits(set.weight + emptyFor(set));
+      if (more === added || (more !== 0 && was >= added)) set.weight = twoDigits(set.weight + convert(emptyFor(set), 'lb', set.unit ?? 'lb'));
     }
   }
   await saveRaised(tx, raised);
@@ -595,7 +625,7 @@ async function listAtHome(tx: Db, data: FitnotesData, choices: Map<number, strin
   const kept = new Set(data.sets.filter(isKept).map(({ exerciseId }) => exerciseId));
   const becomes = (isHome: boolean): string[] => data.exercises
     .filter(({ id }) => choices.get(id) !== 'skip' && kept.has(id) && home.has(id) === isHome)
-    .map(({ id }) => (choices.get(id) === 'new' ? `fn-ex-${id}` : choices.get(id)!));
+    .map(({ id }) => (choices.get(id) === 'new' ? `fn-ex-${data.from ? `${data.from}-` : ''}${id}` : choices.get(id)!));
   const atGym = new Set(becomes(false));
   for (const exerciseId of new Set(becomes(true))) {
     // A new one whose sets were all there or left out was not added.

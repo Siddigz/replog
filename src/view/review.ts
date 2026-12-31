@@ -3,11 +3,12 @@
 import { canHaveHelp } from '../core/help';
 import { likeness, words } from '../core/likeness';
 import { byName } from '../core/names';
-import type { Kind, LocalDate, Measure } from '../core/types';
+import type { Kind, LocalDate, Measure, Unit } from '../core/types';
 import type { Db } from '../data/db';
 import { importFitnotes, isAssisted, matchExercises } from '../data/fitnotes';
 import type { FitnotesData, Found, Imported, ImportResult, NotKept, OwnExercise } from '../data/fitnotes';
 import { usesMachines } from '../data/store';
+import { inUnit } from '../data/workoutCsv';
 import type { Store } from '../data/store';
 import { searchKey } from './find';
 import { capital, dateText, kindText } from './names';
@@ -24,6 +25,8 @@ export interface Answers {
   home: Record<string, boolean>;
   /** "Looks right", for all that did not have to be checked. */
   othersRight: boolean;
+  /** What the weights are in, for a file that does not say so. */
+  unit?: Unit;
 }
 export const nothingYet: Answers = { becomes: {}, home: {}, othersRight: false };
 
@@ -70,8 +73,8 @@ export const readLibrary = async (store: Store): Promise<LibraryExercise[]> =>
 const count = (number: number, one: string): string => `${number.toLocaleString('en-US')} ${one}${number === 1 ? '' : 's'}`;
 export const setsText = (sets: number): string => count(sets, 'set');
 
-function notKeptText({ sets, distances }: NotKept): string {
-  const lost = sets > 0 && `${setsText(sets)} without reps ${sets === 1 ? 'is' : 'are'} not kept`;
+function notKeptText({ sets, distances }: NotKept, measure: Measure): string {
+  const lost = sets > 0 && `${setsText(sets)} without ${measure === 'time' ? 'a time' : 'reps'} ${sets === 1 ? 'is' : 'are'} not kept`;
   if (!lost) return `The distance of ${setsText(distances)} is not kept`;
   return distances > 0 ? `${lost}, nor the distance of ${setsText(distances)}` : lost;
 }
@@ -100,7 +103,7 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
     return {
       id: exercise.id, key, name: exercise.name, measure: exercise.measure, sets: exercise.sets, becomes,
       sortName: guess?.to === 'library' ? byId.get(guess.exerciseId)!.name : exercise.name, home, isUnsure, isOpen, onMachine, kind,
-      hasSets: exercise.sets > (exercise.notKept?.sets ?? 0), notKept: exercise.notKept ? notKeptText(exercise.notKept) : null,
+      hasSets: exercise.sets > (exercise.notKept?.sets ?? 0), notKept: exercise.notKept ? notKeptText(exercise.notKept, exercise.measure) : null,
       help: isHelp ? 'Its weights are imported as help, not as added weight' : null,
       detail: `${setsText(exercise.sets)}, last on ${dateText(last.get(exercise.id)!, today)}`,
       pictured: becomes?.to === 'library' ? { exerciseId: becomes.exerciseId } : becomes?.to === 'own' ? { kind: becomes.kind } : null,
@@ -155,8 +158,13 @@ export const answersFrom = (answers: Answers, { key }: Reviewed, { becomes, home
 /** The guess is right. */
 export const answerRight = (answers: Answers, row: Reviewed): Answers => answersFrom(answers, row, { becomes: row.becomes });
 
+/** What a file of Strong or Hevy has that is not kept, or null. FitNotes backups have none of it. */
+export const notKeptOf = ({ from, notRead = [] }: FitnotesData): string | null => (from === undefined ? null
+  : `Notes, effort, supersets and times of day are not kept.${notRead.length > 0 ? ` RepLog does not know these columns and leaves them out: ${notRead.join(', ')}.` : ''}`);
+
 /** What has to be done before the import, or null when nothing has. */
-export function blockedBy(rows: Reviewed[], { othersRight }: Pick<Answers, 'othersRight'>): string | null {
+export function blockedBy(rows: Reviewed[], { othersRight, unit }: Pick<Answers, 'othersRight' | 'unit'>, { asksUnit }: Pick<FitnotesData, 'asksUnit'>): string | null {
+  if (asksUnit && !unit) return 'Choose lb or kg at the top';
   const open = rows.filter(({ isOpen }) => isOpen).length;
   if (open > 0) return `${open} still to check`;
   return othersRight || rows.every(({ isUnsure }) => isUnsure) ? null : 'Look through the others and tap “Looks right”';
@@ -169,7 +177,7 @@ export async function importReviewed(
   db: Db, data: FitnotesData, library: LibraryExercise[], answers: Answers, timeZone: string, onShare?: (share: number) => void,
 ): Promise<ReviewResult> {
   const rows = reviewOf(data, library, answers, '');
-  const blocked = blockedBy(rows, answers);
+  const blocked = blockedBy(rows, answers, data);
   if (blocked !== null) throw new Refused(blocked);
 
   const choices = new Map<number, string>();
@@ -179,7 +187,7 @@ export async function importReviewed(
     choices.set(id, becomes?.to === 'library' ? becomes.exerciseId : becomes?.to === 'own' ? 'new' : 'skip');
   }
   const home = new Set(rows.filter((row) => row.home).map(({ id }) => id));
-  const { leftOut, ...result } = await importFitnotes(db, data, choices, timeZone, { own, home, onShare });
+  const { leftOut, ...result } = await importFitnotes(db, data.asksUnit ? inUnit(data, answers.unit!) : data, choices, timeZone, { own, home, onShare });
   return { ...result, leftOut: data.exercises.flatMap(({ id, name }) => (leftOut.has(id) ? [{ name, sets: leftOut.get(id)! }] : [])) };
 }
 
@@ -218,25 +226,26 @@ export function removalText({ sets, bodyWeights, changed, losesChanges }: Found)
 }
 
 // Kept on this phone only, so that they are there again after Android closed the app, or for another import later.
-const KEY = 'fitnotes';
+const KEYS = { fitnotes: 'fitnotes', strong: 'import_strong', hevy: 'import_hevy' };
+const keyFor = ({ from }: Pick<FitnotesData, 'from'>): string => KEYS[from ?? 'fitnotes'];
 interface Saved extends Answers { seen: string[] }
 
 export async function saveAnswers(db: Db, data: FitnotesData, answers: Answers): Promise<void> {
   const saved: Saved = { ...answers, seen: data.exercises.map(keyOf) };
-  await db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [KEY, JSON.stringify(saved)]);
+  await db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [keyFor(data), JSON.stringify(saved)]);
 }
 
 export const hasAnswers = async (db: Db): Promise<boolean> =>
-  (await db.all('SELECT 1 FROM local WHERE key = ?', [KEY])).length > 0;
+  (await db.all('SELECT 1 FROM local WHERE key IN (?, ?, ?)', Object.values(KEYS))).length > 0;
 
 export async function readAnswers(db: Db, data: FitnotesData): Promise<Answers> {
-  const [row] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [KEY]);
+  const [row] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [keyFor(data)]);
   if (!row) return nothingYet;
   try {
-    const { becomes, home, othersRight, seen } = JSON.parse(row.value) as Saved;
+    const { becomes, home, othersRight, seen, unit } = JSON.parse(row.value) as Saved;
     const keys = data.exercises.map(keyOf);
     const own = <T>(of: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(of).filter(([key]) => keys.includes(key)));
-    return { becomes: own(becomes), home: own(home), othersRight: othersRight && keys.every((key) => seen.includes(key)) };
+    return { becomes: own(becomes), home: own(home), othersRight: othersRight && keys.every((key) => seen.includes(key)), ...(unit && { unit }) };
   } catch {
     return nothingYet;
   }

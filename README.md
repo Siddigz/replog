@@ -65,7 +65,7 @@ pictures is made up.
     <td valign="top">
       <img src="docs/images/import.webp" width="270" alt="Looking through an import: each exercise with what it becomes"><br>
       <b>Import from another app</b><br>
-      Takes a FitNotes backup. You see what each exercise becomes before anything is saved, and can take it all back.
+      Takes a FitNotes backup, or a CSV file of Strong or Hevy. You see what each exercise becomes before anything is saved, and can take it all back.
     </td>
   </tr>
 </table>

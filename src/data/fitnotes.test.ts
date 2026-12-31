@@ -205,7 +205,7 @@ describe('readFitnotes', () => {
     await sourceWeight(1, { value: 0, date: '2026-03-04' });
     expect(await reason()).toBe('This file is damaged: 3 rows are bad, the first on 2026-03-03 with a bad weight.');
     source = openNodeDb();
-    expect(await reason()).toBe('RepLog does not know this file. It takes its own exports and FitNotes backups.');
+    expect(await reason()).toBe('RepLog does not know this file. It takes its own exports, FitNotes backups, and the CSV files of Strong and Hevy.');
     const answersWrong: Db = { ...source, all: async (sql, params) => (sql.includes('quick_check') ? [{ quick_check: 'row 3 missing' }] as never[] : source.all(sql, params)) };
     await expect(readFitnotes(answersWrong)).rejects.toThrow('This file is damaged and cannot be read.');
     const broken = watchDb(source, () => { throw new Error('Error code 11: database disk image is malformed'); });

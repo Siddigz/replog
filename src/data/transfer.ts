@@ -21,7 +21,7 @@ const APP = 'replog';
 const BATCH = 500;                               // ids in one query, well within SQLite's parameter limit
 
 /** For a file that is none of those the app takes. */
-export const NOT_KNOWN = 'RepLog does not know this file. It takes its own exports and FitNotes backups.';
+export const NOT_KNOWN = 'RepLog does not know this file. It takes its own exports, FitNotes backups, and the CSV files of Strong and Hevy.';
 const NEWER = 'This backup was made by a newer version of RepLog. Update the app to import it.';
 /** `what` is for whoever looks into it. The owner reads the message. */
 const damaged = (what: string): BadBackupError => new BadBackupError('This backup is damaged.', { cause: what });

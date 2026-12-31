@@ -195,7 +195,15 @@ node scripts/build-pictures.ts path/to/drawings
 ## Import from another app
 
 In the app: Settings, "Import a file". Every exercise is shown with what it becomes before anything is saved, and the
-whole import can be taken back in Settings.
+whole import can be taken back in Settings. It takes:
+
+- a backup of FitNotes (`.fitnotes`)
+- the CSV export of Strong, in its three known layouts: with commas, with semicolons, and with the unit in the heading. The
+  one with commas does not say the unit, so the app asks for it
+- the CSV export of Hevy, in kg or lb
+
+`src/data/workoutCsv.ts` lists the columns it knows. A column it does not know is named on the screen and left out. Any
+other surprise, such as a date in an unknown form, refuses the whole file.
 
 To see what a FitNotes backup would import and how its exercise names match the library, without
 saving anything:
