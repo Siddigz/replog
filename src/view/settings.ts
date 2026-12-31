@@ -47,3 +47,9 @@ export function settings(store: Store) {
     },
   };
 }
+
+/** What was changed on a screen and is not what is saved yet. The same object when nothing was saved meanwhile. */
+export function notYetSaved<T extends object>(changed: Partial<T>, saved: T): Partial<T> {
+  const left = Object.entries(changed).filter(([key, value]) => saved[key as keyof T] !== value);
+  return left.length === Object.keys(changed).length ? changed : Object.fromEntries(left) as Partial<T>;
+}

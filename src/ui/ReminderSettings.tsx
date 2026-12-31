@@ -1,9 +1,8 @@
-import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { notificationsOn, openNotificationSettings, openSleepSettings, phoneProblems, remindersOn } from '../device/notifications';
 import { blockedText, problemText, stepMinute, timeText } from '../view/reminders';
 import { settings } from '../view/settings';
-import type { Settings } from '../view/settings';
+import { useAhead } from './ahead';
 import { useApp } from './app';
 import { Row, RowCard } from './Card';
 import { useLive } from './live';
@@ -11,32 +10,22 @@ import { StepRow } from './Stepper';
 import { Switch } from './Switch';
 import { Heading, Text } from './Text';
 
-type Own = Pick<Settings, 'remind' | 'daysOff' | 'fixedMinute'>;
-
 const MOST_DAYS = 14;
 const FIRST_TIME = 20 * 60;
 
 /** The part of Settings about reminders, with its heading. `onFailed` is for a change that was not saved. */
 export function ReminderSettings({ onFailed }: { onFailed(): void }) {
   const app = useApp();
-  const { get, set } = settings(app.store);
+  const { get } = settings(app.store);
   const { value } = useLive(async () => ({
     saved: { remind: await get('remind'), daysOff: await get('daysOff'), fixedMinute: await get('fixedMinute') },
     blocked: blockedText(notificationsOn(), remindersOn()),
     problem: problemText(phoneProblems(), app.now(), app.timeZone),
   }));
-  // What was changed here, which can be ahead of what is saved.
-  const [changed, setChanged] = useState<Partial<Own>>({});
-  if (!value) return null;
+  const { shown, change } = useAhead(value?.saved ?? null, onFailed);
+  if (!value || !shown) return null;
 
-  const { remind, daysOff, fixedMinute } = { ...value.saved, ...changed };
-  const change = <K extends keyof Own>(key: K, to: Settings[K]) => {
-    setChanged((before) => ({ ...before, [key]: to }));
-    set(key, to).catch(() => {
-      setChanged(({ [key]: _, ...others }) => others as Partial<Own>);
-      onFailed();
-    });
-  };
+  const { remind, daysOff, fixedMinute } = shown;
   const stepDays = (by: number) => change('daysOff', Math.min(Math.max(daysOff + by, 1), Math.max(daysOff, MOST_DAYS)));
   const time = fixedMinute ?? FIRST_TIME;
   const { blocked } = value;
