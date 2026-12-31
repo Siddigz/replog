@@ -9,6 +9,8 @@ class TraceModule : Module() {
     Name("Trace")
     Function("note") { line: String -> Trace.note(line) }
     Function("alive") { sheets: Int -> Trace.alive(sheets) }
+    Function("at") { x: Double, y: Double -> Trace.at(x.toFloat(), y.toFloat()) }
+    Function("windows") { Trace.windows() }
     AsyncFunction("read") { promise: Promise -> Trace.read { promise.resolve(it) } }
   }
 }

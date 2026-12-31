@@ -21,9 +21,18 @@ export const SHEETS = [
 ] as const;
 export type SheetName = typeof SHEETS[number];
 
-const STEPS = ['opens', 'on screen', 'closing by back', 'closing by its button', 'closing by a tap outside', 'closed'] as const;
+const STEPS = ['reads', 'was read', 'was not read', 'opens', 'on screen', 'closing by back', 'closing by its button', 'closing by a tap outside', 'closed'] as const;
 
 const TAPS = { nothing: 'reached nothing', catcher: 'held back, too soon after a change' };
+/** Kinds of buttons, or the icon on one. Never what a button says, which can be a name. */
+export const PRESSES = [
+  'go', 'log', 'main', 'other', 'add', 'tool', 'pill', 'small', 'outline', 'back', 'forward', 'down', 'close', 'tick', 'search', 'bell', 'house', 'scale',
+  'settings', 'trophy', 'plus', 'minus', 'number', 'row', 'choice', 'switch', 'undo', 'message', 'unnamed',
+] as const;
+export type PressName = typeof PRESSES[number];
+
+const MESSAGES = { shown: 'a message is shown', gone: 'the message is gone' };
+const IMPORTS = { starts: 'import starts', done: 'import done', failed: 'import failed' };
 const PLACES = { app: 'the app', screen: 'a screen', reading: 'reading', promise: 'a promise' };
 const KINDS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError'];
 
@@ -36,11 +45,22 @@ const REFUSALS: [new (...args: never[]) => Error, string][] = [
 ];
 const refusalOf = (error: unknown): string | undefined => REFUSALS.find(([kind]) => error instanceof kind)?.[1];
 
+/** In dp, from the top left. */
+export interface Place { x: number; y: number }
+interface Size { width: number; height: number }
+
 export type Happening =
   | { what: 'screen'; name: typeof SCREENS[number] | 'other' }
   | { what: 'sheet'; name: SheetName; step: typeof STEPS[number] }
   /** On nothing that can be pressed, or on something that takes no tap for a moment. */
-  | { what: 'tap'; on: keyof typeof TAPS }
+  | { what: 'tap'; on: 'catcher' }
+  | { what: 'tap'; on: 'nothing'; at: Place; screen: Size }
+  /** `left` is one that began on a button and did not count, such as when the finger moved off it. */
+  | { what: 'press'; on: PressName; step: 'taken' | 'left' }
+  /** Where the settings button is by its own measure, after a tap that reached nothing. */
+  | { what: 'settings button'; at: Place; size: Size }
+  | { what: 'message'; step: keyof typeof MESSAGES }
+  | { what: 'import'; step: keyof typeof IMPORTS }
   | { what: 'saving' | 'reading'; step: 'slow' | 'waits'; ms: number }
   | { what: 'saving'; step: 'failed'; error: unknown }
   | { what: 'error'; where: keyof typeof PLACES; error: unknown };
@@ -49,6 +69,10 @@ export type Happening =
 const oneOf = (list: readonly string[], word: string): string => (list.includes(word) ? word : 'other');
 const wordOf = (words: Record<string, string>, key: string): string => (Object.hasOwn(words, key) ? words[key] : 'other');
 const seconds = (ms: number): string => (typeof ms === 'number' && Number.isFinite(ms) ? `${(ms / 1000).toFixed(1)} s` : '?');
+
+const whole = (value: number): string => (typeof value === 'number' && Number.isFinite(value) ? String(Math.round(value)) : '?');
+const placeText = (at: Place): string => `${whole(at?.x)}, ${whole(at?.y)}`;
+const sizeText = (size: Size): string => `${whole(size?.width)} x ${whole(size?.height)}`;
 
 const FRAMES = 6;
 
@@ -64,7 +88,12 @@ export function lineOf(happening: Happening): string {
   switch (happening.what) {
     case 'screen': return `screen ${oneOf(SCREENS, happening.name)}`;
     case 'sheet': return `sheet ${oneOf(SHEETS, happening.name)} ${oneOf(STEPS, happening.step)}`;
-    case 'tap': return `tap ${wordOf(TAPS, happening.on)}`;
+    case 'tap':
+      return `tap ${wordOf(TAPS, happening.on)}${happening.on === 'nothing' ? ` at ${placeText(happening.at)} of ${sizeText(happening.screen)}` : ''}`;
+    case 'press': return `button ${oneOf(PRESSES, happening.on)} ${happening.step === 'taken' ? 'pressed' : 'touched, and it did not count'}`;
+    case 'settings button': return `settings button is at ${placeText(happening.at)}, ${sizeText(happening.size)}`;
+    case 'message': return wordOf(MESSAGES, happening.step);
+    case 'import': return wordOf(IMPORTS, happening.step);
     case 'saving':
     case 'reading':
       if (happening.step === 'failed') {
@@ -75,6 +104,15 @@ export function lineOf(happening: Happening): string {
     case 'error': return `error in ${wordOf(PLACES, happening.where)}: ${errorText(happening.error)}`;
     default: return 'other';
   }
+}
+
+/** Plus and minus beside a number are noted once in a row, or how often they were pressed would tell the number. */
+export function createPresses(note: (happening: Happening) => void): (on: PressName, step: 'taken' | 'left') => void {
+  let last: PressName | null = null;
+  return (on, step) => {
+    if (on !== 'number' || last !== 'number') note({ what: 'press', on, step });
+    last = on;
+  };
 }
 
 /** `segments` are those of the file, so `[id]` in place of what was opened. */
@@ -148,7 +186,7 @@ export function reportOf({ lines, problems, timeZone }: Kept): string {
     return `${date} ${time} ${what === 'beep' ? 'beep' : 'reminder'} late by ${Math.round(lateMs / 1000)} s`;
   });
   return [
-    'RepLog problem report', 'Only times, and the names of screens and sheets. No exercises, gyms, weights or notes.', '',
+    'RepLog problem report', 'Only times, places on the screen, and the names of screens, sheets and kinds of buttons. No exercises, gyms, weights or notes.', '',
     ...late, ...(late.length > 0 ? [''] : []), ...lines, '',
   ].join('\n');
 }

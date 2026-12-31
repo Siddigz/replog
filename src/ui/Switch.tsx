@@ -12,7 +12,7 @@ export function Switch({ label, on, onChange }: { label: string; on: boolean; on
 
   return (
     <Press
-      onPress={() => onChange(!on)} hitSlop={10} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on }}
+      name="switch" onPress={() => onChange(!on)} hitSlop={10} accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on }}
       style={[styles.track, { backgroundColor: on ? colours.green : colours.button }]}
     >
       <Animated.View style={[styles.knob, { transform: [{ translateX: place }] }]} />

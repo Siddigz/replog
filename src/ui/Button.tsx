@@ -1,15 +1,45 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import type { Ref } from 'react';
 import { Keyboard, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
-import type { PressableProps, StyleProp, TextLayoutEvent, ViewStyle } from 'react-native';
+import type { GestureResponderEvent, PressableProps, StyleProp, TextLayoutEvent, ViewInstance, ViewStyle } from 'react-native';
+import { note } from '../device/trace';
+import { createPresses } from '../view/trace';
+import type { PressName } from '../view/trace';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
+import { settingsButton } from './lostTaps';
 import { Text } from './Text';
 import { colours } from './theme';
 import type { Colour, fonts } from './theme';
 
+const notePress = createPresses(note);
+
+interface PressProps extends Omit<PressableProps, 'style' | 'onPressIn' | 'onPressOut'> {
+  /** For the log. Never what the button says. */
+  name?: PressName;
+  style?: StyleProp<ViewStyle>;
+  ref?: Ref<ViewInstance>;
+}
+
 /** Anything that can be pressed. It dims while it is held. */
-export function Press({ style, ...props }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle> }) {
-  return <Pressable accessibilityRole="button" {...props} style={({ pressed }) => [style, pressed && { opacity: 0.65 }]} />;
+export function Press({ name = 'unnamed', style, onPress, ...props }: PressProps) {
+  const isTouched = useRef(false);
+  const press = (event: GestureResponderEvent) => {
+    isTouched.current = false;
+    notePress(name, 'taken');
+    onPress?.(event);
+  };
+  // The press can come just after the finger is seen to leave.
+  const leave = () => setTimeout(() => {
+    if (isTouched.current) notePress(name, 'left');
+    isTouched.current = false;
+  });
+  return (
+    <Pressable
+      accessibilityRole="button" {...props} onPress={press} onPressIn={() => { isTouched.current = true; }} onPressOut={leave}
+      style={({ pressed }) => [style, pressed && { opacity: 0.65 }]}
+    />
+  );
 }
 
 interface Kind { ink: Colour; size?: number; font?: keyof typeof fonts; icon?: number; box: ViewStyle }
@@ -52,7 +82,7 @@ export function Button({ text, kind, onPress, icon, disabled, label, style }: Bu
   };
   return (
     <Press
-      onPress={press} disabled={disabled} accessibilityLabel={label} accessibilityState={{ disabled }} hitSlop={kind === 'small' ? 5 : undefined}
+      name={kind} onPress={press} disabled={disabled} accessibilityLabel={label} accessibilityState={{ disabled }} hitSlop={kind === 'small' ? 5 : undefined}
       style={[styles.button, box, disabled && styles.disabled, style]}
     >
       {icon && <Icon name={icon} size={iconSize} colour={ink} />}
@@ -85,7 +115,10 @@ interface IconButtonProps {
 
 export function IconButton({ icon, label, onPress, colour = 'card' }: IconButtonProps) {
   return (
-    <Press onPress={onPress} accessibilityLabel={label} style={[styles.round, { backgroundColor: colours[colour] }]}>
+    <Press
+      name={icon} ref={icon === 'settings' ? settingsButton : undefined} onPress={onPress} accessibilityLabel={label}
+      style={[styles.round, { backgroundColor: colours[colour] }]}
+    >
       <Icon name={icon} />
     </Press>
   );

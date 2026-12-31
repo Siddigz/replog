@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { note as log } from '../device/trace';
 import { nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings } from '../view/exerciseSettings';
 import type { ExerciseChanges, ExerciseSettings, SettingsOf } from '../view/exerciseSettings';
 import { addedText, undoEmptyWeight } from '../view/emptyWeight';
@@ -127,14 +128,19 @@ export function ExerciseSettingsSheet(
     setRead(false);
     setPage(onlyOwn ? 'own' : 'all');
     setProblem(null);
+    log({ what: 'sheet', name: 'exercise settings', step: 'reads' });
     // Something typed the last time can still be on its way.
     saving.current.then(() => readExerciseSettings(app.store, of())).then((settings) => {
+      log({ what: 'sheet', name: 'exercise settings', step: 'was read' });
       if (!current) return;
       show(settings);
       setRead(true);
       setName(settings.name ?? '');
       setNote(settings.note);
-    }, () => { if (current) setProblem('read'); });
+    }, () => {
+      log({ what: 'sheet', name: 'exercise settings', step: 'was not read' });
+      if (current) setProblem('read');
+    });
     return () => { current = false; };
     // Not when the machine changes, since that is this sheet adding it.
   }, [open, attempt, app]);

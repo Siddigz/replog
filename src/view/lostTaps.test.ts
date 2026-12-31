@@ -13,7 +13,7 @@ it('notes a tap that nothing took, and takes none itself', () => {
   expect(taps.onStartShouldSetResponder(touch(100, 100, 0))).toBe(false);
   expect(lost).not.toHaveBeenCalled();
   taps.onTouchEnd(touch(106, 107, 499));
-  expect(lost).toHaveBeenCalledTimes(1);
+  expect(lost.mock.calls).toEqual([[{ x: 100, y: 100 }]]);
 });
 
 it('leaves out a held finger and a scroll', () => {

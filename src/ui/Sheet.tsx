@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { ScrollViewInstance } from 'react-native';
 import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { note } from '../device/trace';
+import { note, noteWindows } from '../device/trace';
 import { createSheets } from '../view/sheets';
 import type { SheetName } from '../view/trace';
 import { IconButton } from './Button';
@@ -51,7 +51,10 @@ export function Sheet({ name, title, subtitle, open, onClose, children, atEnd = 
   useEffect(() => {
     if (!open) return;
     note({ what: 'sheet', name, step: 'opens' });
-    return () => note({ what: 'sheet', name, step: 'closed' });
+    return () => {
+      note({ what: 'sheet', name, step: 'closed' });
+      noteWindows();
+    };
   }, [open, name]);
   const closeBy = (step: 'closing by back' | 'closing by its button' | 'closing by a tap outside') => () => {
     note({ what: 'sheet', name, step });

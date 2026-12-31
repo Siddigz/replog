@@ -2,7 +2,7 @@
 import { AppState } from 'react-native';
 import trace from '../../modules/trace';
 import { createFrontClock, lineOf } from '../view/trace';
-import type { Happening } from '../view/trace';
+import type { Happening, Place } from '../view/trace';
 
 // React Native has it, but does not say so in its types.
 declare const performance: { now(): number };
@@ -15,6 +15,24 @@ AppState.addEventListener('change', (state) => inFront.show(state === 'active'))
 export function note(happening: Happening): void {
   try {
     trace?.note(lineOf(happening));
+  } catch {
+    // The app goes on without it.
+  }
+}
+
+/** Notes what kinds of views the phone finds at a place. */
+export function noteAt({ x, y }: Place): void {
+  try {
+    trace?.at(x, y);
+  } catch {
+    // The app goes on without it.
+  }
+}
+
+/** Notes how many windows of sheets there are, once a sheet that closed had the time to go. */
+export function noteWindows(): void {
+  try {
+    trace?.windows();
   } catch {
     // The app goes on without it.
   }

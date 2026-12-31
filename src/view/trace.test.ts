@@ -6,7 +6,7 @@ import { SyncError } from '../data/sync';
 import { BadBackupError } from '../data/transfer';
 import { checkClock, readWorkoutCsv } from '../data/workoutCsv';
 import { Refused } from './refused';
-import { SCREENS, SHEETS, createFrontClock, lineOf, reportOf, screenOf, watchWork } from './trace';
+import { PRESSES, SCREENS, SHEETS, createFrontClock, createPresses, lineOf, reportOf, screenOf, watchWork } from './trace';
 import type { Happening } from './trace';
 import { importReviewed, nothingYet, readLibrary } from './review';
 import { ZONE, at, openTestStore } from './testStore';
@@ -20,10 +20,22 @@ describe('a line', () => {
   it('says what happened', () => {
     expect(lineOf({ what: 'screen', name: 'exercise/[id]' })).toBe('screen exercise/[id]');
     expect(lineOf({ what: 'sheet', name: 'exercise settings', step: 'closing by back' })).toBe('sheet exercise settings closing by back');
-    expect(lineOf({ what: 'tap', on: 'nothing' })).toBe('tap reached nothing');
+    expect(lineOf({ what: 'tap', on: 'nothing', at: { x: 341.6, y: 56.2 }, screen: { width: 384, height: 832.4 } })).toBe('tap reached nothing at 342, 56 of 384 x 832');
+    expect(lineOf({ what: 'settings button', at: { x: 316, y: 32 }, size: { width: 48, height: 48 } })).toBe('settings button is at 316, 32, 48 x 48');
+    expect(lineOf({ what: 'press', on: 'settings', step: 'taken' })).toBe('button settings pressed');
+    expect(lineOf({ what: 'press', on: 'row', step: 'left' })).toBe('button row touched, and it did not count');
+    expect(lineOf({ what: 'message', step: 'shown' })).toBe('a message is shown');
+    expect(lineOf({ what: 'import', step: 'starts' })).toBe('import starts');
     expect(lineOf({ what: 'tap', on: 'catcher' })).toBe('tap held back, too soon after a change');
     expect(lineOf({ what: 'saving', step: 'slow', ms: 1234 })).toBe('saving took 1.2 s');
     expect(lineOf({ what: 'saving', step: 'waits', ms: 5000 })).toBe('saving still goes on after 5.0 s');
+  });
+
+  it('notes plus and minus once in a row, so that nobody can count them', () => {
+    const { note, said } = lines();
+    const press = createPresses(note);
+    for (const on of ['settings', 'number', 'number', 'number', 'log', 'log', 'number'] as const) press(on, 'taken');
+    expect(said).toEqual(['settings', 'number', 'log', 'log', 'number'].map((on) => `button ${on} pressed`));
   });
 
   it('words a refusal as one, since nothing failed', () => {
@@ -62,7 +74,9 @@ describe('nothing personal', () => {
       const made = [
         { what: 'screen', name: secret }, { what: 'sheet', name: secret, step: secret }, { what: 'tap', on: secret },
         { what: 'saving', step: secret, ms: secret }, { what: 'saving', step: 'slow', ms: secret }, { what: 'error', where: secret, error: { name: secret, message: secret, stack: secret } },
-        { what: secret, name: secret },
+        { what: secret, name: secret }, { what: 'press', on: secret, step: secret }, { what: 'message', step: secret }, { what: 'import', step: secret },
+        { what: 'tap', on: 'nothing', at: { x: secret, y: secret }, screen: { width: secret, height: secret } }, { what: 'tap', on: 'nothing' },
+        { what: 'settings button', at: { x: secret, y: secret }, size: { width: secret, height: secret } },
       ] as unknown as Happening[];
       const text = made.map(lineOf).join('\n');
       for (const one of SECRETS) expect(text).not.toContain(one);
@@ -135,7 +149,7 @@ describe('nothing personal', () => {
   });
 
   it('is in the names of the lists', () => {
-    for (const name of [...SCREENS, ...SHEETS]) expect(name).toMatch(/^[a-z+][a-z /[\]+-]*$/);
+    for (const name of [...SCREENS, ...SHEETS, ...PRESSES]) expect(name).toMatch(/^[a-z+][a-z /[\]+-]*$/);
   });
 });
 
@@ -237,7 +251,7 @@ it('makes a report of them, with the beeps that came late', () => {
     lines: ['2026-03-05 18:00:01.000 screen home'], timeZone: ZONE,
     problems: [{ what: 'beep', at: at('2026-03-05 17:05'), lateMs: 61_400 }, { what: 'reminder', at: at('2026-03-04 09:30'), lateMs: 600_000 }],
   })).toBe([
-    'RepLog problem report', 'Only times, and the names of screens and sheets. No exercises, gyms, weights or notes.', '',
+    'RepLog problem report', 'Only times, places on the screen, and the names of screens, sheets and kinds of buttons. No exercises, gyms, weights or notes.', '',
     '2026-03-04 09:30 reminder late by 600 s', '2026-03-05 17:05 beep late by 61 s', '', '2026-03-05 18:00:01.000 screen home', '',
   ].join('\n'));
 });

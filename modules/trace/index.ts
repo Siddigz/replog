@@ -6,6 +6,10 @@ declare class Trace extends NativeModule {
   note(line: string): void;
   /** To call every second, with how many sheets are open. When it stops coming, or a window without a sheet stays, that is noted. */
   alive(sheets: number): void;
+  /** Notes the kinds of the views at a place in dp, from the outside in, and whether a button is among them. */
+  at(x: number, y: number): void;
+  /** Notes after a moment how many windows of sheets there are. */
+  windows(): void;
   /** The lines, oldest first. */
   read(): Promise<string[]>;
 }

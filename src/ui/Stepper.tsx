@@ -94,7 +94,7 @@ export function StepRow({ title, value, onLess, onMore }: StepRowProps) {
 interface StepButtonProps { icon: IconName; label: string; size: number; style: object; onPress(): void }
 
 function StepButton({ icon, label, size, style, onPress }: StepButtonProps) {
-  return <Press onPress={onPress} accessibilityLabel={label} style={[styles.button, style]}><Icon name={icon} size={size} /></Press>;
+  return <Press name="number" onPress={onPress} accessibilityLabel={label} style={[styles.button, style]}><Icon name={icon} size={size} /></Press>;
 }
 
 const styles = StyleSheet.create({
