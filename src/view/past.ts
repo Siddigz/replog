@@ -201,8 +201,12 @@ export function deletePastSet(store: Store, setId: string): Promise<'done' | 'go
   });
 }
 
-export async function undoPastDelete(store: Store, setId: string): Promise<void> {
-  await store.put('sets', { id: setId });
+/** Does nothing when the set has gone with the import it came from. */
+export function undoPastDelete(store: Store, setId: string): Promise<void> {
+  return store.transaction(async (inside) => {
+    const deleted = await inside.listDeleted<{ id: string }>('sets');
+    if (deleted.some(({ id }) => id === setId)) await inside.put('sets', { id: setId });
+  });
 }
 
 /** How far from the middle of a day a touch still counts for it, so that it is as large as any button. */

@@ -163,6 +163,13 @@ describe('correcting an earlier workout', () => {
     await undoPastDelete(test.store, 'w-0');
     expect([await list(), await day('2026-02-26'), await trained()]).toEqual(before);
   });
+
+  it('Undo does nothing once the import of the set was removed', async () => {
+    await deletePastSet(test.store, 'w-0');
+    await test.db.run("DELETE FROM sets WHERE id = 'w-0'");
+    await undoPastDelete(test.store, 'w-0');
+    expect(await test.db.all("SELECT id FROM sets WHERE id = 'w-0'")).toEqual([]);
+  });
 });
 
 describe('help on a pull-up', () => {
