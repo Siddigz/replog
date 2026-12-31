@@ -70,7 +70,7 @@ export function OwnExerciseSheet({ exerciseId, start, own, sets, open, onClose, 
     const original = repLogName(exerciseId);
     const isOffered = nameToOffer(exerciseId, name) !== null;
     return (
-      <Sheet title="Name of the exercise" subtitle={start.name} open={open} onClose={close}>
+      <Sheet name="exercise name" title="Name of the exercise" subtitle={start.name} open={open} onClose={close}>
         <Field label="Name" value={name} onChange={setName} placeholder={original ?? undefined} />
         {original !== null && (
           // Its place stays, so that the sheet does not move while a name is typed.

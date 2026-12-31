@@ -15,7 +15,7 @@ export const SCREENS = [
 export const SHEETS = [
   'add exercise', 'add gym', 'add machine', 'another name', 'backup copies', 'backup key', 'backup new key', 'backup off', 'backup on', 'bests',
   'body weight', 'day type', 'delete exercise', 'delete gym', 'delete machine', 'deleted machines', 'earlier weights', 'edit set', 'empty weight',
-  'exercise choice', 'exercise kind', 'exercise settings', 'exercise settings unread', 'export', 'gym place', 'gym settings', 'hide', 'join machine',
+  'exercise choice', 'exercise kind', 'exercise name', 'exercise settings', 'exercise settings unread', 'export', 'gym place', 'gym settings', 'hide', 'join machine',
   'join machines', 'join unread', 'make key', 'not imported', 'notifications', 'old machine', 'own exercise', 'picture', 'pieces', 'remove import',
   'remove workout', 'rest', 'restore', 'review', 'same machine', 'updates', 'which machine',
 ] as const;

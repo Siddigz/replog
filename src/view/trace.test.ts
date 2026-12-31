@@ -1,6 +1,8 @@
+import { readdirSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChoiceError, NotFitnotesError } from '../data/fitnotes';
 import { createDb } from '../data/queue';
+import { SyncError } from '../data/sync';
 import { BadBackupError } from '../data/transfer';
 import { Refused } from './refused';
 import { SCREENS, SHEETS, createFrontClock, lineOf, reportOf, screenOf, watchWork } from './trace';
@@ -69,6 +71,28 @@ describe('nothing personal', () => {
     expect(screenOf(['exercise', '[id]'])).toBe('exercise/[id]');
     expect(screenOf([])).toBe('home');
     expect(screenOf(['exercise', 'zorblax-press'])).toBe('other');
+  });
+
+  it('gets in from the online backup: no key and no address', () => {
+    const key = 'c0ffee'.repeat(10), address = 'https://made-up.example.workers.dev';
+    const failed = new TypeError(`Network request failed: ${address}/sync?key=${key}`, { cause: key });
+    failed.stack = `TypeError: ${address}/sync?key=${key}\n    at ${address}:8443:12\n    at a (address at index.android.bundle:1:42)`;
+    const sync = Object.assign(new SyncError('key'), { url: address, key });
+    for (const error of [failed, sync, key, address, { url: address, key }]) {
+      const made: Happening[] = [
+        { what: 'error', where: 'app', error }, { what: 'error', where: 'screen', error }, { what: 'error', where: 'promise', error },
+        { what: 'error', where: 'reading', error }, { what: 'saving', step: 'failed', error },
+      ];
+      expect(made.map(lineOf).join('\n')).not.toMatch(/c0ffee|made-up|workers|https|8443/);
+    }
+    expect(lineOf({ what: 'error', where: 'promise', error: failed })).toBe('error in a promise: TypeError at 1:42');
+    expect(screenOf(['backup', key])).toBe('other');
+  });
+
+  it('is needed to know a screen: each file has its name on the list', () => {
+    const files = readdirSync('src/app', { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.tsx') && file !== '_layout.tsx');
+    const names = files.map((file) => file.replace(/\.tsx$/, '').replace(/(^|\/)index$/, '') || 'home');
+    expect(names.sort()).toEqual([...SCREENS].sort());
   });
 
   it('is in the names of the lists', () => {
