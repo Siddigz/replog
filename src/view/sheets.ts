@@ -8,22 +8,27 @@ export interface Sheets {
   add(close: () => void): () => void;
   /**
    * Closes what is open. One can stay for a moment, such as while it saves, or show another in its place, so this asks
-   * again. False when one still stays, such as during a download.
+   * again. False when one still stays, such as during a download, or because what it saved failed meanwhile.
    */
   leave(): Promise<boolean>;
+  /** For when saving failed and a sheet now says so: it is not closed by a `leave` from before. */
+  failed(): void;
 }
 
 export function createSheets(): Sheets {
   const open = new Set<{ close(): void }>();
+  let failures = 0;
   return {
     add(close) {
       const sheet = { close };
       open.add(sheet);
       return () => { open.delete(sheet); };
     },
+    failed() { failures++; },
     async leave() {
+      const before = failures;
       for (let waited = 0; open.size > 0; waited += AGAIN_MS) {
-        if (waited >= GIVE_UP_MS) return false;
+        if (waited >= GIVE_UP_MS || failures !== before) return false;
         [...open].forEach(({ close }) => close());
         await new Promise<void>((resolve) => { setTimeout(resolve, AGAIN_MS); });
       }

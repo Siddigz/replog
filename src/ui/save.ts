@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { sheets } from './Sheet';
 
 interface Saving {
   /** Saves before the sheet closes. */
@@ -33,8 +34,10 @@ export function useSave(open: boolean, onClose: () => void): { failed: boolean; 
       if (closed.current === before) onClose();
       onSaved?.();
     }, () => {
-      if (closed.current === before) setFailed(true);
-      else onFailedLate();
+      if (closed.current === before) {
+        setFailed(true);
+        sheets.failed();
+      } else onFailedLate();
     }).finally(() => { if (saving.current === before) saving.current = null; });
   };
   return { failed, save };
