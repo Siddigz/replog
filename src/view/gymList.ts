@@ -14,7 +14,7 @@ import {
   answerSame, apartText, askAbout, askSame, differentAt, differentId, isOld, placeAt, sameNames, settingsOf,
 } from './machines';
 import type { Of, SameQuestion } from './machines';
-import { capital, kindText, listText, plain } from './names';
+import { capital, inFileText, kindText, listText, plain } from './names';
 import { Refused } from './refused';
 import { settings } from './settings';
 
@@ -114,6 +114,8 @@ export async function readGym(
   const muscles: readonly Muscle[] | null = group && PART_MUSCLES[group];
   const yours: GymRow[] = [];
   const others: GymRow[] = [];
+  /** Machines that only their name in an imported file brings up. Their row says so. */
+  const byFile = new Set<string>();
   for (const { id: exerciseId, name, kind, custom, primary_muscles } of exercises.sort((a, b) => a.common - b.common || byName(a.name, b.name))) {
     const primary = JSON.parse(primary_muscles) as Muscle[];
     if (muscles && !primary.some((muscle) => muscles.includes(muscle))) continue;
@@ -125,7 +127,9 @@ export async function readGym(
     const own = usesMachines(kind) ? [...machinesOf.get(exerciseId) ?? []].filter(isKnown) : [];
     for (const id of own) {
       const title = names.get(id)!.name;
-      if (!matches(title) && !isNamed && !matches(names.get(id)!.inFile ?? null)) continue;
+      const isInFile = !matches(title) && !isNamed;
+      if (isInFile && !matches(names.get(id)!.inFile ?? null)) continue;
+      if (isInFile) byFile.add(id);
       const elsewhere = gyms.filter((other) => other.id !== gymId && at.get(other.id)?.has(id)).map((other) => other.name);
       yours.push(row(id, {
         on: here.has(id) && isShown.has(exerciseId), elsewhere, isOld: isOld({ id }) && elsewhere.length === 0,
@@ -149,6 +153,9 @@ export async function readGym(
   for (const one of yours.filter(({ title }) => twins.has(plain(title)))) {
     // Without a machine it is an exercise at Home, and another one with its name is of another kind.
     one.apart = one.machineId === null ? kindText(kinds.get(one.exerciseId)!).toLowerCase() : await apartText(store, one, one.elsewhere, unit, names.get(one.machineId));
+  }
+  for (const one of yours) {
+    if (one.machineId !== null && byFile.has(one.machineId) && !twins.has(plain(one.title))) one.type = [one.type, ...inFileText(names.get(one.machineId))].join(', ');
   }
   return { name: gym.name, yours, others };
 }

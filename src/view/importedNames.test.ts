@@ -7,7 +7,7 @@ import type { FitnotesData } from '../data/fitnotes';
 import { exportCsv, exportJson, importJson } from '../data/transfer';
 import { readExerciseSettings, saveExerciseSettings } from './exerciseSettings';
 import { find } from './find';
-import { addMachine, readGym } from './gymList';
+import { addMachine, readGym, rowText } from './gymList';
 import { deletedMachines, joinMachines, joinable, undoJoin } from './joining';
 import { answerSame, differentId, oldMachines, readMachines } from './machines';
 import { machineNamer } from './names';
@@ -126,6 +126,20 @@ describe('an imported machine', () => {
     expect((await title('fn-m-1')).title).toBe('Leg Press');
     // Now one here has the name.
     expect(await add({ different: ['fn-m-1', other.id] })).toMatchObject({ rename: 'red press 2' });
+  });
+
+  it('says its name in the file when only that was searched for', async () => {
+    await bring(only(1));
+    const rows = async (text: string) => {
+      const found = await find(test.store, { text, muscles: [], gymId: null, onlyHere: false }, NOW, ZONE);
+      const listed = (await readGym(test.store, 'gymA', { text, group: null }))!.yours;
+      return [found.main[0].detail, rowText(listed[0])];
+    };
+    expect(await rows('red')).toEqual(['Quadriceps, Red Press in your file', 'Quadriceps, Red Press in your file, imported']);
+    expect(await rows('leg press')).toEqual(['Quadriceps', 'Quadriceps, imported']);
+    // With another of its name it is there already, once.
+    await bring(only(2));
+    expect((await rows('red')).join().match(/Red Press/g)).toHaveLength(2);
   });
 
   it('keeps the name on screen when another one is joined into it', async () => {
