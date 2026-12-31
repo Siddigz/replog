@@ -10,6 +10,7 @@ import { addMachine, closestTypes, machineTypes, readGym, readLabelFor } from '.
 import { addGym } from './gyms';
 import { startWorkout } from './home';
 import { bringBackExercise, changeExercise, deleteExercise } from './ownExercise';
+import { readDay, readPast } from './past';
 import { Refused } from './refused';
 import { importReviewed, nothingYet, readLibrary, reviewOf, searchLibrary } from './review';
 import { readStats } from './stats';
@@ -47,7 +48,7 @@ describe('the name', () => {
     expect(await settings(BENCH)).toMatchObject({ exerciseName: 'Flat Bench', repLogName: 'Barbell Bench Press', own: false });
   });
 
-  it.each(['', '  '])('goes back to RepLog’s when it is emptied: "%s"', async (empty) => {
+  it.each(['', '  ', '\u200b', ' \u2060\n'])('goes back to RepLog’s when it is emptied: %j', async (empty) => {
     await rename(BENCH, 'Flat Bench');
     await rename(BENCH, empty);
     expect(await settings(BENCH)).toMatchObject({ exerciseName: 'Barbell Bench Press', repLogName: null });
@@ -68,6 +69,17 @@ describe('the name', () => {
     await rename('Barbell_Squat', 'Barbell Bench Press');
     await expect(rename(BENCH, '')).rejects.toThrow('You already have an exercise called Barbell Bench Press');
     expect(await nameOf(BENCH)).toBe('Flat Bench');
+  });
+
+  it('is saved without what cannot be seen, and is taken when it looks the same', async () => {
+    await rename(BENCH, ' Flat \u200b  Ben\u00adch\n');
+    expect(await nameOf(BENCH)).toBe('Flat Bench');
+    await expect(rename('Barbell_Squat', 'flat   bench')).rejects.toThrow(Refused);
+    await expect(rename('Barbell_Squat', 'Flat\u200b Bench')).rejects.toThrow(Refused);
+    expect(await addExercise(test.store, { name: 'Flat  Bench', kind: 'barbell', muscles: ['chest'] }, gymA)).toBe(BENCH);
+    const added = await addExercise(test.store, { name: 'Sled \u200b Push', kind: 'other', muscles: ['chest'] }, gymA);
+    expect(await nameOf(added)).toBe('Sled Push');
+    await expect(rename(added, '\u200b')).rejects.toThrow('An exercise needs a name');
   });
 
   it('stays when RepLog corrects the exercise', async () => {
@@ -97,6 +109,22 @@ describe('the new name', () => {
     const csv = await exportCsv(test.db);
     expect(csv).toContain('Flat Bench');
     expect(csv).not.toContain('Barbell Bench Press');
+  });
+
+  it('is on past workouts, which are the same otherwise', async () => {
+    for (const [day, weight] of [['2026-02-20', 90], ['2026-03-01', 110]] as const) {
+      const time = at(`${day} 18:00`);
+      const workoutId = await test.store.put('workouts', { date: day, started_at: time, ended_at: time + 60_000 });
+      await test.store.put('sets', { workout_id: workoutId, exercise_id: BENCH, position: 0, weight, unit: 'lb', reps: 8, logged_at: time });
+    }
+    const past = async () => JSON.stringify([
+      await readDay(test.store, { date: '2026-03-01' }, NOW, ZONE), await readPast(test.store, { limit: 9 }, NOW, ZONE),
+      await readPast(test.store, { limit: 9, of: { exerciseId: BENCH, machineId: null } }, NOW, ZONE),
+    ]);
+    const before = await past();
+    expect(before).toContain('Barbell Bench Press');
+    await rename(BENCH, 'Flat Bench');
+    expect(await past()).toBe(before.replaceAll('Barbell Bench Press', 'Flat Bench'));
   });
 
   it('is under the name of a machine', async () => {

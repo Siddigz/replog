@@ -40,8 +40,14 @@ export function dateText(date: LocalDate, today: LocalDate): string {
 /** The name on a machine as the title, and under it the exercise. Without a name, the exercise is the title. */
 export interface Title { title: string; type: string | null }
 
+// Emoji are held together by two of these, which stay after one.
+const INVISIBLE = /(?<![\p{So}\p{Sk}\ufe0f])[\u200d\ufe0f]|(?![\u200d\s])\p{Cf}|(?!\s)\p{Cc}|[\ufeff\u034f\u115f\u1160\u3164\uffa0]/gu;
+
+/** A name as it is saved: without what cannot be seen, and with single spaces. */
+export const cleanName = (name: string): string => name.replace(INVISIBLE, '').replace(/\s+/g, ' ').trim();
+
 /** Names that are equal like this are the same to the owner. */
-export const plain = (name: string): string => name.trim().toLowerCase();
+export const plain = (name: string): string => cleanName(name).toLowerCase();
 
 /** Such as "Red press in your file", for an imported machine that had another name there. */
 export const inFileText = (machine: MachineName | undefined): string[] => (machine?.inFile ? [`${machine.inFile} in your file`] : []);

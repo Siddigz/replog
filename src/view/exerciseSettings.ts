@@ -11,7 +11,7 @@ import type { LoggedSet, Store } from '../data/store';
 import { addToSets, loadedSets } from './emptyWeight';
 import type { AddedWeight } from './emptyWeight';
 import { UNNAMED, allSetsOn, chooseMachine, setsOn } from './machines';
-import { plain } from './names';
+import { cleanName, plain } from './names';
 import { ownRest, setOwnRest } from './rest';
 import { settings } from './settings';
 
@@ -202,7 +202,7 @@ export function addExercise(
   store: Store, { name, kind, muscles }: { name: string; kind: Kind; muscles: Muscle[] }, gymId: string | null,
 ): Promise<string> {
   return store.transaction(async (inside) => {
-    const wanted = name.trim();
+    const wanted = cleanName(name);
     if (!wanted) throw new Error('An exercise needs a name');
     if (muscles.length === 0) throw new Error('An exercise needs a main muscle');
     const alike = (await inside.list<{ id: string; name: string; kind: Kind }>('exercises')).filter((one) => one.kind === kind);
