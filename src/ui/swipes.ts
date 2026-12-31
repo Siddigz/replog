@@ -1,8 +1,11 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState } from 'react-native';
 import { asked, closed, NONE_SWIPED, swipe } from '../view/swipes';
 import type { Swipes } from '../view/swipes';
+
+/** After this the other screen has slid over this one. */
+const COVERED_MS = 500;
 
 export interface Swiping {
   swipes: Swipes;
@@ -22,7 +25,13 @@ export function useSwipes(): Swiping {
   const [isStill, setStill] = useState(false);
   const clear = useCallback(() => setSwipes(NONE_SWIPED), []);
 
-  useFocusEffect(useCallback(() => clear, [clear]));
+  // Not while this screen can still be seen, or the rows would jump under the finger that tapped one.
+  const covered = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useFocusEffect(useCallback(() => {
+    clearTimeout(covered.current);
+    clear();
+    return () => { covered.current = setTimeout(clear, COVERED_MS); };
+  }, [clear]));
   useEffect(() => {
     const listener = AppState.addEventListener('change', (state) => { if (state === 'background') clear(); });
     return () => listener.remove();
