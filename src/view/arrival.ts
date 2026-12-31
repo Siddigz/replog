@@ -6,6 +6,7 @@ import type { Place } from '../core/visits';
 import type { Db } from '../data/db';
 import type { Store } from '../data/store';
 import { setGym } from './gyms';
+import type { Moved } from './gyms';
 import { closeStaleWorkouts } from './openWorkout';
 import { settings } from './settings';
 
@@ -47,9 +48,9 @@ export const hasPlace = async (store: Store, gymId: string): Promise<boolean> =>
  * Notes being at a gym since `askedAt`, when the location was asked for. A new arrival is saved. It chooses the gym, also
  * instead of Home, unless the owner chose a place by hand since. Start does not wait for the location, so a workout
  * without a set goes along, unless its place was chosen by hand. One with a set is never moved by a location: then the gym
- * is chosen by the first reading there after the workout. Gives whether the arrival is new.
+ * is chosen by the first reading there after the workout. Gives whether the arrival is new, and what moved.
  */
-async function noteArrival(store: Store, gymId: string, askedAt: number, now: number): Promise<boolean> {
+async function noteArrival(store: Store, gymId: string, askedAt: number, now: number): Promise<{ isNew: boolean; moved?: Moved }> {
   const last = (await store.list<{ gym_id: string; arrived_at: number }>('visits'))
     .filter(({ arrived_at: time }) => time <= now)
     .reduce<{ gymId: string; at: number } | null>((latest, { gym_id: id, arrived_at: time }) => (
@@ -60,37 +61,43 @@ async function noteArrival(store: Store, gymId: string, askedAt: number, now: nu
   await closeStaleWorkouts(store, now);
   const arrivedAt = isNew || !last ? askedAt : last.at;
   const chosenAt = (await store.get<{ updated_at: number }>('settings', 'gymId'))?.updated_at ?? 0;
-  if (chosenAt >= arrivedAt) return isNew;
+  if (chosenAt >= arrivedAt) return { isNew };
   const open = await store.openWorkout();
+  let moved: Moved | undefined;
   if (open) {
     const isByHand = await settings(store).get('gymByHand') && chosenAt >= open.started_at - BY_HAND_MS;
-    if (open.last_set_at !== null || isByHand) return isNew;
-    if (open.gym_id !== gymId) await store.moveWorkout(open.id, gymId);
+    if (open.last_set_at !== null || isByHand) return { isNew };
+    if (open.gym_id !== gymId) {
+      moved = { workoutId: open.id, from: open.gym_id, to: gymId, chosen: await settings(store).get('gymId') };
+      await store.moveWorkout(open.id, gymId);
+    }
   }
   await setGym(store, gymId, 'location');
-  return isNew;
+  return { isNew, moved };
 }
 
 /** Takes a reading that was asked for at `askedAt`. Null when it is not good enough. */
 export function arrive(
   store: Store, reading: Reading, askedAt: number, now: number,
-): Promise<{ gymId: string | null; isNew: boolean } | null> {
+): Promise<{ gymId: string | null; isNew: boolean; moved?: Moved } | null> {
   return store.transaction(async (inside) => {
     if (!isGood(reading, FOUND_M, now)) return null;
     const gymId = nearestGym(reading, await places(inside));
-    return { gymId, isNew: gymId !== null && await noteArrival(inside, gymId, askedAt, now) };
+    return { gymId, ...(gymId === null ? { isNew: false } : await noteArrival(inside, gymId, askedAt, now)) };
   });
 }
 
-/** Saves that a gym is where the owner is, which also counts as arriving there. False when the reading is not good enough. */
-export function savePlace(store: Store, gymId: string, reading: Reading, askedAt: number, now: number): Promise<boolean> {
+/** Saves that a gym is where the owner is, which also counts as arriving there. Null when the reading is not good enough. */
+export function savePlace(
+  store: Store, gymId: string, reading: Reading, askedAt: number, now: number,
+): Promise<{ moved?: Moved } | null> {
   return store.transaction(async (inside) => {
     if (isHome(gymId)) throw new Error('Home has no place');
     if (!await inside.get('gyms', gymId)) throw new Error('This gym was deleted');
-    if (!isGood(reading, SAVED_M, now)) return false;
+    if (!isGood(reading, SAVED_M, now)) return null;
     await inside.put('gyms', { id: gymId, lat: reading.lat, lon: reading.lon });
-    await noteArrival(inside, gymId, askedAt, now);
-    return true;
+    const { moved } = await noteArrival(inside, gymId, askedAt, now);
+    return { moved };
   });
 }
 

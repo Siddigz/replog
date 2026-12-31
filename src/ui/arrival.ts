@@ -3,18 +3,20 @@ import { AppState } from 'react-native';
 import { askLocation, readLocation, whyNoLocation } from '../device/location';
 import type { NoLocation } from '../device/location';
 import { arrive, createLookout, hasPlaces, noteUnknown, savePlace } from '../view/arrival';
+import type { Moved } from '../view/gyms';
 import type { App } from './app';
 
 /** Chooses the gym the owner is at, also for a workout without a set, when the app opens and when it comes back to the front or a workout starts, once a gym has a place. */
-export function useArrival(app: App | null): void {
+export function useArrival(app: App, onMoved: (moved: Moved) => void): void {
   useEffect(() => {
-    if (!app) return;
+    app.tellMoved = onMoved;
     const check = createLookout(async () => {
       // Before anything is read, so that it is not after a workout that starts now.
       const askedAt = app.now();
       if (!await hasPlaces(app.store)) return false;
       const reading = await readLocation().catch(() => null);
-      if (reading) await arrive(app.store, reading, askedAt, app.now());
+      const arrival = reading && await arrive(app.store, reading, askedAt, app.now());
+      if (arrival?.moved) app.tellMoved(arrival.moved);
       app.unknown = await noteUnknown(app, app.unknown, reading, askedAt, app.now());
       app.changes.notify();
       return true;
@@ -24,7 +26,7 @@ export function useArrival(app: App | null): void {
     check();
     const listener = AppState.addEventListener('change', (state) => { if (state === 'active') check(); });
     return () => listener.remove();
-  }, [app]);
+  }, [app, onMoved]);
 }
 
 export interface PlaceProblem {
@@ -56,7 +58,9 @@ export async function savePlaceHere(app: App, gymId: string): Promise<PlaceProbl
     const askedAt = app.now();
     const answer = await askLocation();
     if (typeof answer === 'string') return PROBLEMS[answer];
-    return await savePlace(app.store, gymId, answer, askedAt, app.now()) ? null : NOT_FOUND;
+    const saved = await savePlace(app.store, gymId, answer, askedAt, app.now());
+    if (saved?.moved) app.tellMoved(saved.moved);
+    return saved ? null : NOT_FOUND;
   } catch {
     return { text: 'That did not work. Try again.', inSettings: false };
   }

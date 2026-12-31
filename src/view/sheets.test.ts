@@ -24,6 +24,18 @@ describe('leaving the sheets that are open', () => {
     expect(then).toHaveBeenCalledWith(true);
   });
 
+  it('waits for the last one to close, and closes none', async () => {
+    const { close, remove } = open();
+    const then = vi.fn();
+    void sheets.closed().then(then);
+    await wait(10_000);
+    expect(then).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    remove();
+    await wait(100);
+    expect(then).toHaveBeenCalledTimes(1);
+  });
+
   it('closes it, and only then goes on', async () => {
     const { close } = open();
     const then = vi.fn();
