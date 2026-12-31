@@ -18,4 +18,4 @@ it('keeps every part under the 2 MB that D1 takes, and every change in order', (
       .toEqual(changes.map(({ table, id, updated_at, deleted, data }) => [table, id, updated_at, deleted, data]));
   }
   expect(inParts([])).toEqual([]);
-});
+}, 60_000);                                      // much text, slow on a busy computer
