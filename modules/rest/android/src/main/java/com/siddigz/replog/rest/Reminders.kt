@@ -132,7 +132,7 @@ object Reminders {
     val first = if (day.json.getBoolean("isEvening")) "I'll go" to I_WILL_GO else "In 1 hour" to IN_1_HOUR
     // The buttons carry what they need: by the time of the tap, a newer plan can have left this day out.
     val quietUntil = day.json.getString(QUIET_UNTIL)
-    show(ctx, Notices.REMINDER_ID, day.json, listOf(first, "Tomorrow" to TOMORROW, "Not this week" to NOT_THIS_WEEK).map { (label, action) ->
+    show(ctx, Notices.REMINDER_ID, day.json, listOf(first, "Ask again" to TOMORROW, "Not this week" to NOT_THIS_WEEK).map { (label, action) ->
       NotificationCompat.Action(0, label, intent(ctx, action, 0, date, quietUntil))
     })
   }

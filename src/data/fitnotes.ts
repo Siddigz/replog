@@ -9,7 +9,7 @@ import { convert, roundToStep } from '../core/units';
 import { insertRows } from './bulk';
 import type { Db } from './db';
 import { machineGroups } from './machines';
-import { FIRST_BY_HAND, createStore, usesMachines } from './store';
+import { BEFORE_IMPORT, FIRST_BY_HAND, createStore, usesMachines } from './store';
 import { checkRows } from './transfer';
 import { MAX_TEXT, columnsOf, pairId } from './values';
 
@@ -443,6 +443,7 @@ export async function importFitnotes(
       rows.body_weights.push({ id: `fn-bw-${id}`, date, measured_at: moment(date, time, timeZone), value, unit });
     }
 
+    await noteDaysBefore(tx, new Set(rows.sets.map((row) => String(row.exercise_id))));
     await raiseAgain(tx, rows.sets as unknown as Placed[]);
     await listAtHome(tx, data, choices, home ?? new Set());
 
@@ -463,6 +464,22 @@ export async function importFitnotes(
     if (all === 0) onShare?.(1);
     return { ...counts, workouts: rows.workouts.length, sets: rows.sets.length, bodyWeights: rows.body_weights.length };
   });
+}
+
+// Do next steps back from what workouts passed over. One logged before the import cannot have passed over what that brought.
+const MOST_DAYS = 60; // more than it looks back
+
+/** Keeps the days that already have a workout, for each of these exercises that was never done until now. */
+async function noteDaysBefore(tx: Db, ids: Set<string>): Promise<void> {
+  const done = await tx.all<{ id: string; date: string }>(
+    'SELECT DISTINCT s.exercise_id AS id, w.date FROM sets s JOIN workouts w ON w.id = s.workout_id WHERE s.deleted = 0 AND w.deleted = 0');
+  const dates = [...new Set(done.map(({ date }) => date))].sort().slice(-MOST_DAYS);
+  const known = new Set(done.map(({ id }) => id));
+  const added = [...ids].filter((id) => !known.has(id));
+  if (dates.length === 0 || added.length === 0) return;
+  const [row] = await tx.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [BEFORE_IMPORT]);
+  const value = { ...(row && JSON.parse(row.value) as object), ...Object.fromEntries(added.map((id) => [id, dates])) };
+  await tx.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [BEFORE_IMPORT, JSON.stringify(value)]);
 }
 
 // A machine or an exercise that stays when an import is taken back keeps its weight without plates. The imported sets that
@@ -643,6 +660,7 @@ export function removeFitnotes(db: Db): Promise<void> {
     await tx.run(
       `UPDATE exercise_gyms SET updated_at = updated_at + 1, dirty = 1
        WHERE gym_id = ? AND deleted = 0 AND available = 1 AND updated_at < ${FIRST_BY_HAND} AND updated_at % 2 = 0`, [HOME.id]);
+    await tx.run('DELETE FROM local WHERE key = ?', [BEFORE_IMPORT]);
     await tx.run("DELETE FROM settings WHERE id GLOB 'includes-empty|fn-set-*'");
     await tx.run("DELETE FROM sets WHERE id GLOB 'fn-set-*'");
     // One that the owner saved over an imported one is theirs.

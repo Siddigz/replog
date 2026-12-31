@@ -33,6 +33,11 @@ export async function lastExportText(db: Db, now: number, timeZone: string): Pro
 
 export const exportName = (kind: 'json' | 'csv', today: LocalDate): string => `replog-export-${today}.${kind}`;
 
+const DAY_MS = 24 * 60 * 60_000;
+
+/** Whether an export can go. `folder` is the name of the one it is in: the time it was made. */
+export const isOldExport = (folder: string, now: number): boolean => !(Math.abs(now - Number(folder)) <= DAY_MS);
+
 const count = (number: number, one: string): string => `${number.toLocaleString('en-US')} ${one}${number === 1 ? '' : 's'}`;
 
 const NAMES = [['workouts', 'workout'], ['sets', 'set'], ['body_weights', 'body weight'], ['gyms', 'gym'], ['machines', 'machine'], ['exercises', 'exercise']];

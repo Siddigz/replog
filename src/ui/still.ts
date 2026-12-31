@@ -1,5 +1,8 @@
 import { useState } from 'react';
 
+// React Native has it, but does not say so in its types.
+declare const performance: { now(): number };
+
 /** Longer than between the two taps of a double tap. */
 const REST = 350;
 
@@ -7,10 +10,11 @@ const REST = 350;
 const AFTER_MESSAGE = 500;
 
 function createStill(ms: number) {
+  // Not by the clock of the phone, which can be set back.
   let until = 0;
   return {
-    hold: () => { until = Date.now() + ms; },
-    catcher: { onStartShouldSetResponderCapture: () => Date.now() < until },
+    hold: () => { until = performance.now() + ms; },
+    catcher: { onStartShouldSetResponderCapture: () => performance.now() < until },
   };
 }
 

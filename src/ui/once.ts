@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Refused } from '../view/refused';
+import { sheets } from './Sheet';
 
 /** A tap this soon after another one is the same tap. */
 const SECOND_TAP_MS = 400;
@@ -27,6 +28,7 @@ export function useOnce(): {
       work().then(() => { next.current = Date.now() + SECOND_TAP_MS; }).catch((error: unknown) => {
         setRefusal(error instanceof Refused ? `${error.message}.` : null);
         setFailed(true);
+        sheets.failed();
       }).finally(() => { busy.current = false; });
     },
   };

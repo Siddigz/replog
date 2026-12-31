@@ -14,7 +14,7 @@ import { Row } from './Card';
 import type { Done } from './done';
 import { Field } from './Field';
 import { useOnce } from './once';
-import { Sheet } from './Sheet';
+import { Sheet, sheets } from './Sheet';
 import { Text } from './Text';
 
 interface GymSettingsSheetProps {
@@ -53,6 +53,7 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
     await readPlaced();
     setLocating(false);
     setPlaceProblem(failure);
+    if (failure) sheets.failed();
   };
   const keepName = () => {
     const wanted = name.trim();

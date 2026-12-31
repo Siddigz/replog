@@ -62,4 +62,22 @@ describe('leaving the sheets that are open', () => {
     await wait(5000);
     expect(then).toHaveBeenLastCalledWith(false);
   });
+
+  it('leaves one open whose saving fails meanwhile, so that this is seen, until it is asked anew', async () => {
+    let isBusy = true;
+    const { close } = open(() => !isBusy);
+    const then = vi.fn();
+    void sheets.leave().then(then);
+    await wait(250);
+    const asked = close.mock.calls.length;
+    isBusy = false;
+    sheets.failed();
+    await wait(1000);
+    expect(then).toHaveBeenCalledWith(false);
+    expect(close).toHaveBeenCalledTimes(asked);
+
+    void sheets.leave().then(then);
+    await wait(200);
+    expect(then).toHaveBeenLastCalledWith(true);
+  });
 });

@@ -50,39 +50,53 @@ beforeEach(async () => {
 describe('a place that no gym is at', () => {
   const start = (time = NOW) => startWorkout(test.store, goTo(time), ZONE);
 
+  // About 1.1 km from B, and further from A.
+  const C = { lat: 10.02, lon: 20 };
+  const C_AT = (time: number) => ({ at: time, place: C, accuracy: 20 });
+
+  it('is not once a gym was saved there, before or during the workout, until that is forgotten', async () => {
+    const gymC = await addGym(test.store, 'C', NOW);
+    // The two readings are about 210 m from each other.
+    await savePlace(test.store, gymC, { lat: 10.0219, lon: 20, accuracy: 20, at: NOW }, NOW, goTo(NOW));
+    const id = await start();
+    expect(await isNewPlace(test.store, id, C_AT(NOW - MINUTE))).toBe(false);
+    await forgetPlace(test.store, gymC);
+    await pick(gymB, NOW);
+    expect(await isNewPlace(test.store, id, C_AT(NOW - MINUTE))).toBe(true);
+    await savePlace(test.store, gymC, { ...C, accuracy: 20, at: NOW }, NOW, NOW);
+    expect(await isNewPlace(test.store, id, C_AT(NOW - MINUTE))).toBe(false);
+  });
+
   it('is asked about in a workout that was started there', async () => {
     const id = await start();
-    expect(await isNewPlace(test.store, id, NOW - MINUTE)).toBe(true);
+    expect(await isNewPlace(test.store, id, C_AT(NOW - MINUTE))).toBe(true);
     expect(await isNewPlace(test.store, id, null)).toBe(false);
   });
 
   it('is not when that was long before Start, or only seen after it', async () => {
     const id = await start();
-    expect(await isNewPlace(test.store, id, NOW - 5 * MINUTE)).toBe(true);
-    expect(await isNewPlace(test.store, id, NOW - 5 * MINUTE - 1)).toBe(false);
-    expect(await isNewPlace(test.store, id, NOW + 1)).toBe(false);
+    expect(await isNewPlace(test.store, id, C_AT(NOW - 5 * MINUTE))).toBe(true);
+    expect(await isNewPlace(test.store, id, C_AT(NOW - 5 * MINUTE - 1))).toBe(false);
+    expect(await isNewPlace(test.store, id, C_AT(NOW + 1))).toBe(false);
   });
 
   it('is not at Home, nor at a gym whose place is not saved, which can be this one', async () => {
     const id = await start();
     await pick(HOME.id, NOW);
-    expect(await isNewPlace(test.store, id, NOW)).toBe(false);
+    expect(await isNewPlace(test.store, id, C_AT(NOW))).toBe(false);
     await pick(gymB, NOW);
-    expect(await isNewPlace(test.store, id, NOW)).toBe(true);
+    expect(await isNewPlace(test.store, id, C_AT(NOW))).toBe(true);
     await forgetPlace(test.store, gymB);
-    expect(await isNewPlace(test.store, id, NOW)).toBe(false);
+    expect(await isNewPlace(test.store, id, C_AT(NOW))).toBe(false);
   });
 
   it('is not once the workout is over', async () => {
     const id = await start();
     await addSet(test.store, id, NOW);
     await endWorkout(test.store, id, NOW);
-    expect(await isNewPlace(test.store, id, NOW)).toBe(false);
+    expect(await isNewPlace(test.store, id, C_AT(NOW))).toBe(false);
   });
 
-  // About 1.1 km from B, and further from A.
-  const C = { lat: 10.02, lon: 20 };
-  const C_AT = (time: number) => ({ at: time, place: C });
   const check = (last: Unknown | null, from: Reading | null, time: number) => noteUnknown(test, last, from, time, goTo(time));
 
   it('is one that is further from every gym than the reading can be wrong', async () => {
@@ -90,7 +104,7 @@ describe('a place that no gym is at', () => {
     expect(await check(null, reading(C), NOW)).toEqual(C_AT(NOW));
     // About 278 m from B.
     const near = { lat: 10.0125, lon: 20 };
-    expect(await check(null, { ...near, accuracy: 60, at: NOW }, NOW)).toEqual({ at: NOW, place: near });
+    expect(await check(null, { ...near, accuracy: 60, at: NOW }, NOW)).toEqual({ at: NOW, place: near, accuracy: 60 });
     expect(await check(C_AT(NOW), { ...near, accuracy: 90, at: NOW }, NOW)).toBeNull();
     expect(await check(C_AT(NOW), { ...B, accuracy: 20, at: NOW }, NOW)).toBeNull();
   });

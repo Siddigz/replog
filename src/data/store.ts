@@ -143,12 +143,17 @@ export interface Store extends Past {
   setCounts(): Promise<Map<string, number>>;
   /** The gyms each exercise was ever done at. One done in a workout without a gym, such as an imported one, has null too. */
   placesOf(): Promise<Map<string, Set<string | null>>>;
+  /** For what an import brought, the days of the workouts logged before that. */
+  daysBeforeImport(): Promise<Map<string, Set<LocalDate>>>;
   /** The last day each exercise was done on, one for each machine. */
   lastDone(): Promise<{ exerciseId: string; machineId: string | null; date: LocalDate }[]>;
   /** Makes two machines count as one, known by the second. */
   mergeMachines(from: string, into: string): Promise<void>;
   seedLibrary(): Promise<void>;               // adds missing library exercises, never overwrites edits
 }
+
+/** The key in `local`: the ids of exercises, each with some dates. On this phone only. */
+export const BEFORE_IMPORT = 'before_import';
 
 interface SetRow {
   workout_id: string;
@@ -220,14 +225,13 @@ interface Steps extends Store {
   takeBack(old: Added[]): Promise<void>;
   noteAdded(table: Added['table'], id: string, hidden?: boolean): Promise<void>;
   makeAvailable(exerciseId: string, gymId: string): Promise<void>;
-  timeAt(gymId: string, id: string): Promise<number>;
   readAdded(workoutId: string): Promise<AddedBy>;
   saveAdded(workoutId: string, by: AddedBy): Promise<void>;
   hiddenOf(links: Hidden[]): Promise<Hidden[]>;
 }
 
 export function createStore(db: Db, deps: Deps): Store {
-  const { write, useAt, added, takeBack, noteAdded, makeAvailable, timeAt, readAdded, saveAdded, hiddenOf, ...store } = createSteps(db, deps);
+  const { write, useAt, added, takeBack, noteAdded, makeAvailable, readAdded, saveAdded, hiddenOf, ...store } = createSteps(db, deps);
   return store;
 }
 
@@ -558,7 +562,6 @@ function createSteps(db: Db, deps: Deps): Steps {
     takeBack,
     noteAdded,
     makeAvailable,
-    timeAt,
     readAdded,
     saveAdded,
     hiddenOf,
@@ -603,7 +606,7 @@ function createSteps(db: Db, deps: Deps): Steps {
 
     moveWorkout(workoutId, gymId) {
       return db.transaction(async (tx) => {
-        const { get, put, write, useAt, added, takeBack, machinesAt, makeAvailable, timeAt, readAdded, saveAdded, hiddenOf } = createSteps(tx, deps);
+        const { get, put, write, useAt, added, takeBack, machinesAt, makeAvailable, readAdded, saveAdded, hiddenOf } = createSteps(tx, deps);
         const workout = await get<{ gym_id: string | null }>('workouts', workoutId);
         if (!workout) throw new Error(`No workout ${workoutId}`);
         if (workout.gym_id === gymId) return;
@@ -646,8 +649,8 @@ function createSteps(db: Db, deps: Deps): Steps {
           made.push(one);
         }
         for (const { table, id } of hiddenThere) {
-          if (table === 'machine_gyms') await write(table, { id, deleted: 1 }, 0);
-          else await write(table, { id, available: 0 }, await timeAt(gymId, id));
+          // Later than the sets logged meanwhile, or a restore would show it again.
+          await write(table, table === 'machine_gyms' ? { id, deleted: 1 } : { id, available: 0 }, deps.now());
         }
         await saveAdded(workoutId, { rows: added, made, hidden: [...old.hidden.filter((one) => one.gymId !== from && one.gymId !== gymId), ...hiddenHere] });
       });
@@ -850,6 +853,11 @@ function createSteps(db: Db, deps: Deps): Steps {
          GROUP BY s.exercise_id, w.date
          ORDER BY w.date, s.exercise_id`,
         [since, exceptWorkoutId ?? null]);
+    },
+
+    async daysBeforeImport() {
+      const [row] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [BEFORE_IMPORT]);
+      return new Map(Object.entries(row ? JSON.parse(row.value) as Record<string, LocalDate[]> : {}).map(([id, dates]) => [id, new Set(dates)]));
     },
 
     async setCounts() {

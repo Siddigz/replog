@@ -229,14 +229,25 @@ export function BarChart({ bars, goal, label }: BarChartProps) {
 }
 
 /** Bars from left to right, one for each name. `text` is the value written out. */
-export function Lengths({ rows }: { rows: { name: string; value: number; text: string }[] }) {
+export function Lengths({ rows }: LengthsProps) {
+  // Other names are measured anew.
+  return <NamedLengths key={JSON.stringify(rows.map(({ name }) => name))} rows={rows} />;
+}
+
+interface LengthsProps { rows: { name: string; value: number; text: string }[] }
+
+function NamedLengths({ rows }: LengthsProps) {
   const scale = useScale();
+  // All bars start after the longest name, which takes up to half of the row.
+  const [nameWidth, setNameWidth] = useState(0);
   const most = Math.max(...rows.map((row) => row.value)) || 1;
   return (
     <View>
       {rows.map(({ name, value, text }, i) => (
         <View key={i} style={styles.length}>
-          <Text lines={1} style={{ width: 70 * scale }}>{name}</Text>
+          <View style={[styles.name, { minWidth: nameWidth }]} onLayout={({ nativeEvent: { layout } }) => setNameWidth((width) => Math.max(width, layout.width))}>
+            <Text lines={1}>{name}</Text>
+          </View>
           <View style={styles.track}><View style={[styles.fill, { width: `${(value / most) * 100}%` }]} /></View>
           <Text lines={1} style={[styles.amount, { width: 50 * scale }]}>{text}</Text>
         </View>
@@ -260,6 +271,7 @@ const styles = StyleSheet.create({
   bubble: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9, backgroundColor: colours.button },
   bar: { position: 'absolute', borderTopLeftRadius: 4, borderTopRightRadius: 4, backgroundColor: colours.gold },
   length: { minHeight: 31, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  name: { maxWidth: '50%' },
   track: { flex: 1 },
   fill: { height: 13, borderTopRightRadius: 4, borderBottomRightRadius: 4, backgroundColor: colours.gold },
   amount: { textAlign: 'right' },

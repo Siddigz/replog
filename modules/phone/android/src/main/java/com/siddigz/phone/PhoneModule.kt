@@ -15,13 +15,13 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.Promise
-import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 private const val SHARE = 7301
 private const val CHOSEN = "com.siddigz.phone.CHOSEN"
+private const val CODE = "code"
 private const val CHOICE_COMES_WITHIN = 500L
 
 class PhoneModule : Module() {
@@ -47,8 +47,9 @@ class PhoneModule : Module() {
     Function("open") { page: String -> open(page) }
 
     AsyncFunction("share") { uri: String, mimeType: String, title: String, promise: Promise ->
-      if (sharing != null) throw CodedException("Something is being shared already")
-      wasChosen = false
+      // Android does not always tell that a list has closed, so a new one takes the place of one that waits.
+      answer(code, false)
+      code = SHARE + (code - SHARE + 1) % 100
       sharing = promise
       try {
         share(Uri.parse(uri), mimeType, title)
@@ -60,10 +61,7 @@ class PhoneModule : Module() {
 
     OnActivityResult { _, (requestCode) ->
       // Android can tell of the choice a moment after its list has closed.
-      if (requestCode == SHARE) Handler(Looper.getMainLooper()).postDelayed({
-        sharing?.resolve(wasChosen)
-        sharing = null
-      }, CHOICE_COMES_WITHIN)
+      Handler(Looper.getMainLooper()).postDelayed({ answer(requestCode, false) }, CHOICE_COMES_WITHIN)
     }
 
     OnCreate {
@@ -72,10 +70,18 @@ class PhoneModule : Module() {
     OnDestroy { appContext.reactContext?.unregisterReceiver(onChosen) }
   }
 
+  // The last one, until it is known whether an app was chosen, and its number, since an answer can be about one before it.
   private var sharing: Promise? = null
-  private var wasChosen = false
+  private var code = SHARE
   private val onChosen = object : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, intent: Intent) { wasChosen = true }
+    override fun onReceive(ctx: Context, intent: Intent) = answer(intent.getIntExtra(CODE, 0), true)
+  }
+
+  @Synchronized
+  private fun answer(about: Int, wasChosen: Boolean) {
+    if (about != code) return
+    sharing?.resolve(wasChosen)
+    sharing = null
   }
 
   private fun share(uri: Uri, mimeType: String, title: String) {
@@ -84,9 +90,9 @@ class PhoneModule : Module() {
     // The other app may only read what the clip names.
     send.clipData = ClipData.newRawUri(title, uri)
     val chosen = PendingIntent.getBroadcast(
-      context, 0, Intent(CHOSEN).setPackage(context.packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      context, code, Intent(CHOSEN).setPackage(context.packageName).putExtra(CODE, code), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-    appContext.throwingActivity.startActivityForResult(Intent.createChooser(send, title, chosen.intentSender), SHARE)
+    appContext.throwingActivity.startActivityForResult(Intent.createChooser(send, title, chosen.intentSender), code)
   }
 
   /** Opens the first page that this phone has. */

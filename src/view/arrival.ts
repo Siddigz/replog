@@ -91,8 +91,8 @@ export function forgetPlace(store: Store, gymId: string): Promise<void> {
 /** How long before Start the owner can have come to a gym that is not saved. */
 const NEW_PLACE_MS = 5 * MINUTE;
 
-/** A place that is none of the gyms, and when the location was asked for that was there. */
-export interface Unknown { at: number; place: Place }
+/** A place that is none of the gyms, how wrong it can be in metres, and when the location was asked for that was there. */
+export interface Unknown { at: number; place: Place; accuracy: number }
 
 /**
  * Keeps the last check that was at none of the gyms for sure, also if the reading is as wrong as it can be. One without a
@@ -109,7 +109,7 @@ export async function noteUnknown(
   if (open && askedAt > open.started_at) return last;
   if (!good || nearestGym(good, gyms, GYM_RADIUS_M + good.accuracy!) !== null) return null;
   const place = { lat: good.lat, lon: good.lon };
-  return (await noGyms(db)).some((one) => distanceM(one, place) <= GYM_RADIUS_M) ? null : { at: askedAt, place };
+  return (await noGyms(db)).some((one) => distanceM(one, place) <= GYM_RADIUS_M) ? null : { at: askedAt, place, accuracy: good.accuracy! };
 }
 
 // The places that the owner said are no gym, on this phone only.
@@ -125,11 +125,12 @@ export async function saveNoGym(db: Db, place: Place): Promise<void> {
   await db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [NO_GYMS, JSON.stringify([...await noGyms(db), place])]);
 }
 
-/** Whether a workout was started at what can be a new gym. `unknownAt` is from what `noteUnknown` kept. */
-export async function isNewPlace(store: Store, workoutId: string, unknownAt: number | null): Promise<boolean> {
+/** Whether a workout was started at what can be a new gym, by what `noteUnknown` kept. Not once a gym was saved there since. */
+export async function isNewPlace(store: Store, workoutId: string, unknown: Unknown | null): Promise<boolean> {
   const open = await store.openWorkout();
-  if (unknownAt === null || open?.id !== workoutId || isHome(open.gym_id)) return false;
-  if (unknownAt > open.started_at || unknownAt < open.started_at - NEW_PLACE_MS) return false;
+  if (unknown === null || open?.id !== workoutId || isHome(open.gym_id)) return false;
+  if (unknown.at > open.started_at || unknown.at < open.started_at - NEW_PLACE_MS) return false;
+  if (nearestGym(unknown.place, await places(store), GYM_RADIUS_M + unknown.accuracy) !== null) return false;
   // One whose place is not saved can be where the owner is.
   return open.gym_id === null || await hasPlace(store, open.gym_id);
 }
