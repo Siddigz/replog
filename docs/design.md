@@ -1,13 +1,43 @@
 # RepLog: design decisions
 
-RepLog is a personal gym app: quick to use mid-workout, works offline, and helps with going
-consistently and lifting heavier over time.
+RepLog is a personal gym app for one person: quick to use mid-workout, and it works offline. First how the main rules work, then
+what was chosen and why. The numbers are judgement calls, not measured.
+
+## Rules in short
+
+**Weight and reps.** They come from the last time with that exercise, or on that machine.
+
+- Only the first of the heaviest sets goes up: one more rep, and at the top of the range (8 to 12 at first) or 2 reps over what was
+  suggested, one step more weight from the bottom of the range. The other sets stay as they were.
+- After more than 2 weeks without the muscle, last time's numbers are repeated. After more than 4 weeks the weights are 90 %, after more than 8
+  weeks 80 % and after more than 16 weeks 70 %. On the way back, reaching the suggested reps earns a whole step each time, up to the old weight.
+- A machine without a history starts from 80 % of the weight on another machine for the same exercise.
+
+**Next exercise.** Three at a time, each with its reason, from what was done or added before and can be at this gym.
+
+- Muscles are taken in areas, each with its usual days of rest: from 4 for the chest and the back to 10 for small ones such as the neck. An
+  area scores higher the longer it rested for that, and the more often it was in the last 20 workouts.
+- Rested areas come before those trained yesterday or today, then big muscles before arms before small ones. Small ones wait until two
+  exercises were done.
+- In an area, the muscle that rested longest comes first, and its exercises of the last 60 days take turns.
+- When nothing they have done or added trains a main muscle, the last of the three is a common exercise for it, marked "New".
+
+**Arriving.** When the app opens it reads the location once and chooses the saved gym within 200 m. It never does so in the background. The
+time at the gym runs from then. A workout that is never ended closes 2 hours after its last set.
+
+**Reminders.** One a day at most: after 3 days without a workout, or when the weekly goal needs every day that is left. It comes 2 hours
+before the usual time, or the evening before when that is in the morning or not known yet. After 3 in a row without a workout it
+comes once a week.
+
+**Saving.** Every set is saved on the phone when it is logged. If two devices change the same thing, the later change will win.
+
+## Decisions
 
 | Decision | Chose | Didn't choose, and why |
 |---|---|---|
 | Platform | One Expo codebase: Android app plus a web app for iPhone | Web only: can't send reminders or beep while locked. Two native apps: twice the work |
 | iPhone | Web app for now; the same code can become an iPhone app later | iPhone app now: free installs expire after 7 days, and the paid account is US$99 a year |
-| Suggested weights | Only the heaviest set goes up; lighter after a long break | Raising every set: lighter sets are mostly warm-up. AI: simple rules are enough and work offline |
+| Suggested weights | Only the heaviest set goes up; lighter after a long break | Raising every set: lighter sets are mostly warm-up. A learned model: simple rules are enough and can be explained |
 | Pull-ups with a belt or on the assisted machine | One history, with help saved as a weight below 0 and written as "Help 50 lb" | Two exercises: the way from help to added weight would be cut in two. A column of its own: everything that compares weights would need both. An app from before this refuses a backup that holds help, so every device needs an update first |
 | Which gym | Checks location once when the app opens | Tracking in the background: more battery and permissions for little gain |
 | Asking for the location | When a gym's place is saved | When the app opens: a question before it is clear what it is for |
@@ -18,20 +48,20 @@ consistently and lifting heavier over time.
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
 | First time on a machine | A guess at 80% of the weight on a similar machine, then its own history | Empty boxes: no help. The full weight: it may be far too heavy on another model |
 | Merged machines | One points at the other, and both count as one | Moving the sets: another phone may still be logging on the old machine, and it can't be undone |
-| Reminders | Weekly goal plus days since the last workout, timed from habits | Fixed gym days: they don't suit an irregular schedule |
+| Reminders | Weekly goal plus days since the last workout, timed from habits | Fixed gym days: they do not fit weeks that differ |
 | Time at the gym | From arrival to End workout, shown live, and the same afterwards in Stats and earlier workouts | Detecting when you leave: needs background tracking |
 | Widget | One on the Android home screen | Several: the lock screen already shows the rest timer |
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
 | Overlapping saves | One at a time, in a queue | Letting them mix: a double tap could make two machines, and a failed sync could undo a logged set |
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
-| Android's own backup | Off | On: the data would also go to a Google account, outside the owner's own store |
+| Android's own backup | Off | On: the data would also go to a Google account, outside the app's own store |
 | Updates of the app | It installs new versions itself, from its releases on GitHub | A server of its own: one more thing to run. Expo's updates: they cannot change the native parts, and need a server or an account. An app store: this is for one person |
 | When an update is installed | Only after a tap on "Close and update", and never during a workout | By itself: Android closes the app for it |
 | Checking for updates | Once a day on Wi-Fi, and at once with a button | On mobile data too: a download is about 40 MB, so there it needs a tap |
 | Trust in a download | Must match the release's checksum, app and version, and Android refuses another signing key | Trusting the address alone: a download that was cut off or mixed up would only fail at the end |
 | Version numbers | One whole number, in `app.json` | A name such as 1.2.0 beside it: two numbers to keep in step |
 | Records | Separate for each machine | One for all: a big number on an easy machine hides progress on a harder one |
-| Pictures | Everkinetic's free drawings (CC BY-SA 4.0), recoloured with the main muscle in red | Own photos: not wanted in the app. Other sites' drawings: not free to use. Videos: large |
+| Pictures | Everkinetic's free drawings (CC BY-SA 4.0), recoloured with the main muscle in red | Photos: they may not match the look. Other sites' drawings: not free to use. Videos: large |
 | Look | Dark slate with gym plates as the theme | Bright or neon styles: tiring in a gym |
 | Keeping screens up to date | Each reads again after any saved change | Tracking what each change affects: more code, and easy to get wrong |
 | Screens behind another | Wait to read until they are in front again | Reading at once: it would slow down the set being logged |
@@ -42,7 +72,7 @@ consistently and lifting heavier over time.
 | Name of an earlier workout | The type that was chosen, or else what was done when that is clear | Always "Workout" without a choice: says little in a list. A name for every one: wrong on mixed days |
 | Pull days | Rear shoulders, lower back and the deadlift also count as pull | Only by main muscle: a usual pull day with face pulls or deadlifts would be called upper or full body |
 | Days on a suggestion | Since the muscles it was picked for were trained, as the reason for it | Since that exercise was done: it did not say why it was offered |
-| What to suggest | What the owner does or added, for the muscles that rested longest for what is usual | Everything the gym has: it offered exercises never done. Only days of rest: small muscles came before chest and back |
+| What to suggest | What was done or added before, for the muscles that rested longest for what is usual | Everything the gym has: it offered exercises never done. Only days of rest: small muscles came before chest and back |
 | Muscles that are due | Chosen first once past their usual days, though a card for chest, back, legs or shoulders stays above an arm | The score alone: the lower back never came up in eight weeks |
 | Something new | One of the three, whenever nothing they do trains a muscle or a part of one | A list of new exercises: more to read. Once a week: a gap would stay longer |
 | New at a gym | Also what the gym is not known to have, saying so | Only what it is known to have: machines never used there would never come up |
