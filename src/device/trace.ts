@@ -13,7 +13,13 @@ export function note(happening: Happening): void {
 }
 
 /** To call every second, so that the phone notices when the app stands still. */
-export const isAlive = (openSheets: number): void => trace?.alive(openSheets);
+export function isAlive(openSheets: number): void {
+  try {
+    trace?.alive(openSheets);
+  } catch {
+    // The app goes on without it.
+  }
+}
 
 export const readTrace = async (): Promise<string[]> => await trace?.read() ?? [];
 

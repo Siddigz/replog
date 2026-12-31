@@ -60,7 +60,7 @@ object Trace {
 
   /** After all that was noted before. */
   fun read(done: (List<String>) -> Unit) {
-    own.post { done(runCatching { lines?.read() }.getOrNull() ?: emptyList()) }
+    quietly { done(runCatching { lines?.read() }.getOrNull() ?: emptyList()) }
   }
 
   private val look = object : Runnable {
