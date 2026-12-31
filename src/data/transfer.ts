@@ -1,5 +1,5 @@
 // Writes everything the app stores to a file, reads such a file back, and merges rows from elsewhere.
-import { gymName } from '../core/home';
+import { gymName, isHome } from '../core/home';
 import { VERSION, upgrade } from './backupVersions';
 import type { Tables } from './backupVersions';
 import { insertRows } from './bulk';
@@ -212,15 +212,19 @@ export async function previewJson(db: Db, text: string): Promise<Preview> {
     const tables = readTables(text) as Record<string, Row[]>;
     for (const table of TABLES) {
       const columns = await columnsOf(tx, table);
-      const count = (what: keyof Preview) => { preview[what][table] = (preview[what][table] ?? 0) + 1; };
+      const count = (what: keyof Preview, id: string) => {
+        // Home is no gym for the owner, so it goes with the lists.
+        const as = table === 'gyms' && isHome(id) ? 'exercise_gyms' : table;
+        preview[what][as] = (preview[what][as] ?? 0) + 1;
+      };
       for (const [id, now] of after.get(table)!) {
         const old = before.get(table)!.get(id);
         const wasThere = old?.deleted === 0;
-        if (now.deleted === 0 && !wasThere) count('added');
-        else if (now.deleted === 1 && wasThere) count('deleted');
-        else if (wasThere && dataOf(old, columns) !== dataOf(now, columns)) count('updated');
+        if (now.deleted === 0 && !wasThere) count('added', id);
+        else if (now.deleted === 1 && wasThere) count('deleted', id);
+        else if (wasThere && dataOf(old, columns) !== dataOf(now, columns)) count('updated', id);
       }
-      for (const { id, deleted } of tables[table]) if (deleted === 0 && after.get(table)!.get(id)!.deleted === 1) count('stayDeleted');
+      for (const { id, deleted } of tables[table]) if (deleted === 0 && after.get(table)!.get(id)!.deleted === 1) count('stayDeleted', id);
     }
     throw undo;
   }).catch((error: unknown) => { if (error !== undo) throw error; });

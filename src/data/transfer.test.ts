@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { HOME } from '../core/home';
 import { setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
 import type { Db, SqlValue } from './db';
@@ -221,11 +222,22 @@ describe('importJson', () => {
     await newStore(other).seedLibrary();
     const before = await contents(other);
     const preview = await previewJson(other, text);
-    expect(preview).toMatchObject({ added: { workouts: 2, sets: 2, body_weights: 2, gyms: 2, machines: 3 }, deleted: {}, stayDeleted: {} });
+    expect(preview).toMatchObject({ added: { workouts: 2, sets: 2, body_weights: 2, gyms: 1, machines: 3 }, deleted: {}, stayDeleted: {} });
     expect(await contents(other)).toEqual(before);
 
     await importJson(other, text);
     expect(await previewJson(other, text)).toEqual(NO_CHANGE);
+  });
+
+  it('counts Home with the lists, as it is no gym', async () => {
+    await fill(store);
+    const gyms = (await previewJson(await emptyDb(), await exportJson(db))).added.gyms;
+    await store.put('gyms', HOME);
+    const { added } = await previewJson(await emptyDb(), await exportJson(db));
+    expect(added.gyms).toBe(gyms);
+    const only = await emptyDb();
+    await newStore(only).put('gyms', HOME);
+    expect(await previewJson(await emptyDb(), await exportJson(only))).toEqual({ ...NO_CHANGE, added: { exercise_gyms: 1 } });
   });
 
   describe('a file and what was deleted', () => {
