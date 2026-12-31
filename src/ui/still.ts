@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { note } from '../device/trace';
 
 // React Native has it, but does not say so in its types.
 declare const performance: { now(): number };
@@ -14,7 +15,13 @@ function createStill(ms: number) {
   let until = 0;
   return {
     hold: () => { until = performance.now() + ms; },
-    catcher: { onStartShouldSetResponderCapture: () => performance.now() < until },
+    catcher: {
+      onStartShouldSetResponderCapture() {
+        const isHeld = performance.now() < until;
+        if (isHeld) note({ what: 'tap', on: 'catcher' });
+        return isHeld;
+      },
+    },
   };
 }
 

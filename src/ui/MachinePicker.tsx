@@ -16,7 +16,7 @@ interface MachinePickerProps {
 
 export function MachinePicker({ exercise, machines, chosen, open, onPick, onClose }: MachinePickerProps) {
   return (
-    <Sheet title="Which machine?" subtitle={exercise} open={open} onClose={onClose}>
+    <Sheet name="which machine" title="Which machine?" subtitle={exercise} open={open} onClose={onClose}>
       <View>
         {machines.map(({ id, name, detail }) => (
           <Press key={id} onPress={() => onPick(id)} accessibilityState={{ selected: id === chosen }}>

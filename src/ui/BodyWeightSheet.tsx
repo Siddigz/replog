@@ -54,7 +54,7 @@ export function BodyWeightSheet({ open, onClose, onSaved, onFailedLate }: BodyWe
 
   // It waits for the last weight, or an empty number would show first.
   return (
-    <Sheet title="My body weight" open={open && weight !== null} onClose={onClose}>
+    <Sheet name="body weight" title="My body weight" open={open && weight !== null} onClose={onClose}>
       {weight === 'unreadable' ? (
         <>
           <Text style={styles.failed}>Your last weight could not be read.</Text>

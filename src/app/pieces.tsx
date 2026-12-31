@@ -232,7 +232,7 @@ export default function Pieces() {
         </View>
       </Screen>
 
-      <Sheet title={called('Chest press 2')} subtitle="Machine chest press at Gym A" open={sheet === 'settings'} onClose={close}>
+      <Sheet name="pieces" title={called('Chest press 2')} subtitle="Machine chest press at Gym A" open={sheet === 'settings'} onClose={close}>
         <Field label="Name on the machine" value={name} onChange={setName} />
         <Field label="Note" value={note} onChange={setNote} multiline />
         <StepRow title="Rest" value={`${rest} s`} onLess={() => setRest(rest - 15)} onMore={() => setRest(rest + 15)} />
@@ -240,10 +240,10 @@ export default function Pieces() {
         <Row title="Show plates to load" right={<Switch label="Show plates to load" on={on} onChange={setOn} />} />
         <Row title="Not at this gym" onPress={none} />
       </Sheet>
-      <Sheet title={called('Bench press')} subtitle="Chest, also triceps and shoulders" open={sheet === 'pictures'} onClose={close}>
+      <Sheet name="pieces" title={called('Bench press')} subtitle="Chest, also triceps and shoulders" open={sheet === 'pictures'} onClose={close}>
         <Picture exerciseId={BENCH} />
       </Sheet>
-      <Sheet title="Same machine as at Gym B?" open={sheet === 'question'} onClose={close}>
+      <Sheet name="pieces" title="Same machine as at Gym B?" open={sheet === 'question'} onClose={close}>
         <View style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 10 }}>
             <Thumb exerciseId="Seated_Leg_Curl" width={110} height={100} />

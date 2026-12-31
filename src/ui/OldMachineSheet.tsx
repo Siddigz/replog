@@ -55,6 +55,7 @@ export function OldMachineSheet({ exerciseId, setId, machines, open, onJoined, o
   const single = machines.length === 1;
   return (
     <Sheet
+      name="old machine"
       title={single ? `Is this your ${first.name} from FitNotes?` : 'Is this one of your machines from FitNotes?'}
       open={open} onClose={close}
     >

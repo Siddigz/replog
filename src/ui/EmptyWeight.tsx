@@ -28,7 +28,7 @@ interface EarlierWeightsProps {
 /** Whether the sets that are there already include what the machine weighs with no plates on. */
 export function EarlierWeights({ name, weight, open, failed, onAnswer, onClose }: EarlierWeightsProps) {
   return (
-    <Sheet title="Did your earlier weights include it?" subtitle={`${name}, ${weight} with no plates on`} open={open} onClose={onClose}>
+    <Sheet name="earlier weights" title="Did your earlier weights include it?" subtitle={`${name}, ${weight} with no plates on`} open={open} onClose={onClose}>
       {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
       <View style={styles.answers}>
         <Button kind="main" text="Yes" onPress={() => onAnswer(true)} />
@@ -54,7 +54,7 @@ export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier,
     );
   }
   return (
-    <Sheet title={canSetBar ? 'Weight of the bar' : 'Weight with no plates on'} subtitle={title} open={open} onClose={onClose}>
+    <Sheet name="empty weight" title={canSetBar ? 'Weight of the bar' : 'Weight with no plates on'} subtitle={title} open={open} onClose={onClose}>
       <View style={styles.number}>
         <Stepper label="Weight" unit={unit} value={value} step={(unit === 'lb' ? 5 : 2.5) / (canSetBar ? 5 : 1)} min={0} onChange={(next) => setValue(next ?? 0)} />
       </View>

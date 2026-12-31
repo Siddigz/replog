@@ -17,7 +17,7 @@ interface ExerciseChoiceSheetProps {
 /** Whose progress to show. */
 export function ExerciseChoiceSheet({ exercises, chosen, open, onChoose, onClose }: ExerciseChoiceSheetProps) {
   return (
-    <Sheet title="Which exercise?" subtitle="What you did last comes first" open={open} onClose={onClose}>
+    <Sheet name="exercise choice" title="Which exercise?" subtitle="What you did last comes first" open={open} onClose={onClose}>
       <View>
         {exercises.map(({ exerciseId, machineId, title, detail }) => {
           const selected = exerciseId === chosen?.exerciseId && machineId === chosen.machineId;

@@ -44,7 +44,7 @@ export function OwnExerciseSheet({ exerciseId, start, sets, open, onClose, onSav
 
   if (isDeleting) {
     return (
-      <Sheet title={`Delete ${start.name}?`} open={open} onClose={close}>
+      <Sheet name="delete exercise" title={`Delete ${start.name}?`} open={open} onClose={close}>
         <Text>Its {sets === 1 ? 'set stays' : `${sets} sets stay`} in your workouts, but you can no longer see its history here.</Text>
         <View style={styles.answers}>
           {failed && <Text>That was not deleted. Try again.</Text>}
@@ -62,7 +62,7 @@ export function OwnExerciseSheet({ exerciseId, start, sets, open, onClose, onSav
     );
   }
   return (
-    <Sheet title="Your exercise" subtitle={start.name} open={open} onClose={close}>
+    <Sheet name="own exercise" title="Your exercise" subtitle={start.name} open={open} onClose={close}>
       {/* Save too, or it could come under the second tap of a double one. */}
       <View {...still.catcher}>
         <Field label="Name" value={name} onChange={setName} />
