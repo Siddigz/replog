@@ -2,7 +2,7 @@
 import { repLogName } from '../core/names';
 import type { Kind, Muscle } from '../core/types';
 import type { Store } from '../data/store';
-import { plain } from './names';
+import { cleanName, plain } from './names';
 import { Refused } from './refused';
 
 interface Own { id: string; name: string; kind: Kind; custom: number }
@@ -14,7 +14,7 @@ export function changeExercise(store: Store, id: string, { name, muscles }: { na
     const exercise = exercises.find((one) => one.id === id);
     if (!exercise) throw new Error('This exercise was deleted');
     if (muscles && exercise.custom === 0) throw new Error('An exercise of the library keeps its muscles');
-    const wanted = name === undefined ? undefined : name.trim() || (repLogName(id) ?? '');
+    const wanted = name === undefined ? undefined : cleanName(name) || (repLogName(id) ?? '');
     if (wanted === '') throw new Refused('An exercise needs a name');
     if (muscles?.length === 0) throw new Refused('An exercise needs a main muscle');
     // Saved without a change, one of the library still gets its corrections.
