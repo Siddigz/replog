@@ -24,7 +24,7 @@ pictures is made up.
       Three exercises to do next, going by how long each muscle rested. Push, Pull, Legs and more narrow them down.
     </td>
     <td width="33%" valign="top">
-      <img src="docs/images/log.webp" width="270" alt="After a set: a trophy beside 125 times 12, the next set filled in, and 83 seconds of rest left"><br>
+      <img src="docs/images/log.webp" width="270" alt="After a set: a trophy beside 125 times 12, the next set filled in, and 84 seconds of rest left"><br>
       <b>One tap for a set</b><br>
       Weight and reps are filled in, going by last time. Then the rest timer runs. A new record gets a trophy.
     </td>
