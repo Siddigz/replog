@@ -5,6 +5,7 @@ import { GYM_RADIUS_M, distanceM, isNewArrival, nearestGym } from '../core/visit
 import type { Place } from '../core/visits';
 import type { Db } from '../data/db';
 import type { Store } from '../data/store';
+import { setGym } from './gyms';
 import { closeStaleWorkouts } from './openWorkout';
 import { settings } from './settings';
 
@@ -23,7 +24,6 @@ const SAVED_M = 100;
 
 /** How long before Start a place chosen by hand is for that workout. */
 const BY_HAND_MS = 5 * MINUTE;
-const SAME_MOMENT_MS = 1000;
 
 const isGood = ({ accuracy, at }: Reading, limitM: number, now: number): boolean =>
   accuracy !== null && accuracy <= limitM && now - at <= OLD_MS;
@@ -50,10 +50,10 @@ export const hasPlace = async (store: Store, gymId: string): Promise<boolean> =>
  * is chosen by the first reading there after the workout. Gives whether the arrival is new.
  */
 async function noteArrival(store: Store, gymId: string, askedAt: number, now: number): Promise<boolean> {
-  const last = (await store.list<{ gym_id: string; arrived_at: number; updated_at: number }>('visits'))
+  const last = (await store.list<{ gym_id: string; arrived_at: number }>('visits'))
     .filter(({ arrived_at: time }) => time <= now)
-    .reduce<{ gymId: string; at: number; savedAt: number } | null>((latest, { gym_id: id, arrived_at: time, updated_at: savedAt }) => (
-      latest && latest.at > time ? latest : { gymId: id, at: time, savedAt }), null);
+    .reduce<{ gymId: string; at: number } | null>((latest, { gym_id: id, arrived_at: time }) => (
+      latest && latest.at > time ? latest : { gymId: id, at: time }), null);
   const isNew = isNewArrival(last, gymId, now);
   if (isNew) await store.put('visits', { gym_id: gymId, arrived_at: askedAt });
 
@@ -63,12 +63,11 @@ async function noteArrival(store: Store, gymId: string, askedAt: number, now: nu
   if (chosenAt >= arrivedAt) return isNew;
   const open = await store.openWorkout();
   if (open) {
-    // An arrival chooses its gym at the moment it is saved.
-    const isByHand = !last || Math.abs(chosenAt - last.savedAt) >= SAME_MOMENT_MS;
-    if (open.last_set_at !== null || (isByHand && chosenAt >= open.started_at - BY_HAND_MS)) return isNew;
+    const isByHand = await settings(store).get('gymByHand') && chosenAt >= open.started_at - BY_HAND_MS;
+    if (open.last_set_at !== null || isByHand) return isNew;
     if (open.gym_id !== gymId) await store.moveWorkout(open.id, gymId);
   }
-  await settings(store).set('gymId', gymId);
+  await setGym(store, gymId, 'location');
   return isNew;
 }
 

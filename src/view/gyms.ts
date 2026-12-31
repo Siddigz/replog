@@ -63,12 +63,18 @@ export const noGymText = (hasGyms: boolean, why: string): string => `${hasGyms ?
 /** A workout that went along to another place, and which place was chosen before. */
 export interface Moved { workoutId: string; from: string | null; to: string; chosen: string | null }
 
+/** Notes which gym is chosen, and whether the owner did that or a location. */
+export async function setGym(store: Store, gymId: string | null, by: 'hand' | 'location'): Promise<void> {
+  await settings(store).set('gymId', gymId);
+  await settings(store).set('gymByHand', by === 'hand');
+}
+
 /** Sets where the owner is, and makes Home the first time. A workout in progress moves along whole: it was started with the wrong gym, or without one. Gives what moved, for an Undo. */
 export function chooseGym(store: Store, gymId: string, now: number): Promise<Moved | null> {
   return store.transaction(async (inside) => {
     if (isHome(gymId) && !await inside.get('gyms', gymId)) await inside.put('gyms', HOME);
     const chosen = await settings(inside).get('gymId');
-    await settings(inside).set('gymId', gymId);
+    await setGym(inside, gymId, 'hand');
     // One left open hours ago was at the gym it says.
     await closeStaleWorkouts(inside, now);
     const open = await inside.openWorkout();
@@ -85,7 +91,7 @@ export function chooseGym(store: Store, gymId: string, now: number): Promise<Mov
 export function undoMove(store: Store, { workoutId, from, to, chosen }: Moved, now: number): Promise<void> {
   return store.transaction(async (inside) => {
     if ((await stillOpen(inside, workoutId, now))?.gym_id !== to) return;
-    await settings(inside).set('gymId', chosen);
+    await setGym(inside, chosen, 'hand');
     await inside.moveWorkout(workoutId, from);
   });
 }
