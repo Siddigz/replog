@@ -176,7 +176,7 @@ export function ExerciseSettingsSheet(
   if (page === 'own') {
     return (
       <OwnExerciseSheet
-        exerciseId={exerciseId} start={{ name: shown.exerciseName, muscles: shown.muscles }} own={shown.own} repLogName={shown.repLogName} sets={shown.sets} open={open}
+        exerciseId={exerciseId} start={{ name: shown.exerciseName, muscles: shown.muscles }} own={shown.own} sets={shown.sets} open={open}
         onClose={onClose} onSaved={onClose}
         onDeleted={() => onDone({ text: `${shown.exerciseName} deleted`, undo: () => bringBackExercise(app.store, exerciseId) }, true)}
       />

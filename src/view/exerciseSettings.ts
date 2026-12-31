@@ -22,8 +22,6 @@ export interface SettingsOf { exerciseId: string; machineId: string | null; gymI
 
 export interface ExerciseSettings {
   exerciseName: string;
-  /** What RepLog calls it. Null for one that has that name, or that the owner added. */
-  repLogName: string | null;
   gymName: string | null;
   onMachine: boolean;
   /** On the machine. Null when it has none yet, or for an exercise without machines. */
@@ -105,11 +103,10 @@ async function readCurrent(store: Store, { exerciseId, machineId: given, gymId }
   // It is read as if plates were shown, to know the empty weight before they are.
   const setup = setupFor({ ...exercise, plates: 1 }, machine && { ...machine, plates: 1 }, unit);
   const { kind, measure } = exercise;
-  const original = repLogName(exerciseId);
   return {
     exercise, machine, loaded,
     view: {
-      exerciseName: exercise.name, repLogName: original === exercise.name ? null : original, gymName: gym && gymName(gym), onMachine, name: machine?.name ?? null, note: machine?.note ?? exercise.note ?? '', measure,
+      exerciseName: exercise.name, gymName: gym && gymName(gym), onMachine, name: machine?.name ?? null, note: machine?.note ?? exercise.note ?? '', measure,
       rest: await ownRest(store, exerciseId) ?? usualRest, usualRest, reps: { min: exercise.rep_min, max: exercise.rep_max },
       unit: setup.unit, step: setup.step, plates: (machine?.plates ?? exercise.plates) === 1, emptyWeight: setup.emptyWeight ?? 0,
       canSetBar: canSetBar(exercise),

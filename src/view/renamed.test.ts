@@ -9,7 +9,7 @@ import { find } from './find';
 import { addMachine, closestTypes, machineTypes, readGym, readLabelFor } from './gymList';
 import { addGym } from './gyms';
 import { startWorkout } from './home';
-import { bringBackExercise, changeExercise, deleteExercise } from './ownExercise';
+import { bringBackExercise, changeExercise, deleteExercise, nameToOffer } from './ownExercise';
 import { readDay, readPast } from './past';
 import { Refused } from './refused';
 import { importReviewed, nothingYet, readLibrary, reviewOf, searchLibrary } from './review';
@@ -42,16 +42,21 @@ beforeEach(async () => {
 });
 
 describe('the name', () => {
-  it('can be changed, with what RepLog calls it beside it', async () => {
-    expect(await settings(BENCH)).toMatchObject({ exerciseName: 'Barbell Bench Press', repLogName: null });
+  it('can be changed', async () => {
     await rename(BENCH, ' Flat Bench ');
-    expect(await settings(BENCH)).toMatchObject({ exerciseName: 'Flat Bench', repLogName: 'Barbell Bench Press', own: false });
+    expect(await settings(BENCH)).toMatchObject({ exerciseName: 'Flat Bench', own: false });
   });
 
   it.each(['', '  ', '\u200b', ' \u2060\n'])('goes back to RepLog’s when it is emptied: %j', async (empty) => {
     await rename(BENCH, 'Flat Bench');
     await rename(BENCH, empty);
-    expect(await settings(BENCH)).toMatchObject({ exerciseName: 'Barbell Bench Press', repLogName: null });
+    expect(await settings(BENCH)).toMatchObject({ exerciseName: 'Barbell Bench Press' });
+  });
+
+  it('is offered as RepLog has it while something else is typed', () => {
+    for (const typed of ['', 'Barbell Bench', 'barbell bench press']) expect(nameToOffer(BENCH, typed)).toBe('Barbell Bench Press');
+    for (const typed of ['Barbell Bench Press', ' Barbell  Bench Press ']) expect(nameToOffer(BENCH, typed)).toBeNull();
+    expect(nameToOffer('mine', '')).toBeNull();
   });
 
   it('that did not change is no change, so that corrections still come', async () => {
