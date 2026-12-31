@@ -1,131 +1,161 @@
 # RepLog
 
-A personal gym app for logging workouts. It is in development: workouts can be logged in the Android app,
-exercises can be found, added and set up, each gym has a list of its machines, and Home has what is done without a gym.
-It beeps when a rest is over and can remind you to go. Stats has charts and every earlier workout, whose sets can be
-corrected. Everything can be exported, restored, and imported from FitNotes. The online backup comes next.
+An Android app for logging gym workouts. It suggests the next exercise, weight and reps, and says why.
 
-## Tests
+<table>
+  <tr>
+    <td><img src="docs/images/home.webp" width="220" alt="First screen: 2 days since the last workout, 2 of 3 workouts this week as plates on a bar, the last 12 weeks, and a large Start workout button"></td>
+    <td><img src="docs/images/workout.webp" width="220" alt="A workout: days rested for five muscle groups, and three exercises to do next, each with its reason"></td>
+    <td><img src="docs/images/exercise.webp" width="220" alt="Bench press: last time beside today, plates on the bar, weight and reps, and a large Log set button"></td>
+    <td><img src="docs/images/stats.webp" width="220" alt="Stats: workouts this year, usual length, the last 12 weeks and the progress on the bench press"></td>
+  </tr>
+</table>
 
-The tests and scripts need Node 26 or later.
+It is a personal project, made for one person: there are no accounts and no other users. It is still in development. All data in the
+pictures is made up.
+
+## What it does
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <img src="docs/images/next.webp" width="270" alt="Do next, for any muscle: Barbell Bench Press, chest, 4 days ago. Barbell Squat, legs, 3 days ago. Low Row, middle back, 8 days ago"><br>
+      <b>Suggestions, with the reason</b><br>
+      Three exercises to do next, going by how long each muscle rested. Push, Pull, Legs and more narrow them down.
+    </td>
+    <td width="33%" valign="top">
+      <img src="docs/images/log.webp" width="270" alt="After a set: a trophy beside 125 times 12, the next set filled in, and 83 seconds of rest left"><br>
+      <b>One tap for a set</b><br>
+      Weight and reps are filled in, going by last time. Then the rest timer runs. A new record gets a trophy.
+    </td>
+    <td width="33%" valign="top">
+      <img src="docs/images/lock.webp" width="270" alt="Lock screen with a notification: the rest that is left, and the next set, 115 pounds times 6"><br>
+      <b>Rest timer on the lock screen</b><br>
+      It counts down there and shows the next set. The beep sounds over music, also with the phone locked.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="docs/images/progress.webp" width="270" alt="Charts of the progress on the bench press, the workouts each week and the usual days"><br>
+      <b>Stats</b><br>
+      Progress on each exercise, workouts each week, usual days and times, body weight, and every earlier workout.
+    </td>
+    <td valign="top">
+      <img src="docs/images/rested.webp" width="270" alt="Arms opened from the days rested: biceps 2 days ago, triceps 4 days ago"><br>
+      <b>Days rested</b><br>
+      Five muscle groups, the longest rested first. A tap on one shows when each of its muscles was last trained.
+    </td>
+    <td valign="top">
+      <img src="docs/images/plates.webp" width="270" alt="A bar with a plate of 35 and one of 5 pounds on each side, above a weight of 125 pounds"><br>
+      <b>Plates on the bar</b><br>
+      Shows which plates go on each side. For a barbell it only suggests weights that the plates can make.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="docs/images/gym.webp" width="270" alt="The list of machines at Gym A, each with a drawing and a tick"><br>
+      <b>The machines of each gym</b><br>
+      The app can choose the gym by location when it opens. Each machine has its own history, since the same weight feels different on another one.
+    </td>
+    <td valign="top">
+      <img src="docs/images/label.webp" width="270" alt="Adding a machine: the name Incline Chest Press read from a photo, with likely types under it"><br>
+      <b>Reading a label (a trial)</b><br>
+      Reads the name of a machine from a photo of its label, on the phone itself. The photo is not kept.
+    </td>
+    <td valign="top">
+      <img src="docs/images/import.webp" width="270" alt="Looking through a FitNotes import: each exercise with what it becomes"><br>
+      <b>Import from FitNotes (temporary)</b><br>
+      Shows what each exercise becomes before anything is saved. It is used once and then taken out of the app.
+    </td>
+  </tr>
+</table>
+
+**Everything is on the phone and works offline.** Each set is saved the moment it is logged. The app goes online only to look for a new
+version of itself, and sends nothing about you or your workouts. The location is read only while the app is open, and only once you have saved where a
+gym is. Everything can be exported to a file and restored from it.
+
+**Not there yet:** the online backup is written and tested, but it is not online and the app does not use it. A widget for the home screen
+is planned.
+
+## How a suggestion is chosen
+
+This is for a day without a focus such as Push. The [design decisions](docs/design.md#rules-in-short) have more on the rules.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 380, "rankSpacing": 28, "nodeSpacing": 30}}}%%
+flowchart TD
+  A["What you did or added before, and this gym has or may have"] --> B["Score each muscle area: days rested against<br>its usual days, and how often you train it"]
+  B --> C["Rested areas first: big muscles, then arms, then small ones"]
+  C --> D["In an area: the muscle that rested longest,<br>and its exercises take turns"]
+  D --> E{{"Is a main muscle never trained?"}}
+  E -- "Yes" --> F["Two of these, and a common one marked New"]
+  E -- "No" --> G["Three of these, each with its reason"]
+```
+
+The weight and reps come from the last time with that exercise. Only the heaviest set goes up:
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 380, "rankSpacing": 28, "nodeSpacing": 30}}}%%
+flowchart TD
+  A["The heaviest set of last time"] --> B{{"How long without this muscle?"}}
+  B -- "Up to 2 weeks" --> C{{"Top of the rep range,<br>or 2 more than suggested?"}}
+  B -- "2 to 4 weeks" --> D["The same again"]
+  B -- "Over 4 weeks" --> E["70 to 90 % of the weight,<br>then back up in whole steps"]
+  C -- "No" --> F["One more rep"]
+  C -- "Yes" --> G["One step more weight"]
+```
+
+## How it is built
+
+One Expo project in strict TypeScript, with React Native for the screens and SQLite for the data. What has to go on while the app is closed,
+such as the rest timer, is written in Kotlin.
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 380, "rankSpacing": 28, "nodeSpacing": 30}}}%%
+flowchart TD
+  ui["Screens<br>src/app, src/ui"] --> view["What each screen shows<br>src/view"]
+  ui --> device["What only a phone can do<br>src/device"]
+  view --> core["The rules<br>src/core"]
+  view --> data["Saving and files<br>src/data"]
+  data --> core
+  data --> db[("SQLite<br>on the phone")]
+  device --> kotlin["Kotlin: rest, reminders,<br>labels, updates<br>modules"]
+  data -. "not online yet" .-> server["Online backup<br>server"]
+```
+
+- **Rules apart from screens.** `src/core` and `src/view` use no React and no Expo, so they are tested in Node, with a real SQLite database.
+- **Simulated training.** Tests play through eight weeks at the gym, take the suggestions, and check that every main muscle has its turn.
+- **Random walks.** Made-up phones change things in random order, lose requests and replies, and sync with the real server code. In the end they
+  must all be equal.
+- **Licences are checked in the build.** It stops when the app contains a library that is not in its list of licences.
+
+The [design decisions](docs/design.md) say what was chosen, what was not, and why.
+
+## Install
+
+It needs Android 14 or later and a 64-bit ARM phone, which most are. Download `RepLog.apk` from the
+[releases page](https://github.com/Siddigz/replog/releases) and open it. Android asks to allow installing from there. Updates come from the
+same page: the app looks for one once a day on Wi-Fi, and installs it only after a tap.
+
+## Build and test
+
+The tests need Node 26 or later. The app also needs Java 17 and the Android SDK.
 
 ```sh
 npm install
 npm test
 npm run typecheck
-```
-
-The tests of the online backup run the real server code on this machine, without a Cloudflare account.
-Random ones print a seed when they fail, which repeats that run alone:
-
-```sh
-SEED=17 npx vitest run src/sync.walks.test.ts -t random
-```
-
-## Android app
-
-Building needs Java 17 and the Android SDK. This makes `RepLog.apk`, for Android 14 and later:
-
-```sh
 npm run apk
 ```
 
-The first build makes a signing key in `keys/`, which git ignores. Keep a copy: without it, a new version cannot be
-installed over the old one.
+[More on building](docs/building.md): the signing key, releases, licences, and rebuilding the exercise library and its pictures.
 
-The app asks for the location the first time you save where a gym is. It then chooses that gym when you open the app
-there. The location is only read while the app is open.
+## Credits
 
-### Releases
-
-The app looks for a newer version among the [releases](https://github.com/Siddigz/replog/releases) of this repository:
-once a day on Wi-Fi, and when "Check for updates" is pressed in Settings. It installs one only after "Close and update".
-The repository has to be public for that. To make a release:
-
-1. Raise `versionCode` in `app.json`. It is the only version number, and version 4 becomes the release `v4`.
-2. Commit and push.
-3. Try it. This runs the tests, builds and signs the APK, compares its signing key with that of the last release, installs it
-   over the last release on an emulator, and shows what it would publish. It needs the
-   [GitHub command line](https://cli.github.com), signed in, and the emulator `replog` in `.android-home/avd`, which is for tests
-   only: RepLog and its data are removed from it.
-
-   ```sh
-   npm run release -- "What changed, as the app will show it"
-   ```
-
-4. Run it again with `--publish` at the end.
-
-A phone never goes back to an older version, so a broken release is fixed by a newer one.
-
-In a development build (`npx expo start`), the address `replog://pieces` shows every building block of the screens at
-once. A release build leaves that screen out.
-
-The rest timer and the reminders go on while the app is closed or the phone is locked. That part is written in Kotlin,
-in `modules/rest`. It shows and times what the app gives it; the rules and texts are in `src/view`.
-`scripts/test-android.sh` tests its own few rules without a phone, once `npm run apk` has run.
-
-The fonts are [Barlow](https://github.com/jpt/barlow), under the [SIL Open Font License](assets/fonts/OFL.txt).
-
-## Licences of what the app contains
-
-The app lists the licence of every library in it, under Settings, Credits. The list is `src/library/licences.json`, and
-`npm run apk` compares it with what the build really contains:
-
-- **The list changed:** the build writes the new one and stops. Look at the difference, commit it and build again.
-- **A native library is unknown:** the build stops and names it. Add it to `scripts/nativeLicences.ts`, with the licence
-  from its POM, and its text to `scripts/licences/` if it has one of its own.
-- **A licence is new:** the build stops and names it. Read it, then add it to `ACCEPTED` in `scripts/licenceRules.ts`.
-
-## Reading labels
-
-As a trial, the name of a machine can be read from a photo of its label, on the phone itself. The photo is deleted before
-it is read. It uses the models of [PP-OCRv6](https://github.com/PaddlePaddle/PaddleOCR) (Apache License 2.0) on
-[ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT). [How it works and how to take it out](modules/labels/README.md).
-
-## Online backup
-
-Changes are saved on the device first and then sent to a Cloudflare Worker with a D1 database, in `server/`.
-It is not online yet. [How it works and how to set it up](docs/backup.md).
-
-## Exercise library
-
-The bundled exercises come from [free-exercise-db](https://github.com/yuhonas/free-exercise-db),
-which is in the public domain. `src/library/picks.json` lists the ones included, most common first,
-with any clearer names. An exercise that the source lacks is written there in full.
-`src/library/parts.json` says which part of the chest or the shoulders an exercise works, for the suggestions.
-
-To rebuild `src/library/exercises.json` after changing the picks, download the source's
-`dist/exercises.json` and run:
-
-```sh
-node scripts/build-library.ts path/to/exercises.json
-```
-
-## Exercise pictures
-
-The drawings come from [Everkinetic](https://github.com/everkinetic/data) and are shared under
-[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). They were recoloured for the dark
-screens, with the main muscle in red. `src/library/pictures.json` says which drawing each exercise
-uses, where the red goes, which gaps are see-through, whether lists show the end position, and which part of it
-(`crop`) where the one chosen around the red is not clear.
-Exercises that the source has no drawing for show their equipment, drawn in
-`scripts/build-pictures.ts`. So do exercises added in the app.
-
-To rebuild `assets/exercises/` and `src/ui/pictures.ts` after changing it, run this with a folder
-outside the project. The original drawings are downloaded there if they are missing:
-
-```sh
-node scripts/build-pictures.ts path/to/drawings
-```
-
-## FitNotes import
-
-In the app: Settings, "Import a file". Every exercise is shown with what it becomes before anything is saved, and the
-whole import can be taken back in Settings.
-
-To see what a FitNotes backup would import and how its exercise names match the library, without
-saving anything:
-
-```sh
-node scripts/try-fitnotes.ts path/to/backup.fitnotes
-```
+- The drawings of the exercises, also in the pictures above, are from [Everkinetic](https://github.com/everkinetic/data), under
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). They were recoloured, with the main muscle in red, and
+  [keep that licence](assets/exercises/LICENSE.md).
+- The exercises are from [free-exercise-db](https://github.com/yuhonas/free-exercise-db), which is in the public domain.
+- The fonts are [Barlow](https://github.com/jpt/barlow), under the [SIL Open Font License](assets/fonts/OFL.txt).
+- Labels are read with the models of [PP-OCRv6](https://github.com/PaddlePaddle/PaddleOCR) (Apache License 2.0) on
+  [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT).
