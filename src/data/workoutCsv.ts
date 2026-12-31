@@ -1,6 +1,6 @@
 // Reads the CSV files of Strong and Hevy into what the import from FitNotes takes. What a file says in a way that is not known
 // is refused or named, and never guessed.
-import { daysBetween, isLocalDate } from '../core/dates';
+import { addDays, isLocalDate } from '../core/dates';
 import type { LocalDate } from '../core/types';
 import { convert } from '../core/units';
 import type { Db } from './db';
@@ -252,39 +252,58 @@ export const inUnit = (data: FitnotesData, unit: 'lb' | 'kg'): FitnotesData => (
 
 const MOST_MINUTES = 26 * 60; // between the clocks of two places
 const STEP_MINUTES = 15; // no two clocks differ by less
+const SUMMER_MINUTES = 60; // by which that difference changes over the year, to both sides
+const DAYS = 10; // are enough to tell
 
 /**
  * Neither app says in which time zone it writes when a workout began. If it is that of the phone at the export, a file made
- * after a trip has every start moved, and so other ids, and each set would come in again. Refuses such a file. A set
- * is the same when its id comes out of another clock, and nothing in the file has the ids of that day here.
+ * after a trip has every start moved, and so other ids, and each set would come in again. Refuses such a file: most of the
+ * days imported here that it spans are not in it, and most of those are when the clock is moved. `makeId` is there to count.
  */
-export async function checkClock(db: Db, data: FitnotesData): Promise<void> {
-  if (data.from === undefined) return;
+export async function checkClock(db: Db, data: FitnotesData, makeId = idOf): Promise<void> {
+  if (data.from === undefined || data.sets.length === 0) return;
   const idStart = `fn-set-${data.from}-`;
-  const inFile = new Set(data.sets.map(({ id }) => `${idStart}${id}`));
-  const days = new Map<string, string[]>();
-  for (const { id, workout_id: workoutId } of await db.all<{ id: string; workout_id: string }>(
-    'SELECT id, workout_id FROM sets WHERE id GLOB ?', [`${idStart}*`])) days.set(workoutId, [...days.get(workoutId) ?? [], id]);
-  const missing = new Set<string>();
-  const dates: LocalDate[] = [];
-  for (const [workoutId, ids] of days) {
-    if (ids.some((id) => inFile.has(id))) continue;
-    for (const id of ids) missing.add(id);
-    dates.push(workoutId.slice(-10));
-  }
-  if (missing.size === 0) return;
-
+  const inFile = new Set<string>();
   const names = new Map(data.exercises.map(({ id, name }) => [id, name]));
-  const isMoved = ({ exerciseId, date, start }: FitnotesData['sets'][number]): boolean => {
-    if (!start || !dates.some((other) => Math.abs(daysBetween(date, other)) <= 2)) return false;
-    const at = Date.parse(`${date}T${start.time}:00Z`);
-    for (let minutes = -MOST_MINUTES; minutes <= MOST_MINUTES; minutes += STEP_MINUTES) {
-      const moved = new Date(at + minutes * 60_000).toISOString();
-      if (missing.has(`${idStart}${idOf(moved.slice(0, 10), moved.slice(11, 16), names.get(exerciseId)!, start.number)}`)) return true;
+  // The first set of each exercise in each workout is enough. One that cannot be kept never came here.
+  const starts = new Map<LocalDate, Map<string, { at: number; name: string; number: number }>>();
+  for (const { id, exerciseId, date, reps, seconds, start } of data.sets) {
+    inFile.add(`${idStart}${id}`);
+    if (!start || (reps === null && seconds === null)) continue;
+    if (!starts.has(date)) starts.set(date, new Map());
+    const key = `${start.time} ${exerciseId}`;
+    if (!starts.get(date)!.has(key)) starts.get(date)!.set(key, { at: Date.parse(`${date}T${start.time}:00Z`), name: names.get(exerciseId)!, number: start.number });
+  }
+
+  const dates = [...new Set(data.sets.map(({ date }) => date))].sort();
+  const here = new Map<LocalDate, Set<string>>();
+  for (const { id, workout_id: workoutId } of await db.all<{ id: string; workout_id: string }>(
+    'SELECT id, workout_id FROM sets WHERE id GLOB ?', [`${idStart}*`])) {
+    const date = workoutId.slice(-10);
+    if (date < dates[0] || date > dates.at(-1)! || !isLocalDate(date)) continue;
+    if (!here.has(date)) here.set(date, new Set());
+    here.get(date)!.add(id);
+  }
+  const missing = [...here.keys()].filter((date) => ![...here.get(date)!].some((id) => inFile.has(id))).sort();
+  if (missing.length * 2 <= here.size) return;
+
+  // From all over the time that the file spans.
+  const looked = missing.filter((_, i) => i % Math.ceil(missing.length / DAYS) === 0);
+  const movesOf = (date: LocalDate): number[] => {
+    const moves = new Set<number>();
+    for (let away = -2; away <= 2; away++) {
+      for (const { at, name, number } of starts.get(addDays(date, away))?.values() ?? []) {
+        for (let minutes = -MOST_MINUTES; minutes <= MOST_MINUTES; minutes += STEP_MINUTES) {
+          const moved = new Date(at + minutes * 60_000).toISOString();
+          if (moved.startsWith(date) && here.get(date)!.has(`${idStart}${makeId(date, moved.slice(11, 16), name, number)}`)) moves.add(minutes);
+        }
+      }
     }
-    return false;
+    return [...moves];
   };
-  if (!data.sets.some(isMoved)) return;
+  const moves = looked.map(movesOf);
+  const isMoved = moves.flat().some((by) => moves.filter((day) => day.some((one) => Math.abs(one - by) <= SUMMER_MINUTES)).length * 2 > looked.length);
+  if (!isMoved) return;
   const isSent = (await readImported(db))?.isSent;
   throw new NotFitnotesError('The workouts in this file are here already, at another time of day. That can come from a trip to another time zone. '
     + `They would come in twice${isSent ? ', and the online backup has the earlier import, so it can’t be taken back.' : '. To use this file, remove the import first.'}`);

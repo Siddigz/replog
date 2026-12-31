@@ -223,6 +223,47 @@ describe('importing them', () => {
       await checkClock(db, { ...read(moved(1)), from: 'strong' });
       await checkClock(db, { ...read(moved(1)), from: undefined });
     });
+
+    // A workout a day at 07:00, from January 1 to June 30, over the change to summer time.
+    interface Workout { day: number; hour: number; minute?: number }
+    const daily: Workout[] = Array.from({ length: 180 }, (_, day) => ({ day, hour: 7 }));
+    const fileOf = (workouts: Workout[], exercises = ['Bench Press (Barbell)', 'Leg Press'], sets = 1) => read([HEVY_HEAD, ...workouts.flatMap(({ day, hour, minute = 0 }) => {
+      const start = new Date(Date.UTC(2026, 0, 1 + day, hour, minute));
+      const text = `${start.getUTCDate()} ${start.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' })} 2026, ${start.toISOString().slice(11, 16)}`;
+      return exercises.flatMap((name) => Array.from({ length: sets }, (_, i) => `"Day","${text}","${text}","","${name}",,"",${i},"normal",60,8,,,`));
+    })].join('\n'));
+
+    it.each<[string, Workout[]]>([
+      ['one workout deleted there', daily.filter(({ day }) => day !== 20)],
+      ['one start corrected by an hour', daily.map((one) => (one.day === 20 ? { ...one, hour: 8 } : one))],
+      ['one moved to the next day', daily.filter(({ day }) => day !== 21).map((one) => (one.day === 20 ? { ...one, day: 21 } : one))],
+      ['only the newer days', Array.from({ length: 30 }, (_, i) => ({ day: 180 + i, hour: 7 }))],
+      ['the last days and newer ones', Array.from({ length: 30 }, (_, i) => ({ day: 175 + i, hour: 7 }))],
+    ])('takes a file with %s from someone who trains every day at the same time', async (_, workouts) => {
+      await bring(fileOf(daily));
+      await checkClock(db, fileOf(workouts));
+    });
+
+    it.each([6, -5, 9.5, 17])('refuses a file made after a real trip, with new workouts and other summer times: %d h', async (hours) => {
+      await bring(fileOf(daily));
+      const later = [...daily, { day: 180, hour: 7 }, { day: 181, hour: 7 }]
+        .map(({ day, hour }) => ({ day, hour: Math.floor(hours) + hour + (day > 80 ? 1 : 0) + (day > 95 ? 1 : 0), minute: (hours % 1) * 60 }));
+      await expect(checkClock(db, fileOf(later))).rejects.toThrow(NotFitnotesError);
+    });
+
+    it.each<[string, Workout[], string[]]>([
+      ['other names', daily, ['Bankdrücken', 'Beinpresse']],
+      ['starts moved by 7 minutes', daily.map((one) => ({ ...one, minute: 7 })), ['Bench Press (Barbell)', 'Leg Press']],
+      ['starts moved by an hour', daily.map((one) => ({ ...one, hour: 8 })), ['Bench Press (Barbell)', 'Leg Press']],
+    ])('does little work for a long history: %s', async (_, workouts, exercises) => {
+      await bring(fileOf(daily, undefined, 10));
+      const later = fileOf(workouts, exercises, 10);
+      let made = 0;
+      await checkClock(db, later, () => ++made).catch(() => {});
+      // 10 days, 2 exercises, and at most 209 clocks: not the 752,400 of every set.
+      expect(made).toBeGreaterThan(100);
+      expect(made).toBeLessThanOrEqual(10 * 2 * 209);
+    });
   });
 
   it('says that a set differs when the other unit was chosen', async () => {
