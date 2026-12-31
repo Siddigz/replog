@@ -118,6 +118,8 @@ export default function Home() {
           {openSince !== null && <AtGym since={openSince} gymId={open?.gym_id ?? null} />}
           <Bar week={{ done: week.days, goal: week.goal }} />
           <UpdateLine />
+          {/* Not below the 12 weeks, where only a strip of it shows. */}
+          <SleepCard />
 
           <View>
             <View style={styles.title}>
@@ -126,8 +128,6 @@ export default function Home() {
             </View>
             <HeatMap weeks={weeks} onDay={(date) => { openDay(date).catch(failed); }} />
           </View>
-          {/* Last, so that it moves nothing out of sight. */}
-          <SleepCard />
         </View>
       </Screen>
       <NewGymSheet open={sheet === 'gym'} onClose={close} onFailedLate={failedLate} onPlace={(text) => setMessage({ text })} />
