@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings } from '../view/exerciseSettings';
 import type { ExerciseChanges, ExerciseSettings, SettingsOf } from '../view/exerciseSettings';
 import { addedText, undoEmptyWeight } from '../view/emptyWeight';
@@ -223,6 +223,9 @@ export function ExerciseSettingsSheet(
       name="exercise settings"
       title={title} subtitle={hasMachine ? capital(place.filter(Boolean).join(' ')) || undefined : undefined} open={open} onClose={onClose}
     >
+      <View style={styles.first}>
+        <Row title={shown.own ? 'Exercise' : 'Name of the exercise'} value={shown.exerciseName} onPress={() => openPage('own')} />
+      </View>
       {hasMachine && <Field label="Name on the machine" value={name} onChange={setName} onLeave={keepTyped} />}
       <Field label="Note" value={note} onChange={setNote} onLeave={keepTyped} multiline />
       {failed}
@@ -267,12 +270,12 @@ export function ExerciseSettingsSheet(
           <Row title="Delete this machine" onPress={() => openPage('delete')} />
         </>
       )}
-      <Row title={shown.own ? 'Exercise' : 'Name of the exercise'} value={shown.exerciseName} onPress={() => openPage('own')} />
     </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
+  first: { marginTop: -12, marginBottom: 10 },
   space: { marginBottom: 14 },
   explain: { marginTop: 14 },
 });
