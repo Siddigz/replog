@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { isHome } from '../../core/home';
 import { AddMachineSheet } from '../../ui/AddMachineSheet';
 import { useApp } from '../../ui/app';
@@ -58,6 +58,9 @@ export default function GymScreen() {
   const [message, setMessage] = useState<Message | null>(null);
   const tell = useDone(setMessage);
   const { failed, isBusy, clear, once } = useOnce();
+  const { width, fontScale } = useWindowDimensions();
+  // With large letters there is no room for a word to search beside the button.
+  const isStacked = width / fontScale < 300;
 
   const { value, error } = live;
   if (!value) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
@@ -119,8 +122,8 @@ export default function GymScreen() {
           <IconButton icon="settings" label={words.settings} onPress={() => setSheet('gym')} />
         </Header>
         <Text colour="quiet">{words.hint}</Text>
-        <View style={styles.tools}>
-          <View style={styles.search}><Search value={text} onChange={setText} placeholder="Search" /></View>
+        <View style={[styles.tools, isStacked && styles.stacked]}>
+          <View style={[styles.search, !isStacked && styles.beside]}><Search value={text} onChange={setText} placeholder="Search" /></View>
           <Button kind="add" icon="plus" text="Add a machine" onPress={() => setSheet('add')} />
         </View>
         <View style={words.title !== null && styles.noHeading}>
@@ -196,7 +199,9 @@ export default function GymScreen() {
 
 const styles = StyleSheet.create({
   tools: { flexDirection: 'row', gap: 8, marginTop: 12, marginBottom: 12 },
-  search: { flex: 1, flexDirection: 'row' },
+  stacked: { flexDirection: 'column' },
+  search: { flexDirection: 'row' },
+  beside: { flex: 1 },
   heading: { marginTop: 20, marginBottom: 10 },
   row: { marginBottom: 8 },
   noHeading: { marginBottom: 14 },

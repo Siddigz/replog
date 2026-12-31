@@ -79,6 +79,21 @@ export function barChart(
   };
 }
 
+/** A letter of a name under a bar, as part of the text size. A little more than most, which also keeps names apart. */
+const LETTER = 0.54;
+
+/**
+ * The names under the bars, or every second one and so on when they would run together. The others are empty. The `marked`
+ * bar keeps its name.
+ */
+export function shownNames(names: string[], { column, size, marked = 0 }: { column: number; size: number; marked?: number }): string[] {
+  for (let step = 1; ; step++) {
+    const shown = names.map((name, i) => (i % step === marked % step ? name : ''));
+    const places = shown.flatMap((name, i) => (name ? [{ i, half: name.length * LETTER * size / 2 }] : []));
+    if (places.slice(1).every(({ i, half }, before) => half + places[before].half <= (i - places[before].i) * column)) return shown;
+  }
+}
+
 /** Which position is closest to a tap. */
 export function nearest(positions: number[], x: number): number | null {
   if (positions.length === 0) return null;

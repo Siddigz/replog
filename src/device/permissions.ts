@@ -1,4 +1,4 @@
-// What Android allows the app. Nothing here asks for anything.
+// What Android allows the app. Nothing here asks for anything, except that `openPage` for the battery opens Android's question.
 import phone from '../../modules/phone';
 import type { Page } from '../../modules/phone';
 import { noticeState, readEach } from '../view/permissions';

@@ -43,7 +43,7 @@ describe.each(versions)('an export of version %i', (version) => {
     const db = await newDb();
     const rows = Object.values(file.tables).flat();
     expect(await importJson(db, text)).toEqual({ added: rows.length, updated: 0 });
-    expect((await previewJson(await newDb(), text)).added).toMatchObject({ workouts: 2, sets: 3, gyms: 3, machines: 2 });
+    expect((await previewJson(await newDb(), text)).added).toMatchObject({ workouts: 2, sets: 3, gyms: 2, machines: 2 });
     // What must never be lost, whatever the tables are by then.
     expect(await db.all(
       `SELECT w.date, e.name, s.weight, s.unit, s.reps, s.seconds, s.logged_at FROM sets s

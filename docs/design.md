@@ -21,6 +21,8 @@ what was chosen and why. The numbers are judgement calls, not measured.
   exercises were done.
 - In an area, the muscle that rested longest comes first, and its exercises of the last 60 days take turns.
 - When nothing they have done or added trains a main muscle, the last of the three is a common exercise for it, marked "New".
+  In the first six workouts, on a day without a focus, a muscle group never trained comes before one trained yesterday or today.
+  After those, New is always the last.
 
 **Arriving.** Once a gym's place is saved, the app reads the location when it opens, comes back to the front or a workout starts, and
 chooses the saved gym within 200 m. It never does so in the background. The time at the gym runs from the arrival. A workout that is
@@ -44,7 +46,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Asking for the location | When a gym's place is saved | When the app opens: a question before it is clear what it is for |
 | Reading the location | Android's own service, once | Google's: not needed for one reading |
 | A gym or Home chosen by hand | Stays until the next arrival | The location always wins: it would undo a choice at every opening |
-| Another gym chosen mid-workout | The whole workout moves, and what it added to the first gym is taken back | Moving only what comes next: one machine's history would be split between two gyms |
+| Another gym chosen mid-workout | The whole workout moves, and what it added to the first gym is taken back. The message has an Undo | Moving only what comes next: one machine's history would be split between two gyms |
 | Hidden or taken back at a gym, but used there on another phone | A set logged after that brings it back | The last change always wins: the other phone's set would be out of sight |
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
 | First time on a machine | A guess at 80% of the weight on a similar machine, then its own history | Empty boxes: no help. The full weight: it may be far too heavy on another model |
@@ -87,7 +89,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Days on a suggestion | Since the muscles it was picked for were trained, as the reason for it | Since that exercise was done: it did not say why it was offered |
 | What to suggest | What was done or added before, for the muscles that rested longest for what is usual | Everything the gym has: it offered exercises never done. Only days of rest: small muscles came before chest and back |
 | Muscles that are due | Chosen first once past their usual days, though a card for chest, back, legs or shoulders stays above an arm | The score alone: the lower back never came up in eight weeks |
-| Something new | One of the three, whenever nothing they do trains a muscle or a part of one | A list of new exercises: more to read. Once a week: a gap would stay longer |
+| Something new | One of the three, whenever nothing they do trains a muscle or a part of one | A list of new exercises: more to read. Once a week: a gap would stay longer. First for as long as a muscle was never trained: some leave one out on purpose |
 | New at a gym | Also what the gym is not known to have, saying so | Only what it is known to have: machines never used there would never come up |
 | Upper chest, rear shoulders and the like | Used for choosing, and named only in the reason | As muscles of their own: too specific to read everywhere |
 | Small muscles | Near the end of a workout, one at a time | Whatever is most overdue: curls and crunches pushed out chest and back |
@@ -109,6 +111,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Deleting a gym | Its workouts and machines are kept | Deleting them too: the history is worth more than the gym |
 | Deleting the gym of an open workout | Refused until the workout is over or moved. If another phone deletes it, the workout has no gym | Allowing it: sets and questions would point at a gym that is gone |
 | Changing an exercise's name or muscles | Only for exercises added in the app | The library's too: its pictures and suggestions go by them |
+| Corrections of the bundled exercises | Reach an exercise that was never changed on the phone. One that was stays as it is | Always: they would undo the owner's changes. Column by column: more to keep for something rare |
 | Old FitNotes machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
 | Weight and reps | Always at the same place, right above Log set; only the sets above them scroll | Scrolling with the rest: after many sets they would be out of sight |
@@ -142,6 +145,6 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Taking an import back | Its rows are deleted for good, told by their ids, and only before the online backup is turned on | Marking them deleted: the marks would get in the way of importing again, or of a restore. Keeping what was changed since: an empty weight entered once would keep half of it |
 | Deleted here, still in a restored file | Stays deleted, and the app says how many | Bringing it back: a restore would undo what was deleted on purpose |
 | Asking about a new gym | Only when the location is surely at none of the others, and never again after a no | Asking at any place without a gym near: a poor reading at a known gym would ask too |
-| Permissions in Settings | Says what is allowed, and opens Android's own page | Asking for all of them there: each is asked for when it is needed |
+| Permissions in Settings | Says what is allowed, and opens Android's own page. For the battery it opens Android's question, until it is allowed | Asking for all of them there: each is asked for when it is needed |
 | Licences of the libraries | Listed from what a release build really contains. The build stops when the list is out of date | A list by hand only: it would miss what a library brings along. A package that collects them: it sees only npm or only Android |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |

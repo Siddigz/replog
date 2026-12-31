@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { addDays } from './dates';
 import { AREAS, exercisesFor, FOCUS_AREAS, suggestNext } from './next';
@@ -564,6 +565,74 @@ describe('New', () => {
   it('is beside the one or two exercises ever done', () => {
     expect(ids(run({ done: did(BENCH, 3), fresh: list }))).toEqual([BENCH, 'pulldown']);
     expect(ids(run({ done: [...did(BENCH, 3), ...did('curl', 3)], fresh: list, workouts: 1 }))).toEqual([BENCH, 'curl', 'squat']);
+  });
+});
+
+describe('a muscle group never trained', () => {
+  const two = [...did(BENCH, 1), ...did(FLAT, 3), ...did('squat', 1), ...did('pulldown', 1)];
+
+  it('comes before one trained yesterday', () => {
+    const picks = run({ fresh: list, done: two });
+    expect(picks[0]).toEqual({ exerciseId: PRESS, target: 'shoulders', daysAgo: null, isNew: true });
+    expect(picks.slice(1).every(({ daysAgo, isNew }) => daysAgo === 1 && !isNew)).toBe(true);
+    // Not a small one or a part instead, whichever has its turn.
+    for (let workouts = 1; workouts < 6; workouts++) expect(['shoulders', 'biceps', 'triceps']).toContain(run({ fresh: list, done: two, workouts })[0].target);
+  });
+
+  it('comes before one trained today, one after the other in a workout', () => {
+    const next = (...current: string[]) => run({ fresh: list, done: two, current })[0].target;
+    expect(next(PRESS)).toBe('biceps');
+    expect(next(PRESS, 'curl')).toBe('triceps');
+    expect(run({ fresh: list, done: two, current: [PRESS, 'curl', 'pushdown'] }).some(({ isNew }) => isNew)).toBe(false);
+  });
+
+  it('comes after one that rested', () => {
+    const picks = run({ fresh: list, done: [...did(BENCH, 3), ...did('squat', 1)], workouts: 1 });
+    expect(picks.map(({ target, isNew }) => [target, isNew])).toEqual([['chest', false], ['shoulders', true], ['legs', false]]);
+    expect(targets(run({ fresh: list, done: [...did(BENCH, 3), ...did('squat', 3)] })).at(-1)).toBe('back');
+  });
+
+  it('has no say after the first six workouts', () => {
+    const first = (workouts: number) => run({ fresh: list, done: two, workouts })[0].isNew;
+    expect([0, 5, 6, 7, 100].map(first)).toEqual([true, true, false, false, false]);
+    const after = (workouts: number) => run({ fresh: list, done: two, workouts, current: [PRESS] }).some(({ isNew }) => isNew);
+    expect([5, 6].map(after)).toEqual([true, false]);
+  });
+
+  // The digests are of what was suggested before a muscle group never trained had any say.
+  it.each([
+    [3, false, '57b542a30d89'], [4, false, 'dac749cffa83'], [5, false, 'c9a0bda28a80'], [3, true, '611111884ffd'], [4, true, 'aa65cf6e9e42'], [5, true, '5e63bdfefb93'],
+  ])('changes nothing in 40 weeks without triceps, %i days a week, taking the New one: %s', (days, takesNew, digest) => {
+    const usual = [BENCH, INCLINE, 'pulldown', 'row', 'squat', PRESS, RAISE, 'curl', 'legCurl'];
+    const done: DoneExercise[] = [];
+    const lines: string[] = [];
+    let count = 0;
+    for (let week = 0; week < 40; week++) {
+      for (let weekday = 0; weekday < days; weekday++) {
+        const date = addDays('2025-01-06', week * 7 + (days === 3 ? weekday * 2 : weekday));
+        const current: string[] = [];
+        for (let i = 0; i < 5; i++) {
+          const known = usual.filter((id) => !current.includes(id));
+          // The first ones are the same whatever is suggested.
+          let id: string | undefined = known[count % known.length];
+          if (count >= 6) {
+            const own = [...new Set([...usual, ...done.map(({ exerciseId }) => exerciseId)])];
+            const picks = run({ available: only(...own), fresh: list, done, current, workouts: count, started: date, today: date });
+            lines.push(picks.map((pick) => `${pick.exerciseId} ${pick.target} ${pick.daysAgo} ${pick.isNew}`).join('|'));
+            id = ((takesNew && picks.find(({ isNew }) => isNew)) || picks.find(({ isNew }) => !isNew))?.exerciseId;
+          }
+          if (id) current.push(id);
+        }
+        done.push(...current.map((exerciseId) => ({ exerciseId, date })));
+        count++;
+      }
+    }
+    expect(createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 12)).toBe(digest);
+  });
+
+  it('is not offered on a day for some muscles after another new one, or at a place without new ones', () => {
+    expect(run({ fresh: list, done: two, focus: 'push', current: [RAISE] }).some(({ isNew }) => isNew)).toBe(false);
+    expect(run({ done: two }).some(({ isNew }) => isNew)).toBe(false);
   });
 });
 

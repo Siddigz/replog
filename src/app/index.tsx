@@ -16,6 +16,7 @@ import { readProblem } from '../ui/Problem';
 import { Screen } from '../ui/Screen';
 import { SleepCard } from '../ui/SleepCard';
 import { Failure, Start } from '../ui/Start';
+import { underMessage } from '../ui/still';
 import { Heading, Text } from '../ui/Text';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
@@ -25,7 +26,7 @@ import { useOpenDay } from '../ui/day';
 import { useGo } from '../ui/go';
 import { useLive } from '../ui/live';
 import { colours, fonts } from '../ui/theme';
-import { chooseGym } from '../view/gyms';
+import { chooseGym, undoMove } from '../view/gyms';
 import { readHome, sinceText, startWorkout } from '../view/home';
 import { Refused } from '../view/refused';
 import { reopenWorkout } from '../view/workout';
@@ -69,8 +70,12 @@ export default function Home() {
     }).then(() => { phone.askOnce().catch(() => {}); }, failed);
   };
   const choosePlace = (id: string) => {
-    chooseGym(app.store, id, app.now()).then((hasMoved) => {
-      if (hasMoved) setMessage({ text: `Workout moved to ${gyms.find((gym) => gym.id === id)?.name ?? HOME.name}` });
+    chooseGym(app.store, id, app.now()).then((moved) => {
+      if (!moved) return;
+      setMessage({
+        text: `Workout moved to ${gyms.find((gym) => gym.id === id)?.name ?? HOME.name}`,
+        onUndo: () => { undoMove(app.store, moved, app.now()).catch(failed); },
+      });
     }).catch(failed);
   };
   const failedLate = (what: string) => setMessage({ text: `${what} was not saved. Try again.` });
@@ -93,12 +98,15 @@ export default function Home() {
         </View>
       )}>
         <View style={styles.parts}>
-          <Chips
-            options={[...gyms.map(({ id, name }) => ({ key: id, text: name })), { key: HOME.id, text: HOME.name, icon: 'house' }]}
-            chosen={gymId} onChoose={choosePlace}
-            start={gyms.length === 0 && <Button kind="pill" icon="plus" text="Add your gym" style={styles.first} onPress={() => setSheet('gym')} />}
-            end={gyms.length > 0 && <IconButton icon="plus" label="Add a gym" onPress={() => setSheet('gym')} />}
-          />
+          {/* They are under the message, and a late tap on its Undo must not choose one. */}
+          <View {...underMessage.catcher}>
+            <Chips
+              options={[...gyms.map(({ id, name }) => ({ key: id, text: name })), { key: HOME.id, text: HOME.name, icon: 'house' }]}
+              chosen={gymId} onChoose={choosePlace}
+              start={gyms.length === 0 && <Button kind="pill" icon="plus" text="Add your gym" style={styles.first} onPress={() => setSheet('gym')} />}
+              end={gyms.length > 0 && <IconButton icon="plus" label="Add a gym" onPress={() => setSheet('gym')} />}
+            />
+          </View>
 
           <View style={styles.since}>
             <View accessible accessibilityRole="header" style={styles.sinceText}>
@@ -114,6 +122,8 @@ export default function Home() {
           <Bar week={{ done: week.days, goal: week.goal }} />
           <UpdateLine />
           <BackupLine />
+          {/* Not below the 12 weeks, where only a strip of it shows. */}
+          <SleepCard />
 
           <View>
             <View style={styles.title}>
@@ -122,8 +132,6 @@ export default function Home() {
             </View>
             <HeatMap weeks={weeks} onDay={(date) => { openDay(date).catch(failed); }} />
           </View>
-          {/* Last, so that it moves nothing out of sight. */}
-          <SleepCard />
         </View>
       </Screen>
       <NewGymSheet open={sheet === 'gym'} onClose={close} onFailedLate={failedLate} onPlace={(text) => setMessage({ text })} />

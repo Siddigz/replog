@@ -74,7 +74,12 @@ take_database() {
   [ -s "$work/replog.db" ] || { echo "The database could not be copied from $serial" >&2; return 1; }
 }
 
-"$adb" -s "$serial" root >/dev/null
+# Asked again, since just after its start the emulator can refuse for a moment.
+for try in $(seq 30); do
+  "$adb" -s "$serial" root >/dev/null 2>&1 && break
+  [ "$try" -lt 30 ] || { echo "$serial does not allow adb root" >&2; exit 1; }
+  sleep 1
+done
 "$adb" -s "$serial" wait-for-device
 "$adb" -s "$serial" install "$last"
 opens "$last"

@@ -8,7 +8,7 @@ type Events = {
   online(): void;
 };
 
-/** What the phone allows the app, and where the owner changes that. It asks for nothing. */
+/** What the phone allows the app, and where the owner changes that. */
 declare class Phone extends NativeModule<Events> {
   /** Random bytes that are good enough for a key. */
   randomHex(bytes: number): string;
@@ -21,7 +21,10 @@ declare class Phone extends NativeModule<Events> {
   silencedKinds(): string[];
   /** Whether Android leaves the battery use of this app alone. */
   isUnrestricted(): boolean;
-  /** Opens the page of Android's settings, or that of the app when this phone has none of its own. */
+  /**
+   * Opens the page of Android's settings, or that of the app when this phone has none of its own. For `battery` Android asks
+   * whether to allow it, unless it is allowed already.
+   */
   open(page: Page): void;
   /**
    * Lets the owner choose an app for a file, given by its content address. True once one was chosen. False when the list was

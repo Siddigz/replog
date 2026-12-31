@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { strayRows } from '../../scripts/libraryRevisions.ts';
 import type { Kind, Measure, Muscle } from '../core/types';
+import { FIRST_BY_HAND } from '../data/store';
 import library from './exercises.json';
+import revisions from './revisions.json';
 import parts from './parts.json';
 import picks from './picks.json';
 
@@ -39,6 +42,15 @@ describe('exercise library', () => {
   it('is built from the picks, in their order', () => {
     expect(library.map((e) => e.id)).toEqual(picks.map((p) => (typeof p === 'string' ? p : p.id)));
     expect(library.map((e) => e.common)).toEqual(library.map((_, i) => i + 1));
+  });
+
+  it('was not changed by hand, or a phone that has the app would not get the change', () => {
+    // Make the change in picks.json and run scripts/build-library.ts, which counts it.
+    expect(strayRows(revisions, library)).toEqual([]);
+  });
+
+  it('dates every correction earlier than any change by the owner', () => {
+    expect(Object.values(revisions).filter(({ revised }) => !Number.isInteger(revised) || revised < 0 || revised >= FIRST_BY_HAND)).toEqual([]);
   });
 
   it('gives every exercise known muscles, with at least one primary', () => {

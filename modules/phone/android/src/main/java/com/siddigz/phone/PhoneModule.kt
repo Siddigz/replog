@@ -49,9 +49,7 @@ class PhoneModule : Module() {
         .filter { it.importance == NotificationManager.IMPORTANCE_NONE }.map { it.id }
     }
 
-    Function("isUnrestricted") {
-      context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
-    }
+    Function("isUnrestricted") { isUnrestricted() }
 
     Function("open") { page: String -> open(page) }
 
@@ -141,6 +139,9 @@ class PhoneModule : Module() {
     appContext.throwingActivity.startActivityForResult(Intent.createChooser(send, title, chosen.intentSender), code)
   }
 
+  private fun isUnrestricted(): Boolean =
+    context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
   /** Opens the first page that this phone has. */
   private fun open(page: String) {
     val app = Uri.fromParts("package", context.packageName, null)
@@ -149,8 +150,10 @@ class PhoneModule : Module() {
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
       )
       "updates" -> listOf(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, app))
-      // The page of this app, where "Unrestricted" is, and else the list of all apps.
-      "battery" -> listOf(
+      // Android's own question, since "Unrestricted" is hard to find on its pages. Once allowed, the page of this app, and
+      // else the list of all apps.
+      "battery" -> listOfNotNull(
+        if (isUnrestricted()) null else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app),
         Intent("android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL", app),
         Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
       )
