@@ -6,6 +6,7 @@ const GIVE_UP_MS = 2000;
 export interface Sheets {
   /** For a sheet that opens, with what its X does. Gives back what to call once it has closed. */
   add(close: () => void): () => void;
+  count(): number;
   /**
    * Closes what is open. One can stay for a moment, such as while it saves, or show another in its place, so this asks
    * again. False when one still stays, such as during a download, or because what it saved failed meanwhile.
@@ -24,6 +25,7 @@ export function createSheets(): Sheets {
       open.add(sheet);
       return () => { open.delete(sheet); };
     },
+    count: () => open.size,
     failed() { failures++; },
     async leave() {
       const before = failures;

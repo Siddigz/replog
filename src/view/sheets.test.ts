@@ -17,6 +17,15 @@ describe('leaving the sheets that are open', () => {
     return { close, remove };
   }
 
+  it('knows how many there are', () => {
+    expect(sheets.count()).toBe(0);
+    const { remove } = open();
+    open();
+    expect(sheets.count()).toBe(2);
+    remove();
+    expect(sheets.count()).toBe(1);
+  });
+
   it('without one, there is nothing to wait for', async () => {
     const then = vi.fn();
     void sheets.leave().then(then);

@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.siddigz.trace'
+version = '1.0.0'
+
+android {
+  namespace "com.siddigz.trace"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    consumerProguardFiles 'rules.pro'
+  }
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.17.0'
+  testImplementation 'junit:junit:4.13.2'
+}
