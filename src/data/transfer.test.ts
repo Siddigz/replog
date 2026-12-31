@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { HOME } from '../core/home';
 import { setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
+import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
 import { importFitnotes } from './fitnotes';
 import { openNodeDb } from './nodeDb';
@@ -385,6 +386,21 @@ describe('importJson', () => {
     await newStore(fresh).seedLibrary();
     expect(await importJson(fresh, text)).toEqual({ added: 0, updated: 1 });
     expect(await one('exercises', 'Leg_Press', fresh)).toMatchObject({ name: 'My press', rest_seconds: 180 });
+  });
+
+  it.each([['is kept over the older one of the file', false], ['gives way to what the owner changed', true]])('a corrected library exercise %s', async (_, isChanged) => {
+    await store.seedLibrary();
+    if (isChanged) await store.put('exercises', { id: 'Leg_Press', note: 'seat 4' });
+    const text = await exportJson(db);
+    const other = await emptyDb();
+    await newStore(other).seedLibrary(library.map((one) => (one.id === 'Leg_Press' ? { ...one, name: 'Corrected', revised: 1 } : one)));
+    expect(await previewJson(other, text)).toEqual({ ...NO_CHANGE, updated: isChanged ? { exercises: 1 } : {} });
+    await importJson(other, text);
+    expect(await one('exercises', 'Leg_Press', other)).toMatchObject(isChanged ? { name: 'Leg Press', note: 'seat 4' } : { name: 'Corrected', updated_at: 1 });
+    // The other way round, the older app takes the correction.
+    if (isChanged) return;
+    await importJson(db, await exportJson(other));
+    expect(await one('exercises', 'Leg_Press')).toMatchObject({ name: 'Corrected', updated_at: 1 });
   });
 
   it('keeps a library exercise deleted on a newly seeded database', async () => {

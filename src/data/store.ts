@@ -26,6 +26,9 @@ export interface LogSet {
   suggestedReps: number | null;
 }
 
+/** `revised` counts its corrections, and is missing before the first one. */
+type LibraryExercise = (typeof library)[number] & { revised?: number };
+
 export interface OpenWorkout { id: string; gym_id: string | null; started_at: number; last_set_at: number | null }
 
 export type MachineChoice = Omit<Machine, 'exercise_id' | 'merged_into' | 'deleted'>;
@@ -149,7 +152,8 @@ export interface Store extends Past {
   lastDone(): Promise<{ exerciseId: string; machineId: string | null; date: LocalDate }[]>;
   /** Makes two machines count as one, known by the second. */
   mergeMachines(from: string, into: string): Promise<void>;
-  seedLibrary(): Promise<void>;               // adds missing library exercises, never overwrites edits
+  /** Adds missing library exercises, and brings those that nobody changed up to a correction. Never overwrites edits. */
+  seedLibrary(exercises?: LibraryExercise[]): Promise<void>;
 }
 
 /** The key in `local`: the ids of exercises, each with some dates. On this phone only. */
@@ -902,20 +906,21 @@ function createSteps(db: Db, deps: Deps): Steps {
       });
     },
 
-    seedLibrary() {
+    seedLibrary(exercises = library) {
       return db.transaction(async (tx) => {
         const { write } = createSteps(tx, deps);
         // Deleted rows count as present, so that a deletion stays.
-        const present = new Set((await tx.all<{ id: string }>('SELECT id FROM exercises')).map((row) => row.id));
-        for (const exercise of library) {
-          if (present.has(exercise.id)) continue;
-          // Older than any edit, so that restoring a backup brings the owner's changes back.
+        const dates = new Map((await tx.all<{ id: string; updated_at: number }>('SELECT id, updated_at FROM exercises')).map((row) => [row.id, row.updated_at]));
+        for (const { revised = 0, ...exercise } of exercises) {
+          if ((dates.get(exercise.id) ?? -1) >= revised) continue;
+          // Dated by its corrections, which is older than any edit. So the newer of two libraries wins over the older, on
+          // every phone and in every backup, and a change by the owner wins over both.
           await write('exercises', {
             ...exercise,
             primary_muscles: JSON.stringify(exercise.primary_muscles),
             secondary_muscles: JSON.stringify(exercise.secondary_muscles),
             everywhere: exercise.everywhere ? 1 : 0,
-          }, 0);
+          }, revised);
         }
       });
     },

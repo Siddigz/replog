@@ -1,6 +1,9 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Kind, Measure, Muscle } from '../core/types';
+import { FIRST_BY_HAND } from '../data/store';
 import library from './exercises.json';
+import version1 from './fixtures/version1.json';
 import parts from './parts.json';
 import picks from './picks.json';
 
@@ -39,6 +42,21 @@ describe('exercise library', () => {
   it('is built from the picks, in their order', () => {
     expect(library.map((e) => e.id)).toEqual(picks.map((p) => (typeof p === 'string' ? p : p.id)));
     expect(library.map((e) => e.common)).toEqual(library.map((_, i) => i + 1));
+  });
+
+  it('counts the corrections of what version 1 had, which only then reach a phone that has the app', () => {
+    const rows: { id: string; revised?: number }[] = library;
+    for (const row of rows) {
+      const { revised, ...rest } = row;
+      if (revised === undefined) {
+        const digest = createHash('sha256').update(JSON.stringify(rest)).digest('hex').slice(0, 8);
+        // Changed by hand? Make the change in picks.json and run scripts/build-library.ts, which counts it.
+        expect((version1 as Record<string, string>)[row.id] ?? digest, row.id).toBe(digest);
+      } else {
+        // Any change by the owner is dated later than this.
+        expect(Number.isInteger(revised) && revised > 0 && revised < FIRST_BY_HAND, row.id).toBe(true);
+      }
+    }
   });
 
   it('gives every exercise known muscles, with at least one primary', () => {

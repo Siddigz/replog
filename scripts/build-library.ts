@@ -2,6 +2,7 @@
 // Usage: node scripts/build-library.ts <path to free-exercise-db's exercises.json>
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Kind, Measure, Muscle, Unit } from '../src/core/types';
+import { withRevisions } from './libraryRevisions.ts';
 
 interface SourceExercise {
   id: string;
@@ -25,10 +26,11 @@ interface Exercise {
   everywhere: boolean;
   common: number;                       // 1 is the most common
   image: string | null;
+  revised?: number;                     // how often it was corrected since it was added
 }
 
 /** The part that a pick can change. The rest follows from the source or the order of the picks. */
-type Entry = Omit<Exercise, 'everywhere' | 'common' | 'bar_weight' | 'bar_unit'>;
+type Entry = Omit<Exercise, 'everywhere' | 'common' | 'bar_weight' | 'bar_unit' | 'revised'>;
 
 /** An id, an id with changes to the source entry, or a whole exercise that the source lacks. */
 type Pick = string | ({ id: string } & Partial<Entry>);
@@ -111,6 +113,7 @@ const exercises = picks.map((pick, i): Exercise => {
   };
 });
 
-const lines = exercises.map((exercise) => `  ${JSON.stringify(exercise)}`);
-writeFileSync(new URL('../src/library/exercises.json', import.meta.url), `[\n${lines.join(',\n')}\n]\n`);
+const target = new URL('../src/library/exercises.json', import.meta.url);
+const lines = withRevisions(JSON.parse(readFileSync(target, 'utf8')) as Exercise[], exercises).map((exercise) => `  ${JSON.stringify(exercise)}`);
+writeFileSync(target, `[\n${lines.join(',\n')}\n]\n`);
 console.log(`Wrote ${exercises.length} exercises`);

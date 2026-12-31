@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
+import library from '../library/exercises.json';
 import type { Db } from './db';
 import { openNodeDb } from './nodeDb';
 import { migrate, TABLES } from './schema';
@@ -1445,6 +1446,44 @@ describe('seedLibrary', () => {
     await store.seedLibrary();
     expect(await count()).toBe(seeded);
     expect(await store.get('exercises', 'Leg_Press')).toMatchObject({ name: 'My press', rest_seconds: 180 });
+  });
+
+  describe('with a corrected exercise', () => {
+    const corrected = (revised: number, name = `Leg Press ${revised}`) =>
+      library.map((one) => (one.id === 'Leg_Press' ? { ...one, name, secondary_muscles: ['calves'], revised } : one));
+    const dated = async () => (await db.all('SELECT name, secondary_muscles, updated_at, dirty FROM exercises WHERE id = ?', ['Leg_Press']))[0];
+
+    it('takes the correction when nobody changed the exercise, and nothing else', async () => {
+      await store.seedLibrary();
+      await db.run('UPDATE exercises SET dirty = 0');
+      const others = async () => (await rows('exercises')).filter(({ id }) => id !== 'Leg_Press');
+      const before = await others();
+      await store.seedLibrary(corrected(1));
+      expect(await dated()).toEqual({ name: 'Leg Press 1', secondary_muscles: '["calves"]', updated_at: 1, dirty: 1 });
+      expect(await others()).toEqual(before);
+      // Also when versions of the app were skipped, and never back to an older one.
+      await store.seedLibrary(corrected(3));
+      expect(await dated()).toMatchObject({ name: 'Leg Press 3', updated_at: 3 });
+      await store.seedLibrary(corrected(2));
+      expect(await dated()).toMatchObject({ name: 'Leg Press 3', updated_at: 3 });
+    });
+
+    it('is the same on a new phone', async () => {
+      await store.seedLibrary(corrected(2));
+      expect(await dated()).toMatchObject({ name: 'Leg Press 2', updated_at: 2 });
+    });
+
+    it('leaves one that the owner changed or deleted', async () => {
+      await store.seedLibrary();
+      await store.put('exercises', { id: 'Leg_Press', note: 'seat 4' });
+      const changed = await rows('exercises');
+      await store.seedLibrary(corrected(1));
+      expect(await rows('exercises')).toEqual(changed);
+      await store.remove('exercises', 'Leg_Press');
+      const deleted = await rows('exercises');
+      await store.seedLibrary(corrected(1));
+      expect(await rows('exercises')).toEqual(deleted);
+    });
   });
 
   it('leaves a deleted exercise deleted and untouched', async () => {
