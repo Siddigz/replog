@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Db } from '../data/db';
+import { ChoiceError, NotFitnotesError } from '../data/fitnotes';
+import { BadBackupError } from '../data/transfer';
+import { Refused } from './refused';
 import { SCREENS, SHEETS, lineOf, reportOf, screenOf, watchDb } from './trace';
 import type { Happening } from './trace';
 import { ZONE, at } from './testStore';
@@ -17,6 +20,15 @@ describe('a line', () => {
     expect(lineOf({ what: 'tap', on: 'catcher' })).toBe('tap held back, too soon after a change');
     expect(lineOf({ what: 'saving', step: 'slow', ms: 1234 })).toBe('saving took 1.2 s');
     expect(lineOf({ what: 'saving', step: 'waits', ms: 5000 })).toBe('saving still goes on after 5.0 s');
+  });
+
+  it('words a refusal as one, since nothing failed', () => {
+    const refused = (error: Error) => lineOf({ what: 'saving', step: 'failed', error });
+    expect(refused(new Refused('You already have a gym called Gym Quux'))).toBe('saving refused: Refused');
+    expect(refused(new ChoiceError('No choice for "Zorblax Press".'))).toBe('saving refused: ChoiceError');
+    expect(refused(new BadBackupError('This backup is damaged.'))).toBe('saving refused: BadBackupError');
+    expect(refused(new NotFitnotesError('This file is damaged and cannot be read.'))).toBe('saving refused: NotFitnotesError');
+    expect(lineOf({ what: 'error', where: 'reading', error: new Refused('Gym Quux') })).toMatch(/^error in reading: Refused( at|$)/);
   });
 
   it('names the kind and the place of an error', () => {

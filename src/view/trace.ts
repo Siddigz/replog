@@ -2,6 +2,9 @@
 // from the lists here and of numbers, so that no name of an exercise or a gym, no weight and no note can get in.
 import { toLocal } from '../core/dates';
 import type { Db } from '../data/db';
+import { ChoiceError, NotFitnotesError } from '../data/fitnotes';
+import { BadBackupError } from '../data/transfer';
+import { Refused } from './refused';
 
 /** The addresses of the screens, as the files in src/app are called. */
 export const SCREENS = [
@@ -22,7 +25,16 @@ const STEPS = ['opens', 'on screen', 'closing by back', 'closing by its button',
 
 const TAPS = { nothing: 'reached nothing', catcher: 'held back, too soon after a change' };
 const PLACES = { app: 'the app', screen: 'a screen', reading: 'reading' };
-const KINDS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'Refused', 'ChoiceError', 'BadBackupError', 'NotFitnotesError'];
+const KINDS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError'];
+
+/** What the app says no with, on purpose. They have no name of their own, and a release build shortens those of classes. */
+const REFUSALS: [new (...args: never[]) => Error, string][] = [
+  [Refused, 'Refused'],
+  [ChoiceError, 'ChoiceError'],
+  [BadBackupError, 'BadBackupError'],
+  [NotFitnotesError, 'NotFitnotesError'],
+];
+const refusalOf = (error: unknown): string | undefined => REFUSALS.find(([kind]) => error instanceof kind)?.[1];
 
 export type Happening =
   | { what: 'screen'; name: typeof SCREENS[number] | 'other' }
@@ -45,7 +57,7 @@ function errorText(error: unknown): string {
   if (!(error instanceof Error)) return 'other';
   const code = /^Error code (\d{1,3}):/.exec(error.message)?.[1];
   const places = [...(error.stack ?? '').matchAll(/index\.android\.bundle:(\d+:\d+)\)?$/gm)].slice(0, FRAMES).map(([, place]) => place);
-  return [oneOf(KINDS, error.name), ...(code ? [code] : []), ...(places.length > 0 ? ['at', ...places] : [])].join(' ');
+  return [refusalOf(error) ?? oneOf(KINDS, error.name), ...(code ? [code] : []), ...(places.length > 0 ? ['at', ...places] : [])].join(' ');
 }
 
 export function lineOf(happening: Happening): string {
@@ -54,7 +66,10 @@ export function lineOf(happening: Happening): string {
     case 'sheet': return `sheet ${oneOf(SHEETS, happening.name)} ${oneOf(STEPS, happening.step)}`;
     case 'tap': return `tap ${wordOf(TAPS, happening.on)}`;
     case 'saving':
-      if (happening.step === 'failed') return `saving failed: ${errorText(happening.error)}`;
+      if (happening.step === 'failed') {
+        const refusal = refusalOf(happening.error);
+        return refusal ? `saving refused: ${refusal}` : `saving failed: ${errorText(happening.error)}`;
+      }
       return happening.step === 'waits' ? `saving still goes on after ${seconds(happening.ms)}` : `saving took ${seconds(happening.ms)}`;
     case 'error': return `error in ${wordOf(PLACES, happening.where)}: ${errorText(happening.error)}`;
     default: return 'other';
