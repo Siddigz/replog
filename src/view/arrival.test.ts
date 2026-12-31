@@ -461,6 +461,13 @@ describe('saving where a gym is', () => {
     expect(await test.store.get('gyms', gymA)).toBeNull();
   });
 
+  it('counts as chosen by hand, so that a gym close by does not take the workout', async () => {
+    await savePlace(test.store, gymA, reading(A, { at: goTo(NOW - MINUTE) }), NOW - MINUTE, NOW - MINUTE);
+    const id = await startWorkout(test.store, goTo(NOW), ZONE);
+    await comeTo(B, NOW + MINUTE);
+    expect(await test.store.gymOf(id)).toBe(gymA);
+  });
+
   it('refuses Home', async () => {
     await pick(HOME.id, NOW);
     await expect(savePlace(test.store, HOME.id, reading(A), NOW, NOW)).rejects.toThrow('Home');

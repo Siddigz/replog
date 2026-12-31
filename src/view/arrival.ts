@@ -97,6 +97,8 @@ export function savePlace(
     if (!isGood(reading, SAVED_M, now)) return null;
     await inside.put('gyms', { id: gymId, lat: reading.lat, lon: reading.lon });
     const { moved } = await noteArrival(inside, gymId, askedAt, now);
+    // It is the owner who said so.
+    if (await settings(inside).get('gymId') === gymId) await setGym(inside, gymId, 'hand');
     return { moved };
   });
 }
