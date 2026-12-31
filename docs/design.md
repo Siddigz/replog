@@ -23,11 +23,12 @@ what was chosen and why. The numbers are judgement calls, not measured.
 - When nothing they have done or added trains a main muscle, the last of the three is a common exercise for it, marked "New".
 
 **Arriving.** Once a gym's place is saved, the app reads the location when it opens, comes back to the front or a workout starts, and
-chooses the saved gym within 200 m. It never does so in the background. The time at the gym runs from the arrival. A workout that is never ended closes 2 hours after its last set.
+chooses the saved gym within 200 m. It never does so in the background. The time at the gym runs from the arrival. A workout that is
+never ended closes 2 hours after its last set.
 
 **Reminders.** One a day at most: after 3 days without a workout, or when the weekly goal needs every day that is left. It comes 2 hours
 before the usual time, or the evening before when that is in the morning or not known yet. After 3 in a row without a workout it
-comes once a week.
+comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour" (on the day), "Ask again" (a day later) and "Not this week".
 
 **Saving.** Every set is saved on the phone when it is logged. If two devices change the same thing, the later change will win.
 
