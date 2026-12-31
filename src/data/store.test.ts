@@ -6,6 +6,7 @@ import { openNodeDb } from './nodeDb';
 import { migrate, TABLES } from './schema';
 import { createStore } from './store';
 import type { LogSet, Store } from './store';
+import { exportJson, importJson } from './transfer';
 import { watchDb } from './watchDb';
 import type { Statement } from './watchDb';
 
@@ -1745,6 +1746,26 @@ describe('moveWorkout', () => {
     await log('w', exerciseId, isNamed ? { machineId: 'press' } : {});
     for (const gymId of ['home', 'gymA']) await store.moveWorkout('w', gymId);
     expect(await availableIds('gymA')).toContain(exerciseId);
+  });
+
+  it.each([['bench', false], ['legPress', true]])('and after a restore of an export too: %s', async (exerciseId, isNamed) => {
+    const sets = isNamed ? { machineId: 'press' } : {};
+    if (isNamed) await named('press', 'gymA');
+    await log('w', exerciseId, sets);
+    clock = 2000;
+    await store.hideAt(exerciseId, isNamed ? 'press' : null, 'gymA');
+    clock = 3000;
+    await store.moveWorkout('w', 'gymB');
+    clock = 4000;
+    await log('w', exerciseId, sets);
+    clock = 5000;
+    await store.moveWorkout('w', 'gymA');
+    expect(await availableIds('gymA')).not.toContain(exerciseId);
+    const other = openNodeDb();
+    await migrate(other);
+    await importJson(other, await exportJson(db));
+    const restored = createStore(other, { now: () => 6000, newId: () => 'new' });
+    expect((await restored.availableAt('gymA')).map(({ id }) => id)).not.toContain(exerciseId);
   });
 
   it('shows it there again when the owner ticked it while the workout was away', async () => {
