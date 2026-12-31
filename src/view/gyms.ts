@@ -1,7 +1,7 @@
 import { HOME, gymName, isHome } from '../core/home';
 import type { Store } from '../data/store';
 import { plain } from './names';
-import { closeStaleWorkouts } from './openWorkout';
+import { closeStaleWorkouts, stillOpen } from './openWorkout';
 import { Refused } from './refused';
 import { settings } from './settings';
 
@@ -60,17 +60,30 @@ export async function placeOf(store: Store, gyms: Gym[]): Promise<string | null>
 /** Says where to set the gym when the owner is at none. */
 export const noGymText = (hasGyms: boolean, why: string): string => `${hasGyms ? 'Choose' : 'Add'} your gym on the first screen to ${why}.`;
 
-/** Sets where the owner is, and makes Home the first time. A workout in progress moves along whole: it was started with the wrong gym, or without one. Gives whether one moved. */
-export function chooseGym(store: Store, gymId: string, now: number): Promise<boolean> {
+/** A workout that went along to another place, and which place was chosen before. */
+export interface Moved { workoutId: string; from: string | null; to: string; chosen: string | null }
+
+/** Sets where the owner is, and makes Home the first time. A workout in progress moves along whole: it was started with the wrong gym, or without one. Gives what moved, for an Undo. */
+export function chooseGym(store: Store, gymId: string, now: number): Promise<Moved | null> {
   return store.transaction(async (inside) => {
     if (isHome(gymId) && !await inside.get('gyms', gymId)) await inside.put('gyms', HOME);
+    const chosen = await settings(inside).get('gymId');
     await settings(inside).set('gymId', gymId);
     // One left open hours ago was at the gym it says.
     await closeStaleWorkouts(inside, now);
     const open = await inside.openWorkout();
-    if (!open || open.gym_id === gymId) return false;
+    if (!open || open.gym_id === gymId) return null;
     await inside.moveWorkout(open.id, gymId);
-    return true;
+    return { workoutId: open.id, from: open.gym_id, to: gymId, chosen };
+  });
+}
+
+/** Nothing when the workout is over or somewhere else by now. */
+export function undoMove(store: Store, { workoutId, from, to, chosen }: Moved, now: number): Promise<void> {
+  return store.transaction(async (inside) => {
+    if ((await stillOpen(inside, workoutId, now))?.gym_id !== to) return;
+    await settings(inside).set('gymId', chosen);
+    await inside.moveWorkout(workoutId, from);
   });
 }
 

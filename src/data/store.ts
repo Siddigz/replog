@@ -75,7 +75,7 @@ export interface Store extends Past {
    * Corrects the gym of a whole workout. Sets on an unnamed machine go to the one at the new gym, and those on a named
    * machine stay on it. What the workout alone added to the old gym is taken back.
    */
-  moveWorkout(workoutId: string, gymId: string): Promise<void>;
+  moveWorkout(workoutId: string, gymId: string | null): Promise<void>;
   /**
    * A machine or cable exercise needs a machine. Leave out the workout in progress to keep its plan. For what was known
    * at an earlier workout, give that one as `beforeWorkoutId`.
@@ -645,7 +645,7 @@ function createSteps(db: Db, deps: Deps): Steps {
         const made: AddedBy['made'] = [];
         for (const one of old.made) {
           if (isMadeHere(one) && (hidden.has(one.exerciseId) || (await machinesAt(one.exerciseId, workout.gym_id)).length > 0)) continue;
-          await makeAvailable(one.exerciseId, gymId);
+          if (gymId !== null) await makeAvailable(one.exerciseId, gymId);
           made.push(one);
         }
         for (const { table, id } of hiddenThere) {
