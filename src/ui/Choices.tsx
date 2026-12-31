@@ -36,7 +36,7 @@ interface ChoiceProps {
 export function Choice({ text, label, isChosen, isOpen, columns, colour, onPress }: ChoiceProps) {
   return (
     <Press
-      onPress={onPress} accessibilityLabel={label} accessibilityState={{ selected: isChosen, expanded: isOpen }}
+      name="choice" onPress={onPress} accessibilityLabel={label} accessibilityState={{ selected: isChosen, expanded: isOpen }}
       style={[styles.button, { width: `${100 / columns}%` }]}
     >
       <View style={[styles.drawn, { backgroundColor: isChosen ? colours.text : colours[colour] }]}>

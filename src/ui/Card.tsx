@@ -42,7 +42,7 @@ export function Row({ title, detail, value, right, onPress, disabled }: RowProps
       {onPress && <View style={styles.arrow}><Icon name="forward" size={18} colour={value || detail ? 'quiet' : 'text'} /></View>}
     </>
   );
-  return onPress ? <Press onPress={onPress} disabled={disabled} accessibilityState={{ disabled }} style={[styles.row, disabled && styles.disabled]}>{inside}</Press> : <View style={styles.row}>{inside}</View>;
+  return onPress ? <Press name="row" onPress={onPress} disabled={disabled} accessibilityState={{ disabled }} style={[styles.row, disabled && styles.disabled]}>{inside}</Press> : <View style={styles.row}>{inside}</View>;
 }
 
 const styles = StyleSheet.create({

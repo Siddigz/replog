@@ -48,6 +48,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Reading the location | Android's own service, once | Google's: not needed for one reading |
 | A gym or Home chosen by hand | Stays until the next arrival | The location always wins: it would undo a choice at every opening |
 | Start before the location is known | Starts at once at the gym used last, and goes along when another is found before the first set. A message says so, with an Undo | Waiting for the location: up to 20 seconds at every Start. Moving sets by itself: a wrong location would change what was logged |
+| A message over the buttons at the top | A tap puts it away, unless it has an Undo | Waiting 5 seconds for it: the buttons under it seem dead. Letting taps through: they would press what is not seen |
 | Another gym chosen mid-workout | The whole workout moves, and what it added to the first gym is taken back. The message has an Undo | Moving only what comes next: one machine's history would be split between two gyms |
 | Hidden or taken back at a gym, but used there on another phone | A set logged after that brings it back | The last change always wins: the other phone's set would be out of sight |
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
@@ -164,6 +165,6 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Deleted here, still in a restored file | Stays deleted, and the app says how many | Bringing it back: a restore would undo what was deleted on purpose |
 | Asking about a new gym | Only when the location is surely at none of the others, and never again after a no | Asking at any place without a gym near: a poor reading at a known gym would ask too |
 | Permissions in Settings | Says what is allowed, and opens Android's own page. For the battery it opens Android's question, until it is allowed | Asking for all of them there: each is asked for when it is needed |
-| Finding out why the app froze or failed | A log of the last few hundred things on the phone: times, and names of screens and sheets. The owner sends it with a row in Settings | A service that collects crashes: it would send data by itself. Names of exercises or the texts of errors in it: they can be personal |
+| Finding out why the app froze or failed | A log of the last few thousand things on the phone, more than an hour of use: times, places of taps, and names of screens, sheets and kinds of buttons. The owner sends it with a row in Settings | A service that collects crashes: it would send data by itself. Names of exercises or the texts of errors in it: they can be personal |
 | Licences of the libraries | Listed from what a release build really contains. The build stops when the list is out of date | A list by hand only: it would miss what a library brings along. A package that collects them: it sees only npm or only Android |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |

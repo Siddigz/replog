@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { note } from '../device/trace';
 import { Press } from './Button';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
@@ -13,7 +14,8 @@ export interface Message { text: string; icon?: IconName; onUndo?(): void }
 const SHOWN_MS = 5000;
 
 /**
- * A short message at the top of a screen, where it never covers the main button. It goes away by itself.
+ * A short message at the top of a screen, where it never covers the main button. It goes away by itself, or with a tap
+ * when it has no Undo, since it covers the buttons at the top.
  * Each new `message` object starts the time again. Put it after the Screen, not inside it.
  */
 export function Toast({ message, onDone }: { message: Message | null; onDone(): void }) {
@@ -24,12 +26,14 @@ export function Toast({ message, onDone }: { message: Message | null; onDone(): 
 
   useEffect(() => {
     if (!message) return;
+    note({ what: 'message', step: 'shown' });
     AccessibilityInfo.announceForAccessibility(message.text);
     shown.setValue(0);
     Animated.timing(shown, { toValue: 1, duration: 180, useNativeDriver: true }).start();
     const timer = setTimeout(() => done.current(), SHOWN_MS);
     return () => {
       clearTimeout(timer);
+      note({ what: 'message', step: 'gone' });
       underMessage.hold();
     };
   }, [message, shown]);
@@ -39,11 +43,17 @@ export function Toast({ message, onDone }: { message: Message | null; onDone(): 
     message.onUndo?.();
     onDone();
   };
+  const hide = () => {
+    note({ what: 'press', on: 'message', step: 'taken' });
+    onDone();
+  };
   return (
-    <Animated.View style={[styles.toast, { top: top + 8, opacity: shown }]}>
+    <Animated.View
+      onStartShouldSetResponder={() => !message.onUndo} onResponderRelease={hide} style={[styles.toast, { top: top + 8, opacity: shown }]}
+    >
       {message.icon && <Icon name={message.icon} size={22} colour="gold" />}
       <Text lines={2} style={styles.text}>{message.text}</Text>
-      {message.onUndo && <Press onPress={undo} style={styles.undo}><Text kind="strong" colour="gold">Undo</Text></Press>}
+      {message.onUndo && <Press name="undo" onPress={undo} style={styles.undo}><Text kind="strong" colour="gold">Undo</Text></Press>}
     </Animated.View>
   );
 }

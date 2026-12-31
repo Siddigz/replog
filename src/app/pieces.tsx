@@ -86,8 +86,8 @@ export default function Pieces() {
           </View>
           <Bar plates={[45, 25]} unit="lb" />
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Stepper label="Weight" unit="lb" value={weight} step={5} min={0} onChange={setWeight} />
-            <Stepper label="Reps" value={reps} step={1} min={1} onChange={setReps} />
+            <Stepper label="Weight" unit="lb" value={weight} step={5} onChange={setWeight} />
+            <Stepper label="Reps" value={reps} step={1} onChange={setReps} />
           </View>
           <View style={{ alignItems: 'center' }}><Text kind="title" size={32}>72 s</Text></View>
           <Row title="Weight becomes 200 in 8 s" onPress={() => setTimeout(() => setWeight(200), 8000)} />
@@ -226,8 +226,8 @@ export default function Pieces() {
           <LineChart points={line([185])} first="185" now="185 lb" from="Today" to="Today" />
           <Button kind="main" text="Not now" disabled onPress={none} />
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Stepper label="Weight" unit="kg" value={empty} step={2.5} min={0} onChange={setEmpty} />
-            <Stepper label="Weight" unit="kg" value={1234.75} step={2.5} min={0} onChange={setWeight} />
+            <Stepper label="Weight" unit="kg" value={empty} step={2.5} onChange={setEmpty} />
+            <Stepper label="Weight" unit="kg" value={1234.75} step={2.5} onChange={setWeight} />
           </View>
         </View>
       </Screen>

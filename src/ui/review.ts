@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { ChoiceError, NotFitnotesError } from '../data/fitnotes';
 import type { FitnotesData, Imported } from '../data/fitnotes';
+import { note } from '../device/trace';
 import { Refused } from '../view/refused';
 import { answerRight, importOne, importReviewed, nothingYet, readAnswers, readLibrary, saveAnswers, startOver, takeBack, withoutAnswer } from '../view/review';
 import type { Answers, Reviewed, ReviewResult } from '../view/review';
@@ -58,11 +59,14 @@ async function alone<T>(app: App, work: (own: Review) => Promise<T>, then: (answ
   if (!review || review.isBusy || review.share !== null) throw new Refused('Something else is still going on');
   const own = review;
   set({ ...own, isBusy: true, problem: null });
+  note({ what: 'import', step: 'starts' });
   try {
     const result = await app.backup.alone(() => work(own));
+    note({ what: 'import', step: 'done' });
     set({ ...own, problem: null, answers: then(own.answers) });
     return result;
   } catch (error) {
+    note({ what: 'import', step: 'failed' });
     set({ ...own, problem: null });
     throw error instanceof ChoiceError || error instanceof NotFitnotesError ? new Refused(error.message.replace(/\.$/, '')) : error;
   }
@@ -86,12 +90,15 @@ export async function runImport(app: App): Promise<void> {
   if (!review || review.isBusy || review.share !== null || review.result) return;
   const own: Review = { ...review, share: 0, problem: null };
   set(own);
+  note({ what: 'import', step: 'starts' });
   const onShare = (share: number) => set({ ...own, share });
   try {
     const library = await readLibrary(app.store);
     const result = await app.backup.alone(() => importReviewed(app.db, own.data, library, own.answers, app.timeZone, onShare));
+    note({ what: 'import', step: 'done' });
     set({ ...own, share: null, result });
   } catch (error) {
+    note({ what: 'import', step: 'failed' });
     const why = error instanceof ChoiceError || error instanceof NotFitnotesError || error instanceof Refused ? error.message : 'That did not work.';
     set({ ...own, share: null, problem: `${why.replace(/\.$/, '')}. Nothing was imported.` });
   }

@@ -29,9 +29,9 @@ export function Header({ title, onBack, onTitle, children }: HeaderProps) {
   const text = <Text kind="title" size={size} lines={lines} style={[styles.text, lines > 1 && styles.two]}>{title}</Text>;
   return (
     <View style={styles.header}>
-      <Press onPress={onBack} accessibilityLabel="Back" style={styles.back}><Icon name="back" size={28} /></Press>
+      <Press name="back" onPress={onBack} accessibilityLabel="Back" style={styles.back}><Icon name="back" size={28} /></Press>
       {onTitle
-        ? <Press onPress={onTitle} accessibilityLabel={`${title}, change`} style={[styles.title, styles.button]}>{text}<Icon name="down" size={20} /></Press>
+        ? <Press name="down" onPress={onTitle} accessibilityLabel={`${title}, change`} style={[styles.title, styles.button]}>{text}<Icon name="down" size={20} /></Press>
         : <View accessible accessibilityRole="header" style={styles.title}>{text}</View>}
       {children}
     </View>

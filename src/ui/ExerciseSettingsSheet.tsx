@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { note as log } from '../device/trace';
 import { nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings } from '../view/exerciseSettings';
 import type { ExerciseChanges, ExerciseSettings, SettingsOf } from '../view/exerciseSettings';
 import { addedText, undoEmptyWeight } from '../view/emptyWeight';
@@ -48,6 +49,8 @@ export function ExerciseSettingsSheet(
   const app = useApp();
   // What is on screen, which can be ahead of what is saved.
   const [shown, setShown] = useState<ExerciseSettings | null>(null);
+  // Read for this opening. Without it the next one would first show the last one for a moment.
+  const [isRead, setRead] = useState(false);
   const latest = useRef<ExerciseSettings | null>(null);
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
@@ -112,6 +115,8 @@ export function ExerciseSettingsSheet(
     isOpen.current = true;
     return () => {
       isOpen.current = false;
+      setRead(false);
+      setProblem(null);
       leave.current();
     };
   }, [open]);
@@ -120,21 +125,27 @@ export function ExerciseSettingsSheet(
     let current = true;
     machine.current = machineId;
     latest.current = null;
-    setShown(null);
+    setRead(false);
     setPage(onlyOwn ? 'own' : 'all');
     setProblem(null);
+    log({ what: 'sheet', name: 'exercise settings', step: 'reads' });
     // Something typed the last time can still be on its way.
     saving.current.then(() => readExerciseSettings(app.store, of())).then((settings) => {
+      log({ what: 'sheet', name: 'exercise settings', step: 'was read' });
       if (!current) return;
       show(settings);
+      setRead(true);
       setName(settings.name ?? '');
       setNote(settings.note);
-    }, () => { if (current) setProblem('read'); });
+    }, () => {
+      log({ what: 'sheet', name: 'exercise settings', step: 'was not read' });
+      if (current) setProblem('read');
+    });
     return () => { current = false; };
     // Not when the machine changes, since that is this sheet adding it.
   }, [open, attempt, app]);
 
-  if (problem === 'read' || !shown) {
+  if (problem === 'read' || !isRead || !shown) {
     return (
       <Sheet name="exercise settings unread" title={title} open={open && problem === 'read'} onClose={onClose}>
         <Text style={styles.space}>The settings could not be read.</Text>
@@ -218,6 +229,9 @@ export function ExerciseSettingsSheet(
       name="exercise settings"
       title={title} subtitle={hasMachine ? capital(place.filter(Boolean).join(' ')) || undefined : undefined} open={open} onClose={onClose}
     >
+      <View style={styles.first}>
+        <Row title={shown.own ? 'Exercise' : 'Name of the exercise'} value={shown.exerciseName} onPress={() => openPage('own')} />
+      </View>
       {hasMachine && <Field label="Name on the machine" value={name} onChange={setName} onLeave={keepTyped} />}
       <Field label="Note" value={note} onChange={setNote} onLeave={keepTyped} multiline />
       {failed}
@@ -262,12 +276,12 @@ export function ExerciseSettingsSheet(
           <Row title="Delete this machine" onPress={() => openPage('delete')} />
         </>
       )}
-      <Row title={shown.own ? 'Exercise' : 'Name of the exercise'} value={shown.exerciseName} onPress={() => openPage('own')} />
     </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
+  first: { marginTop: -12, marginBottom: 10 },
   space: { marginBottom: 14 },
   explain: { marginTop: 14 },
 });

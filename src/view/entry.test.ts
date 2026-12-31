@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { followValue, leave, show, startEntry, typeText } from './entry';
 import type { Entry } from './entry';
 
-const weight = { min: 0, whole: false } as const;
-const reps = { min: 1, whole: true } as const;
+const weight = { whole: false } as const;
+const reps = { whole: true } as const;
 /** Types texts one after the other, with a parent that keeps what it is sent. */
 const type = (entry: Entry, limits: typeof weight | typeof reps, ...texts: string[]) =>
   texts.reduce((now, text) => followValue(typeText(now, text, limits), typeText(now, text, limits).sent), entry);
@@ -20,10 +20,10 @@ describe('typing a number', () => {
     expect(typeText(before, text, weight)).toBe(before);
   });
 
-  it('refuses part of a rep and no reps', () => {
+  it('refuses part of a rep, and takes 0 reps', () => {
     const before = type(startEntry(7), reps, '8');
     expect(typeText(before, '8.', reps)).toBe(before);
-    expect(typeText(before, '0', reps)).toBe(before);
+    expect(typeText(before, '0', reps).sent).toBe(0);
     expect(typeText(before, '12', reps).sent).toBe(12);
   });
 

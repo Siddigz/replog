@@ -2,6 +2,7 @@ package com.siddigz.trace
 
 import android.app.ActivityManager
 import android.content.Context
+import android.graphics.Matrix
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
@@ -9,6 +10,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import java.io.File
@@ -16,9 +18,13 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private const val KEEP = 400
+/** More than an hour of steady use. A line is about 60 letters. */
+private const val KEEP = 4000
 private const val MOST_ENDS = 16
 private const val EVERY = 1000L
+
+/** After a sheet closed. Its window fades out first. */
+private const val GONE_AFTER = 600L
 private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
 
 /** Writes and watches on a thread of its own, so that no tap waits for it. A log that fails must never stop the app. */
@@ -58,6 +64,38 @@ object Trace {
   }
 
   fun alive(sheets: Int) = quietly { watch.scriptMoves(sheets, SystemClock.uptimeMillis()) }
+
+  /** What a tap at this place in dp meets by the phone's own reckoning. Only kinds of views, never what they say. */
+  fun at(x: Float, y: Float) {
+    main.post {
+      runCatching {
+        val window = WindowInspector.getGlobalWindowViews().last { it.visibility == View.VISIBLE }
+        val density = window.resources.displayMetrics.density
+        val path = viewsAt(window, x * density, y * density)
+        val button = if (path.any { it.isClickable }) "in a button" else "in no button"
+        note("the phone finds there ${path.takeLast(4).joinToString(" > ") { it.javaClass.simpleName }}, $button")
+      }
+    }
+  }
+
+  fun windows() {
+    main.postDelayed({ runCatching { note("windows of sheets now: ${sheetWindows()}") } }, GONE_AFTER)
+  }
+
+  /** From the outside in, the one that is drawn on top at each step. */
+  private fun viewsAt(view: View, x: Float, y: Float): List<View> {
+    if (view is ViewGroup) {
+      for (order in view.childCount - 1 downTo 0) {
+        val child = view.getChildAt(view.getChildDrawingOrder(order)) ?: continue
+        if (child.visibility != View.VISIBLE) continue
+        val point = floatArrayOf(x + view.scrollX - child.left, y + view.scrollY - child.top)
+        val back = Matrix()
+        if (child.matrix.invert(back)) back.mapPoints(point)
+        if (point[0] >= 0 && point[1] >= 0 && point[0] < child.width && point[1] < child.height) return listOf(view) + viewsAt(child, point[0], point[1])
+      }
+    }
+    return listOf(view)
+  }
 
   /** After all that was noted before. */
   fun read(done: (List<String>) -> Unit) {

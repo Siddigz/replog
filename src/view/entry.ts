@@ -10,7 +10,7 @@ export interface Entry {
   before: number | null;
 }
 
-export interface Limits { min: 0 | 1; whole: boolean }
+export interface Limits { whole: boolean }
 
 export const startEntry = (value: number | null): Entry => ({ typed: null, sent: value, before: value });
 
@@ -18,10 +18,10 @@ export const startEntry = (value: number | null): Entry => ({ typed: null, sent:
 export const followValue = (entry: Entry, value: number | null): Entry => (value === entry.sent ? entry : startEntry(value));
 
 /** Gives back the same entry for text that is not a number within the limits, so the key does nothing. */
-export function typeText(entry: Entry, text: string, { min, whole }: Limits): Entry {
+export function typeText(entry: Entry, text: string, { whole }: Limits): Entry {
   if (text === '') return { ...entry, typed: '', sent: entry.before };
   if (whole ? /\D/.test(text) : /[.,]\d{3}/.test(text)) return entry;
-  const value = parseNumber(text, { min });
+  const value = parseNumber(text);
   return value === null ? entry : { ...entry, typed: text, sent: value };
 }
 

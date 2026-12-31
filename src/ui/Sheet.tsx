@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { ScrollViewInstance } from 'react-native';
 import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { note } from '../device/trace';
+import { note, noteWindows } from '../device/trace';
 import { createSheets } from '../view/sheets';
 import type { SheetName } from '../view/trace';
 import { IconButton } from './Button';
@@ -29,6 +29,11 @@ export function Sheet({ name, title, subtitle, open, onClose, children, atEnd = 
   const { top, bottom } = useSafeAreaInsets();
   const { buttons, space } = useNavigationBar();
   const [below] = useState(() => new Animated.Value(0));
+  // React Native makes the window of a Modal ahead of time. When the Modal is taken away again before it was put on
+  // screen, that window stays, unseen, and catches every tap. So a sheet that is opened and closed at once gets none.
+  const [isSure, setSure] = useState(false);
+  useEffect(() => setSure(open), [open]);
+  const isShown = open && isSure;
   // The second tap of a double one must not close the sheet that the first one opened, or answer it.
   const still = useStill();
   const taps = useLostTaps();
@@ -46,7 +51,10 @@ export function Sheet({ name, title, subtitle, open, onClose, children, atEnd = 
   useEffect(() => {
     if (!open) return;
     note({ what: 'sheet', name, step: 'opens' });
-    return () => note({ what: 'sheet', name, step: 'closed' });
+    return () => {
+      note({ what: 'sheet', name, step: 'closed' });
+      noteWindows();
+    };
   }, [open, name]);
   const closeBy = (step: 'closing by back' | 'closing by its button' | 'closing by a tap outside') => () => {
     note({ what: 'sheet', name, step });
@@ -56,16 +64,16 @@ export function Sheet({ name, title, subtitle, open, onClose, children, atEnd = 
   useEffect(() => (open ? sheets.add(() => close.current()) : undefined), [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!isShown) return;
     still.hold();
     below.setValue(80);
     Animated.timing(below, { toValue: 0, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     return screens.hold;
-  }, [open, below, still]);
+  }, [isShown, below, still]);
 
   return (
     <Modal
-      visible={open} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent
+      visible={isShown} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent
       onShow={() => note({ what: 'sheet', name, step: 'on screen' })} onRequestClose={closeBy('closing by back')}
     >
       <KeyboardAvoidingView

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Unit } from '../core/types';
+import { note } from '../device/trace';
 import { bodyWeightStart, saveBodyWeight, weightIn } from '../view/bodyWeight';
 import type { ShownWeight } from '../view/bodyWeight';
 import { formatNumber } from '../view/numbers';
@@ -32,9 +33,16 @@ export function BodyWeightSheet({ open, onClose, onSaved, onFailedLate }: BodyWe
   useEffect(() => {
     if (!open) return;
     let current = true;
+    note({ what: 'sheet', name: 'body weight', step: 'reads' });
     bodyWeightStart(app.store).then(
-      (start) => { if (current) setWeight(start); },
-      () => { if (current) setWeight('unreadable'); },
+      (start) => {
+        note({ what: 'sheet', name: 'body weight', step: 'was read' });
+        if (current) setWeight(start);
+      },
+      () => {
+        note({ what: 'sheet', name: 'body weight', step: 'was not read' });
+        if (current) setWeight('unreadable');
+      },
     );
     return () => { current = false; };
   }, [open, attempt, app]);
@@ -65,7 +73,7 @@ export function BodyWeightSheet({ open, onClose, onSaved, onFailedLate }: BodyWe
           <View style={styles.units}><Units unit={weight.unit} onChoose={chooseUnit} /></View>
           <View style={styles.number}>
             <Stepper
-              label="Weight" unit={weight.unit} value={value} step={0.5} min={0}
+              label="Weight" unit={weight.unit} value={value} step={0.5}
               onChange={(next) => setWeight({ ...weight, last: next === null ? null : { value: next, unit: weight.unit } })}
             />
           </View>

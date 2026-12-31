@@ -56,7 +56,7 @@ export function EmptyWeight({ title, settings: { unit, emptyWeight, asksEarlier,
   return (
     <Sheet name="empty weight" title={canSetBar ? 'Weight of the bar' : 'Weight with no plates on'} subtitle={title} open={open} onClose={onClose}>
       <View style={styles.number}>
-        <Stepper label="Weight" unit={unit} value={value} step={(unit === 'lb' ? 5 : 2.5) / (canSetBar ? 5 : 1)} min={0} onChange={(next) => setValue(next ?? 0)} />
+        <Stepper label="Weight" unit={unit} value={value} step={(unit === 'lb' ? 5 : 2.5) / (canSetBar ? 5 : 1)} onChange={(next) => setValue(next ?? 0)} />
       </View>
       <Button
         kind="main" text="Save" disabled={canSetBar && value === 0}
