@@ -1,0 +1,65 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createSheets } from './sheets';
+
+describe('leaving the sheets that are open', () => {
+  let sheets: ReturnType<typeof createSheets>;
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sheets = createSheets();
+    return () => { vi.useRealTimers(); };
+  });
+
+  /** One that closes as soon as it is asked to and `may`. */
+  function open(may = () => true) {
+    const close = vi.fn(() => { if (may()) remove(); });
+    const remove = sheets.add(close);
+    return { close, remove };
+  }
+
+  it('without one, there is nothing to wait for', async () => {
+    const then = vi.fn();
+    void sheets.leave().then(then);
+    await wait(0);
+    expect(then).toHaveBeenCalledWith(true);
+  });
+
+  it('closes it, and only then goes on', async () => {
+    const { close } = open();
+    const then = vi.fn();
+    void sheets.leave().then(then);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(then).not.toHaveBeenCalled();
+    await wait(400);
+    expect(then).toHaveBeenCalledWith(true);
+  });
+
+  it('closes the one that shows in its place too', async () => {
+    let second: ReturnType<typeof open> | undefined;
+    const remove = sheets.add(() => {
+      remove();
+      second = open();
+    });
+    const then = vi.fn();
+    void sheets.leave().then(then);
+    await wait(1000);
+    expect(second?.close).toHaveBeenCalled();
+    expect(then).toHaveBeenCalledWith(true);
+  });
+
+  it('asks again while an answer is being saved, and stays where it is when that takes long', async () => {
+    let isBusy = true;
+    open(() => !isBusy);
+    const then = vi.fn();
+    void sheets.leave().then(then);
+    await wait(500);
+    isBusy = false;
+    await wait(400);
+    expect(then).toHaveBeenCalledWith(true);
+
+    open(() => false);
+    void sheets.leave().then(then);
+    await wait(5000);
+    expect(then).toHaveBeenLastCalledWith(false);
+  });
+});

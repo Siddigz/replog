@@ -8,6 +8,7 @@ import { isJustOver, readRest, restLeft } from '../view/rest';
 import type { Rest } from '../view/rest';
 import { nextText, restOrder } from '../view/restNotice';
 import { useApp } from './app';
+import { sheets } from './Sheet';
 
 const TICK_MS = 250;
 // What to do next is only for the lock screen, so it is read after the screen has shown the set that was logged.
@@ -67,14 +68,15 @@ export function RestProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // A tap that opened the app waits until the rest is read.
     if (!isRead) return;
-    const open = () => {
+    const open = async () => {
       if (!takeOpenRest() || !latest.current) return;
+      if (!await sheets.leave() || !latest.current) return;
       const { exerciseId, machineId, workoutId } = latest.current;
       if (decodeURIComponent(path) === `/exercise/${exerciseId}`) return;
       router.navigate({ pathname: '/exercise/[id]', params: { id: exerciseId, workoutId, ...(machineId !== null && { machineId }) } });
     };
-    open();
-    return onOpenRest(open);
+    void open();
+    return onOpenRest(() => { void open(); });
   }, [router, path, isRead]);
 
   useEffect(() => {

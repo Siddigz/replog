@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { createSheets } from '../view/sheets';
 import { IconButton } from './Button';
 import { useNavigationBar } from './navigationBar';
 import { screens, useStill } from './still';
 import { Text } from './Text';
 import { EDGE, SHADE, colours } from './theme';
+
+/** Those that are open. They cover every screen, so they close before one opens from outside them. */
+export const sheets = createSheets();
 
 interface SheetProps { title: string; subtitle?: string; open: boolean; onClose(): void; children: ReactNode }
 
@@ -17,6 +21,10 @@ export function Sheet({ title, subtitle, open, onClose, children }: SheetProps) 
   const [below] = useState(() => new Animated.Value(0));
   // The second tap of a double one must not close the sheet that the first one opened, or answer it.
   const still = useStill();
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; });
+
+  useEffect(() => (open ? sheets.add(() => close.current()) : undefined), [open]);
 
   useEffect(() => {
     if (!open) return;
