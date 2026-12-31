@@ -178,7 +178,7 @@ node scripts/build-library.ts path/to/exercises.json
 ```
 
 It counts each correction of an exercise in `revised`, and keeps the counts in `src/library/revisions.json`, also of exercises that were taken out. By that number the app takes it on phones that have the exercise already,
-unless something about the exercise was changed there, such as its note or its rest. The kind and the measure of an exercise cannot be corrected.
+unless something about the exercise was changed there, such as its name or its note. The kind and the measure of an exercise cannot be corrected.
 
 ## Exercise pictures
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineName } from '../data/store';
-import { agoText, machineNamer, musclesText } from './names';
+import { agoText, cleanName, machineNamer, musclesText } from './names';
 
 describe('muscles', () => {
   it.each([
@@ -47,4 +47,11 @@ describe('the name of a machine', () => {
     const name = machineNamer(new Map([['a', merged], ['old', merged], ['b', machine('b', 'Iso Press', ['Gym B'], true)]]));
     expect(name('Chest Press', 'old')).toEqual({ title: 'Iso Press', type: 'Chest Press' });
   });
+});
+
+it.each([
+  ['  Leg \t  Press\n', 'Leg Press'], ['Leg\u00a0Press', 'Leg Press'], ['Le\u00adg\u200b\u200d Press\ufeff', 'Leg Press'], ['\u200b \u200d\ufe0f', ''],
+  ['Élan 45° 🏋🏽‍♂️ ❤️', 'Élan 45° 🏋🏽‍♂️ ❤️'],
+])('saves the name %j as %j', (name, saved) => {
+  expect(cleanName(name)).toBe(saved);
 });

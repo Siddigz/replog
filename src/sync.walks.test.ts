@@ -21,6 +21,8 @@ import { dataOf, exportJson } from './data/transfer';
 import type { Row } from './data/transfer';
 import { columnsOf } from './data/values';
 import { closeStaleWorkouts, stillOpen } from './view/openWorkout';
+import { changeExercise } from './view/ownExercise';
+import { readDay } from './view/past';
 
 const BENCH = 'Barbell_Bench_Press_-_Medium_Grip';
 const PRESS = 'Leg_Press';
@@ -288,6 +290,49 @@ describe('two devices that change the same row with no signal', () => {
       }
       expect(ends.size).toBe(1);
     });
+});
+
+describe('an exercise that was renamed', () => {
+  const nameOn = async ({ store }: Device) => (await store.get<{ name: string }>('exercises', BENCH))!.name;
+  const rename = (device: Device, name: string) => changeExercise(device.store, BENCH, { name });
+  async function twoPhones(): Promise<[Device, Device]> {
+    const [a, b] = [await openDevice('a'), await openDevice('b')];
+    await a.store.seedLibrary();
+    await b.store.seedLibrary();
+    return [a, b];
+  }
+
+  it('has the name on a second phone and on a new one, with its old sets, until it is emptied', async () => {
+    const [a, b] = await twoPhones();
+    await a.store.put('workouts', { id: 'w', date: '2026-03-01', started_at: NOW - DAY, ended_at: NOW - DAY + 60_000 });
+    await a.store.put('sets', { workout_id: 'w', exercise_id: BENCH, position: 0, weight: 100, unit: 'lb', reps: 8, logged_at: NOW - DAY });
+    await syncAll(a, b);
+    a.clock += 1000;
+    await rename(a, 'Flat Bench');
+    const c = await openDevice('c');
+    await c.store.seedLibrary();
+    await syncAll(a, b, c);
+    for (const device of [b, c]) {
+      expect(await nameOn(device)).toBe('Flat Bench');
+      expect((await readDay(device.store, { date: '2026-03-01' }, NOW, 'UTC')).workouts[0].exercises)
+        .toMatchObject([{ title: 'Flat Bench', sets: [{ weight: 100 }] }]);
+    }
+    b.clock += 2000;
+    await rename(b, '');
+    await syncAll(b, a);
+    expect(await nameOn(a)).toBe('Barbell Bench Press');
+  });
+
+  it.each([['first', 0], ['last', 1]])('on both phones has the later name, when the earlier one syncs %s', async (_, place) => {
+    const [a, b] = await twoPhones();
+    a.clock += 1000;
+    b.clock += 2000;
+    await rename(a, 'Earlier');
+    await rename(b, 'Later');
+    const order = place === 0 ? [a, b] : [b, a];
+    await syncAll(...order, ...order);
+    expect([await nameOn(a), await nameOn(b)]).toEqual(['Later', 'Later']);
+  });
 });
 
 describe('a weekly copy', () => {

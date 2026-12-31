@@ -2,7 +2,7 @@
 // `importReviewed`.
 import { canHaveHelp } from '../core/help';
 import { likeness, words } from '../core/likeness';
-import { byName } from '../core/names';
+import { bothNames, byName } from '../core/names';
 import type { Kind, LocalDate, Measure } from '../core/types';
 import type { Db } from '../data/db';
 import { importFitnotes, isAssisted, matchExercises } from '../data/fitnotes';
@@ -238,8 +238,8 @@ export function searchLibrary(library: LibraryExercise[], { name, measure }: Pic
   const wanted = searchKey(text);
   const own = words(name);
   return library
-    .filter((one) => one.measure === measure && searchKey(one.name).includes(wanted))
-    .map((one) => ({ one, like: likeness(own, words(one.name)) }))
+    .filter((one) => one.measure === measure && bothNames(one).some((called) => searchKey(called).includes(wanted)))
+    .map((one) => ({ one, like: Math.max(...bothNames(one).map((called) => likeness(own, words(called)))) }))
     .sort((a, b) => b.like - a.like || a.one.common - b.one.common)
     .map(({ one }) => one);
 }
