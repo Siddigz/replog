@@ -222,8 +222,8 @@ export function ExerciseSettingsSheet(
       {failed}
       <StepRow
         title="Rest" value={`${shown.rest} s`}
-        onLess={() => change({ rest: nextRest(latest.current!.rest, -1, shown.usualRest) })}
-        onMore={() => change({ rest: nextRest(latest.current!.rest, 1, shown.usualRest) })}
+        onLess={() => change({ rest: nextRest(latest.current!.rest, -1) })}
+        onMore={() => change({ rest: nextRest(latest.current!.rest, 1) })}
       />
       {!isTimed && (
         <>
