@@ -6,7 +6,7 @@ import { Press } from './Button';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
 import { Text } from './Text';
-import { underMessage } from './still';
+import { screens, underMessage } from './still';
 import { EDGE, colours } from './theme';
 
 export interface Message { text: string; icon?: IconName; onUndo?(): void }
@@ -45,6 +45,8 @@ export function Toast({ message, onDone }: { message: Message | null; onDone(): 
   };
   const hide = () => {
     note({ what: 'press', on: 'message', step: 'taken' });
+    // The second tap of a double one would press what was under it, such as Back.
+    screens.hold();
     onDone();
   };
   return (

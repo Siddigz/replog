@@ -127,7 +127,7 @@ export function ReviewSheet({ row: now, found, blocked, stays, library, open, on
             {(state === 'imported' || state === 'some') && (
               <>
                 {found && <Text colour="quiet">{found.isSent ? SENT : removalText(found)}</Text>}
-                {!found?.isSent && <Button kind="other" text="Take it back" onPress={() => run(onTakeBack)} />}
+                {found && !found.isSent && <Button kind="other" text="Take it back" onPress={() => run(onTakeBack)} />}
               </>
             )}
           </View>

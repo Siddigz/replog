@@ -68,7 +68,7 @@ made up.
     <td valign="top">
       <img src="docs/images/import.webp" width="270" alt="Looking through an import: each exercise with what it becomes"><br>
       <b>Import from another app</b><br>
-      A FitNotes backup, or a CSV file from Strong or Hevy. You see what each exercise becomes before anything is saved.
+      A FitNotes backup, or a CSV file from Strong or Hevy. One exercise at a time or all at once, and each can be taken back.
     </td>
   </tr>
 </table>
