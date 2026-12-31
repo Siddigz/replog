@@ -5,7 +5,7 @@ import type { NoLocation } from '../device/location';
 import { arrive, createLookout, hasPlaces, noteUnknown, savePlace } from '../view/arrival';
 import type { App } from './app';
 
-/** Chooses the gym the owner is at when the app opens and when it comes back to the front or a workout starts, once a gym has a place. */
+/** Chooses the gym the owner is at, also for a workout without a set, when the app opens and when it comes back to the front or a workout starts, once a gym has a place. */
 export function useArrival(app: App | null): void {
   useEffect(() => {
     if (!app) return;

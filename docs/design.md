@@ -25,8 +25,9 @@ what was chosen and why. The numbers are judgement calls, not measured.
   After those, New is always the last.
 
 **Arriving.** Once a gym's place is saved, the app reads the location when it opens, comes back to the front or a workout starts, and
-chooses the saved gym within 200 m. It never does so in the background. The time at the gym runs from the arrival. A workout that is
-never ended closes 2 hours after its last set.
+chooses the saved gym within 200 m. It never does so in the background. Start does not wait for it: a workout without a set goes to
+the gym that is found, unless its place was chosen by hand, from 5 minutes before Start on. One with a set never moves by itself.
+The time at the gym runs from the arrival. A workout that is never ended closes 2 hours after its last set.
 
 **Reminders.** One a day at most: after 3 days without a workout, or when the weekly goal needs every day that is left. It comes 2 hours
 before the usual time, or the evening before when that is in the morning or not known yet. After 3 in a row without a workout it
@@ -46,6 +47,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Asking for the location | When a gym's place is saved | When the app opens: a question before it is clear what it is for |
 | Reading the location | Android's own service, once | Google's: not needed for one reading |
 | A gym or Home chosen by hand | Stays until the next arrival | The location always wins: it would undo a choice at every opening |
+| Start before the location is known | Starts at once at the gym used last, and goes along when another is found before the first set | Waiting for the location: up to 20 seconds at every Start. Moving sets by itself: a wrong location would change what was logged |
 | Another gym chosen mid-workout | The whole workout moves, and what it added to the first gym is taken back. The message has an Undo | Moving only what comes next: one machine's history would be split between two gyms |
 | Hidden or taken back at a gym, but used there on another phone | A set logged after that brings it back | The last change always wins: the other phone's set would be out of sight |
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
