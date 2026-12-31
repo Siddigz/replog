@@ -16,6 +16,7 @@ import { readProblem } from '../ui/Problem';
 import { Screen } from '../ui/Screen';
 import { Search } from '../ui/Search';
 import { Failure, Start } from '../ui/Start';
+import { useSettled } from '../ui/settled';
 import { useStill } from '../ui/still';
 import { Switch } from '../ui/Switch';
 import { Heading, Text } from '../ui/Text';
@@ -29,6 +30,9 @@ import type { MuscleGroup } from '../view/muscleGroups';
 import { agoText } from '../view/names';
 import { stillOpen } from '../view/openWorkout';
 
+/** The search waits for the next letter this long. */
+const TYPING_MS = 150;
+
 type Item = { heading: string } | Found;
 
 export default function FindScreen() {
@@ -39,6 +43,7 @@ export default function FindScreen() {
   const { leave } = useOpenWorkout(workoutId);
   const [text, setText] = useState('');
   const [picked, setPicked] = useState(NOTHING);
+  const searched = useSettled(text, TYPING_MS);
   const muscles = areasOf(picked);
   const [onlyHere, setOnlyHere] = useState(true);
   // Read once, so that the buttons stay where they are.
@@ -46,13 +51,13 @@ export default function FindScreen() {
   const still = useStill();
   const live = useLive(async () => {
     const { gym, hasGyms } = await readPlace(app.store);
-    const query = { text, muscles, onlyHere, gymId: gym?.id ?? null };
+    const query = { text: searched, muscles, onlyHere, gymId: gym?.id ?? null };
     order.current ??= await readGroupOrder(app.store);
     return {
       gym, hasGyms, query, order: order.current, works: await readWorks(app.store),
       results: await find(app.store, query, app.now(), app.timeZone),
     };
-  }, JSON.stringify([text, muscles, onlyHere]));
+  }, JSON.stringify([searched, muscles, onlyHere]));
   const [sheet, setSheet] = useState<'new' | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   useDone(setMessage);
