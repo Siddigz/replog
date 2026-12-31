@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { addDays, daysBetween, mondayOf, toLocal } from '../core/dates';
 import { HOME } from '../core/home';
-import { nameImported, removeFitnotes } from '../data/fitnotes';
+import { removeFitnotes } from '../data/fitnotes';
 import type { FitnotesData } from '../data/fitnotes';
 import { createStore } from '../data/store';
 import { addGym, chooseGym } from './gyms';
@@ -231,8 +231,6 @@ it('is sent once for an import, and once when that is removed', async () => {
   };
   await importReviewed(told, data, await readLibrary(store), { ...nothingYet, othersRight: true }, ZONE);
   await expect.poll(() => sent.map(({ days }) => days)).toEqual([['2026-03-02', '2026-03-04']]);
-  // The names of machines from version 2 change nothing here.
-  await nameImported(told);
   await removeFitnotes(told);
   await expect.poll(() => sent.map(({ days }) => days)).toEqual([['2026-03-02', '2026-03-04'], []]);
   sending.stop();
