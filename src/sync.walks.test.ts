@@ -20,6 +20,7 @@ import type { SyncResult } from './data/sync';
 import { dataOf, exportJson } from './data/transfer';
 import type { Row } from './data/transfer';
 import { columnsOf } from './data/values';
+import { closeStaleWorkouts, stillOpen } from './view/openWorkout';
 
 const BENCH = 'Barbell_Bench_Press_-_Medium_Grip';
 const PRESS = 'Leg_Press';
@@ -156,6 +157,56 @@ describe('a workout', () => {
     } finally {
       rmSync(folder, { recursive: true });
     }
+  });
+});
+
+describe('a workout that goes on while another phone is opened', () => {
+  const HOUR = 3_600_000;
+  /** The other phone saw the workout at its first set, and is opened when that is long ago. */
+  async function openedElsewhere(): Promise<{ phone: Device; other: Device }> {
+    const [phone, other] = [await usedPhone(), await openDevice('other')];
+    await syncAll(phone, other);
+    for (let i = 0; i < 5; i++) {
+      phone.clock += HOUR / 2;
+      await log(phone, 'w', 101 + i);
+    }
+    other.clock = phone.clock;
+    await closeStaleWorkouts(other.store, other.clock);
+    expect(await other.store.openWorkout()).toBeNull();
+    return { phone, other };
+  }
+
+  it.each([
+    ['its sets are online', ['phone', 'other', 'phone', 'other']], ['its phone had no signal', ['other', 'phone', 'other']],
+  ])('is not ended, when %s', async (_, order) => {
+    const { phone, other } = await openedElsewhere();
+    for (const name of order) await syncAll(name === 'phone' ? phone : other);
+    for (const { store, clock } of [phone, other]) {
+      expect(await stillOpen(store, 'w', clock)).toMatchObject({ id: 'w', last_set_at: phone.clock });
+    }
+    await log(phone, 'w', 110);
+    await syncAll(phone, other);
+    await expectEqual(phone, other);
+  });
+
+  it('is ended at its real last set when that too is long ago by then', async () => {
+    const { phone, other } = await openedElsewhere();
+    const last = phone.clock;
+    await syncAll(other);
+    phone.clock = other.clock += 5 * HOUR;
+    await syncAll(phone, other);
+    expect(await other.store.get('workouts', 'w')).toMatchObject({ ended_at: last });
+    await expectEqual(phone, other);
+  });
+
+  it('stays ended when that was done by hand', async () => {
+    const [phone, other] = [await usedPhone(), await openDevice('other')];
+    await syncAll(phone, other);
+    phone.clock = other.clock = NOW + 60_000;
+    await log(phone, 'w', 101);
+    await other.store.put('workouts', { id: 'w', ended_at: other.clock - 1 });
+    await syncAll(phone, other, phone);
+    expect(await phone.store.get('workouts', 'w')).toMatchObject({ ended_at: NOW + 59_999 });
   });
 });
 
@@ -299,6 +350,17 @@ describe('an import from FitNotes that was taken back and done again', () => {
     bodyWeights: [{ id: 1, date: '2025-03-02', time: '08:00:00', value: 80, unit: 'kg' }],
   };
   const choices = new Map([[2, PRESS]]);
+
+  it('does not change a workout that got a set in a later import', async () => {
+    const [phone, web] = [await usedPhone(), await openDevice('web')];
+    await importFitnotes(phone.db, data, choices, 'UTC');
+    const [before] = await phone.db.all<Row>("SELECT * FROM workouts WHERE id LIKE 'fn-%'");
+    await importFitnotes(phone.db, {
+      ...data, exercises: [{ ...data.exercises[0], sets: 2 }], sets: [...data.sets, { ...data.sets[0], id: 4, reps: 9 }],
+    }, choices, 'UTC');
+    await syncAll(phone, web, phone);
+    expect(await web.db.all("SELECT * FROM workouts WHERE id LIKE 'fn-%'")).toEqual([{ ...before, dirty: 0 }]);
+  });
 
   // A deletion is always dated later than an imported row, which has no date. So one left behind would win over the second import.
   it('leaves no deletion behind that could win over the new rows', async () => {

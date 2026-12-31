@@ -691,6 +691,23 @@ describe('backupStatus', () => {
     expect((await backupStatus(db, NOW + 7 * DAY)).warn).toBe(true);
   });
 
+  it('does not trust a last sync from when the clock was ahead', async () => {
+    clock = NOW + 365 * DAY;
+    await store.put('gyms', { id: 'a', name: 'a' });
+    await sync(fakeOnline());
+    await store.put('gyms', { id: 'b', name: 'b' });
+    await offline();
+    clock = NOW;
+    await store.put('gyms', { id: 'c', name: 'c' });
+    expect(await backupStatus(db, clock)).toEqual({ lastBackup: null, waiting: 2, warn: false });
+    await offline();
+    expect((await backupStatus(db, NOW + 7 * DAY - 1)).warn).toBe(false);
+    expect((await backupStatus(db, NOW + 7 * DAY)).warn).toBe(true);
+    clock += 8 * DAY;
+    await sync(fakeOnline());
+    expect(await backupStatus(db, clock)).toEqual({ lastBackup: clock, waiting: 0, warn: false });
+  });
+
   it('counts from the first try to sync on a device that never completed one', async () => {
     const other = await emptyDb();
     clock = NOW - 100 * DAY;

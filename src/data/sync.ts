@@ -2,7 +2,7 @@
 import { MAX_DATA, PAGE } from '../../server/src/shared';
 import type { Change, CopyInfo, CopyReply, SyncReply, SyncRequest } from '../../server/src/shared';
 import type { Db, SqlValue } from './db';
-import { reviveUsed } from './revive';
+import { goOn, reviveUsed } from './revive';
 import { SCHEMA, TABLES } from './schema';
 import { FIRST_BY_HAND, createStore } from './store';
 import type { Store } from './store';
@@ -47,6 +47,10 @@ async function readLocal(db: Db): Promise<Partial<Record<LocalKey, string>>> {
 
 const setLocal = (db: Db, key: LocalKey, value: string | number): Promise<void> =>
   db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [key, String(value)]);
+
+/** A time that was kept here. One to come is from when the clock was ahead, and says nothing. */
+const timeOf = (kept: string | undefined, now: number): number | null =>
+  (kept === undefined || Number(kept) > now ? null : Number(kept));
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -190,12 +194,12 @@ const unsentRows = TABLES.map((table) =>
 
 /**
  * How many rows are unsent, and when the oldest changed. Rows of no known time count from `undated`. What was made
- * by use or by an import is dated 0, and a little later with each change.
+ * by use or by an import is dated 0, and a little later with each change. A date to come is from when the clock was ahead.
  */
-async function waitingRows(db: Db, undated: number | null): Promise<{ waiting: number; oldest: number | null }> {
+async function waitingRows(db: Db, now: number, undated: number | null): Promise<{ waiting: number; oldest: number | null }> {
   const [found] = await db.all<{ waiting: number; oldest: number | null }>(
-    `SELECT COUNT(*) AS waiting, MIN(CASE WHEN updated_at < ${FIRST_BY_HAND} THEN ? ELSE updated_at END) AS oldest
-     FROM (${unsentRows})`, [undated]);
+    `SELECT COUNT(*) AS waiting, MIN(CASE WHEN updated_at < ${FIRST_BY_HAND} OR updated_at > ? THEN ? ELSE updated_at END) AS oldest
+     FROM (${unsentRows})`, [now, undated]);
   return found;
 }
 
@@ -211,9 +215,9 @@ function nextRequest(db: Db, now: () => number, received: boolean, onRevived: ()
     // Only now, since the set, its workout and the machine can come in different pages.
     if (received && await reviveUsed(tx)) onRevived();
     const changes = await unsent(tx);
-    const { waiting } = await waitingRows(tx, null);
+    const { waiting } = await waitingRows(tx, now(), null);
     const local = await readLocal(tx);
-    if (waiting > 0 && local.waiting_since === undefined) await setLocal(tx, 'waiting_since', now());
+    if (waiting > 0 && timeOf(local.waiting_since, now()) === null) await setLocal(tx, 'waiting_since', now());
     if (received && changes.length === 0) {
       // With a row that could not be sent, the backup is not complete.
       if (waiting === 0) {
@@ -227,7 +231,7 @@ function nextRequest(db: Db, now: () => number, received: boolean, onRevived: ()
 }
 
 /** Stores a page with its number, and marks as sent what has not changed since. Tells if there is more, and if a row here changed. */
-async function takeIn(db: Db, request: SyncRequest, reply: unknown): Promise<{ more: boolean; hasNews: boolean }> {
+async function takeIn(db: Db, now: () => number, request: SyncRequest, reply: unknown): Promise<{ more: boolean; hasNews: boolean }> {
   if (!isObject(reply)) throw new SyncError('server');
   const { store, next, changes, more } = reply as Partial<SyncReply>;
   if (typeof store !== 'string' || store === '' || (request.store !== null && store !== request.store)
@@ -244,6 +248,8 @@ async function takeIn(db: Db, request: SyncRequest, reply: unknown): Promise<{ m
       const { added, updated } = await writeRows(tx, table, rows, columns, 0);
       written += added + updated;
     }
+    // Here, so that nothing in between sees it ended.
+    if (written > 0) await goOn(tx, now());
     await setLocal(tx, 'store', store);
     await setLocal(tx, 'since', next!);
     return written > 0;
@@ -277,7 +283,7 @@ async function syncPages(db: Db, deps: SyncDeps, onNews: () => void): Promise<vo
     if (!request) return;
     const { status, reply } = await ask(deps, '/api/sync', request);
     if (status === 200) {
-      const page = await takeIn(db, request, reply);
+      const page = await takeIn(db, deps.now, request, reply);
       if (page.hasNews) onNews();
       received = !page.more;
       continue;
@@ -351,12 +357,12 @@ export function backupStatus(
 ): Promise<{ lastBackup: number | null; waiting: number; warn: boolean }> {
   return db.transaction(async (tx) => {
     const local = await readLocal(tx);
-    const lastBackup = local.last_sync === undefined ? null : Number(local.last_sync);
+    const lastBackup = timeOf(local.last_sync, now);
+    const waitingSince = timeOf(local.waiting_since, now);
     // Library exercises and FitNotes rows are dated 0, which says nothing about how long they have waited.
-    const { waiting, oldest } = await waitingRows(
-      tx, local.waiting_since === undefined ? null : Number(local.waiting_since));
+    const { waiting, oldest } = await waitingRows(tx, now, waitingSince);
     // Without a complete sync yet, the wait starts at the first try: imported rows can be years old.
-    const since = lastBackup ?? (local.waiting_since === undefined ? Infinity : Number(local.waiting_since));
+    const since = lastBackup ?? waitingSince ?? Infinity;
     const warn = oldest !== null && now - Math.max(oldest, since) >= WARN_AFTER;
     return { lastBackup, waiting, warn };
   });

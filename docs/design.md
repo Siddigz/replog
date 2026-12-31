@@ -58,8 +58,10 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Key of the backup | The phone makes it, and the computer only gets its fingerprint | Made on the computer: a secret would have to travel to the phone. A password: it could be guessed |
 | Where the key is kept | In the app's own database, where the workouts are, and in no export | Android's key store: one more package, and the key opens nothing that is not beside it already |
 | Setting up the backup | One script that asks before each step | Steps to copy by hand: more to get wrong |
+| Address of the store | The key only goes to a server that answers as a store does, and never to a second address | Sending it to whatever address was typed: a typing mistake would give it away |
 | When a backup fails | Settings says why. The first screen says something only after 7 days | A message each time: gyms have bad signal |
 | Row from before a new column | Gets the default of that column | Sending every row again after an update: a day's writes of the free plan |
+| Workout ended by a phone that had not seen its last sets | Goes on, or ends at its real last set | Waiting for the network before old workouts are closed: the app must open without it |
 | Workout removed as empty on another phone | Comes back when it has a set after all | The deletion wins: sets logged with no signal would be out of sight |
 | Hidden on another phone after the set, before the workout moved to that gym | Stays hidden until the next set there | Bringing it back: nothing tells when a workout moved, so what was hidden on purpose would come back too |
 | Files exported by older versions | Can always be restored, brought up to date one version at a time | Only files of the same version: an old export would be worth nothing |

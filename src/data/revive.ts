@@ -1,6 +1,7 @@
 import { closeStale } from '../core/visits';
 import type { Db } from './db';
 import { lastSetTimes } from './machines';
+import { isImported } from './past';
 import { createStore } from './store';
 
 /**
@@ -42,4 +43,21 @@ async function reviveWorkouts(db: Db): Promise<boolean> {
     await store.put('workouts', { id, ...(over && { ended_at: over.endedAt }) });
   }
   return gone.length > 0;
+}
+
+/**
+ * Undoes the end of a workout that a phone gave it for being left open, when sets came after that end: they were logged on
+ * another phone, and had not reached this one. An end by hand is never at the very time of a set.
+ */
+export async function goOn(db: Db, now: number): Promise<void> {
+  const ended = await db.all<{ id: string; started_at: number; last_set_at: number }>(
+    `SELECT w.id, w.started_at, MAX(s.logged_at) AS last_set_at
+     FROM workouts w JOIN sets s ON s.workout_id = w.id AND s.deleted = 0
+     WHERE w.deleted = 0 AND EXISTS (SELECT 1 FROM sets e WHERE e.workout_id = w.id AND e.logged_at = w.ended_at)
+     GROUP BY w.id HAVING MAX(s.logged_at) > w.ended_at`);
+  const store = createStore(db, { now: () => 0, newId: () => { throw new Error('A workout that goes on has an id'); } });
+  for (const { id, started_at: startedAt, last_set_at: lastSetAt } of ended) {
+    // One from FitNotes has made-up times.
+    if (!isImported(id)) await store.put('workouts', { id, ended_at: closeStale({ startedAt, lastSetAt }, now)?.endedAt ?? null });
+  }
 }
