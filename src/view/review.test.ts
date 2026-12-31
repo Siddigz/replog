@@ -48,13 +48,14 @@ describe('the list', () => {
   });
 
   it('goes by the number of sets in each part, then by name, and stays when some are answered', () => {
-    const counts = { 'Wiggle': 3, 'Machine Seated': 1, 'Abacus': 1, 'Push Ups': 4, 'Leg Press': 12, 'Barbell Curl': 4, 'Crunch': 1 };
+    const counts = { 'Wiggle': 3, 'Machine Seated': 1, 'Abacus': 1, 'Push Ups': 4, 'Leg Press': 12, 'Barbell Curl': 4, 'Good Morning': 4, 'Lateral Dumbbell Raise': 4, 'Crunch': 1 };
     const file: FitnotesData = {
       exercises: Object.entries(counts).map(([name, sets], i) => ({ id: i + 1, name, measure: 'reps', sets })),
       sets: Object.keys(counts).map((_, i) => set(i + 1, i + 1)), bodyWeights: [],
     };
     const names = (answers: Answers) => partsOf(reviewOf(file, library, answers, TODAY)).map(({ rows }) => rows.map(({ name }) => name));
-    const order = [['Wiggle', 'Abacus', 'Machine Seated'], ['Leg Press', 'Barbell Curl', 'Push Ups', 'Crunch']];
+    // Equal numbers go by the name on top, such as Dumbbell Lateral Raise.
+    const order = [['Wiggle', 'Abacus', 'Machine Seated'], ['Leg Press', 'Barbell Curl', 'Lateral Dumbbell Raise', 'Good Morning', 'Push Ups', 'Crunch']];
     expect(names(nothingYet)).toEqual(order);
     let answers = nothingYet;
     for (const row of reviewOf(file, library, nothingYet, TODAY)) {
@@ -64,11 +65,14 @@ describe('the list', () => {
   });
 
   it('says how many sets, when the last was, and what each becomes', () => {
-    expect(one(PRESS)).toMatchObject({ detail: '2 sets, last on Mar 2', text: 'Leg Press, machine, gym', pictured: { exerciseId: 'Leg_Press' } });
-    expect(one(PUSH)).toMatchObject({ detail: '1 set, last on Mar 2', text: 'Push-Up, home' });
-    expect(one(WIGGLE)).toMatchObject({ text: 'Not found in RepLog', pictured: null });
-    expect(one(FOREARM)).toMatchObject({ text: 'Left out', pictured: null });
-    expect(one(SEATED).text).toMatch(/^Maybe /);
+    expect(one(PRESS)).toMatchObject({ title: 'Leg Press', detail: '2 sets, last on Mar 2', text: 'Machine, gym', pictured: { exerciseId: 'Leg_Press' } });
+    // RepLog's name is on top, and the one of the file under it when it is another.
+    expect(one(PUSH)).toMatchObject({ title: 'Push-Up', detail: 'Push Ups in your file, 1 set, last on Mar 2', text: 'Home' });
+    expect(one(WIGGLE)).toMatchObject({ title: 'Wiggle', detail: '1 set, last on Mar 2', text: 'Not found in RepLog', pictured: null });
+    expect(one(FOREARM)).toMatchObject({ title: 'Forearm Pull-ups', detail: '1 set, last on Mar 2', text: 'Left out', pictured: null });
+    expect(one(SEATED).title).toMatch(/^Maybe /);
+    expect(one(SEATED).detail).toBe('Machine Seated in your file, 1 set, last on Mar 2');
+    expect(one(SEATED, become(SEATED, one(SEATED).becomes)).title).not.toMatch(/^Maybe /);
   });
 
   it('says that the weights of an assisted one are help, and always lets it be checked', () => {
@@ -84,13 +88,13 @@ describe('the list', () => {
   });
 
   it('does not say machine twice', () => {
-    expect(one(WIGGLE, become(WIGGLE, { to: 'library', exerciseId: 'Machine_Hip_Thrust' })).text).toBe('Hip Thrust Machine, gym');
+    expect(one(WIGGLE, become(WIGGLE, { to: 'library', exerciseId: 'Machine_Hip_Thrust' }))).toMatchObject({ title: 'Hip Thrust Machine', text: 'Gym' });
   });
 
   it('says cable for a cable, and the kind and the name of an own one', () => {
-    expect(one(WIGGLE, become(WIGGLE, { to: 'library', exerciseId: 'Face_Pull' })).text).toBe('Face Pull, cable, gym');
-    const own = become(WIGGLE, { to: 'own', name: 'Wiggle', kind: 'machine', muscles: ['chest'] });
-    expect(one(WIGGLE, own)).toMatchObject({ text: 'Your own, machine, gym', pictured: { kind: 'machine' } });
+    expect(one(WIGGLE, become(WIGGLE, { to: 'library', exerciseId: 'Face_Pull' }))).toMatchObject({ title: 'Face Pull', text: 'Cable, gym' });
+    const own = become(WIGGLE, { to: 'own', name: 'Wobble', kind: 'machine', muscles: ['chest'] });
+    expect(one(WIGGLE, own)).toMatchObject({ title: 'Wobble', detail: 'Wiggle in your file, 1 set, last on Mar 2', text: 'Your own, machine, gym', pictured: { kind: 'machine' } });
   });
 
   it('keeps an answered one in its place, and moves one that is now left out to the end', () => {
@@ -123,14 +127,14 @@ describe('a set that RepLog has no place for', () => {
 describe('the word home', () => {
   it('is only there when the exercise goes on the list of Home', () => {
     const shared = become(WIGGLE, { to: 'library', exerciseId: 'Pushups' });
-    expect(one(PUSH, shared).text).toBe('Push-Up, gym');
-    expect(one(PUSH, answersFrom(shared, one(WIGGLE, shared), { home: true })).text).toBe('Push-Up, home');
+    expect(one(PUSH, shared).text).toBe('Gym');
+    expect(one(PUSH, answersFrom(shared, one(WIGGLE, shared), { home: true })).text).toBe('Home');
   });
 
   it('is there when what is done at a gym has no set to keep', () => {
     const shared = become(WIGGLE, { to: 'library', exerciseId: 'Pushups' });
     const lost = { ...data, exercises: data.exercises.map((exercise) => (exercise.id === WIGGLE ? { ...exercise, notKept: { sets: 1, distances: 0 } } : exercise)) };
-    expect(reviewOf(lost, library, shared, TODAY).find(({ id }) => id === PUSH)!.text).toBe('Push-Up, home');
+    expect(reviewOf(lost, library, shared, TODAY).find(({ id }) => id === PUSH)!.text).toBe('Home');
   });
 });
 

@@ -50,7 +50,7 @@ export function ReviewSheet({ row, library, open, onClose, onAnswer }: ReviewShe
   };
   return (
     <>
-      <Sheet title={row.name} subtitle={row.detail} open={open && step !== 'own'} onClose={onClose}>
+      <Sheet title={row.title} subtitle={row.detail} open={open && step !== 'own'} onClose={onClose}>
         {step === 'choose' ? (
           <View style={styles.parts} {...still.catcher}>
             <Search value={text} onChange={setText} placeholder="Search exercises" />
@@ -66,7 +66,7 @@ export function ReviewSheet({ row, library, open, onClose, onAnswer }: ReviewShe
             <Text size={19}>{row.text}</Text>
             {row.help && <Text colour="gold">{row.help}</Text>}
             {row.notKept && <Text colour="gold">{row.notKept}</Text>}
-            {sameAs.length > 0 && <Text colour="quiet">{`One history with ${sameAs.join(', ')}`}</Text>}
+            {sameAs.length > 0 && <Text colour="quiet">{`One history with ${sameAs.join(', ')} in your file`}</Text>}
             {becomes?.to !== 'skip' && (
               <View>
                 <Text size={15} colour="quiet" style={styles.label}>Done at</Text>

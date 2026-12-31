@@ -10,7 +10,7 @@ import type { FitnotesData, Found, Imported, ImportResult, NotKept, OwnExercise 
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
 import { searchKey } from './find';
-import { dateText, kindText } from './names';
+import { capital, dateText, kindText } from './names';
 import { Refused } from './refused';
 
 /** An exercise that RepLog has, of the library or added by the owner. */
@@ -31,15 +31,20 @@ export const nothingYet: Answers = { becomes: {}, home: {}, othersRight: false }
 export interface Reviewed {
   id: number;
   key: string;
+  /** In the file. */
   name: string;
+  /** What it is called in RepLog, such as "Leg Press", with "Maybe" for a guess. The name in the file when it is nothing there. */
+  title: string;
+  /** The name in RepLog that was guessed. The list goes by it, so that no answer moves a row. */
+  sortName: string;
   measure: Measure;
   sets: number;
-  /** Such as "23 sets, last on Oct 3". */
+  /** Such as "Leg press in your file, 23 sets, last on Oct 3", without the name when it is the same in RepLog. */
   detail: string;
   /** Null when nothing like it was found. While it is open this is only a guess. */
   becomes: Becomes | null;
   home: boolean;
-  /** Such as "Leg Press, machine, gym". */
+  /** Such as "Machine, gym". */
   text: string;
   /** Such as "2 sets without reps are not kept", or null. */
   notKept: string | null;
@@ -93,7 +98,8 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
     const isOpen = isUnsure && (!said || isGone);
     const isHelp = becomes?.to === 'library' && canHaveHelp(becomes.exerciseId) && isAssisted(exercise.name) && weighted.has(exercise.id);
     return {
-      id: exercise.id, key, name: exercise.name, measure: exercise.measure, sets: exercise.sets, becomes, home, isUnsure, isOpen, onMachine, kind,
+      id: exercise.id, key, name: exercise.name, measure: exercise.measure, sets: exercise.sets, becomes,
+      sortName: guess?.to === 'library' ? byId.get(guess.exerciseId)!.name : exercise.name, home, isUnsure, isOpen, onMachine, kind,
       hasSets: exercise.sets > (exercise.notKept?.sets ?? 0), notKept: exercise.notKept ? notKeptText(exercise.notKept) : null,
       help: isHelp ? 'Its weights are imported as help, not as added weight' : null,
       detail: `${setsText(exercise.sets)}, last on ${dateText(last.get(exercise.id)!, today)}`,
@@ -105,12 +111,15 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
   const atGym = new Set(all.flatMap(({ becomes, home, hasSets }) => (becomes?.to === 'library' && !home && hasSets ? [becomes.exerciseId] : [])));
   const rows = all.map(({ kind, hasSets, ...row }) => {
     const { becomes, isOpen, onMachine } = row;
-    if (becomes === null || becomes.to === 'skip') return { ...row, text: becomes ? 'Left out' : 'Not found in RepLog' };
-    const called = becomes.to === 'library' ? byId.get(becomes.exerciseId)!.name : 'Your own';
+    if (becomes === null || becomes.to === 'skip') return { ...row, title: row.name, text: becomes ? 'Left out' : 'Not found in RepLog' };
+    const called = becomes.to === 'library' ? byId.get(becomes.exerciseId)!.name : becomes.name;
     const kindWord = onMachine ? kindText(kind!).toLowerCase() : '';
     const isAtHome = row.home && !(becomes.to === 'library' && atGym.has(becomes.exerciseId));
     const place = [...(called.toLowerCase().includes(kindWord) ? [] : [kindWord]), isAtHome ? 'home' : 'gym'];
-    return { ...row, text: [`${isOpen ? 'Maybe ' : ''}${called}`, ...place].join(', ') };
+    return {
+      ...row, title: `${isOpen ? 'Maybe ' : ''}${called}`, text: capital([...(becomes.to === 'own' ? ['your own'] : []), ...place].join(', ')),
+      detail: called === row.name ? row.detail : `${row.name} in your file, ${row.detail}`,
+    };
   });
 
   const same = new Map<string, string[]>();
@@ -128,7 +137,7 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
  * finger.
  */
 export function partsOf(rows: Reviewed[]): { heading: string; rows: Reviewed[] }[] {
-  rows = [...rows].sort((a, b) => b.sets - a.sets || byName(a.name, b.name));
+  rows = [...rows].sort((a, b) => b.sets - a.sets || byName(a.sortName, b.sortName));
   const isOut = ({ becomes }: Reviewed): boolean => becomes?.to === 'skip';
   return [
     { heading: 'Please check', rows: rows.filter(({ isUnsure }) => isUnsure) },
