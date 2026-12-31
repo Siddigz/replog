@@ -37,6 +37,7 @@ describe('a line', () => {
     expect(lineOf({ what: 'error', where: 'app', error })).toBe('error in the app: TypeError at 1:204512 1:99');
     expect(lineOf({ what: 'saving', step: 'failed', error: new Error('Error code 13: database or disk is full') })).toBe('saving failed: Error 13');
     expect(lineOf({ what: 'error', where: 'reading', error: 'a text' })).toBe('error in reading: other');
+    expect(lineOf({ what: 'error', where: 'promise', error: new RangeError('x') })).toMatch(/^error in a promise: RangeError/);
   });
 });
 

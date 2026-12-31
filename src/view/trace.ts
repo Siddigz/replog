@@ -24,7 +24,7 @@ export type SheetName = typeof SHEETS[number];
 const STEPS = ['opens', 'on screen', 'closing by back', 'closing by its button', 'closing by a tap outside', 'closed'] as const;
 
 const TAPS = { nothing: 'reached nothing', catcher: 'held back, too soon after a change' };
-const PLACES = { app: 'the app', screen: 'a screen', reading: 'reading' };
+const PLACES = { app: 'the app', screen: 'a screen', reading: 'reading', promise: 'a promise' };
 const KINDS = ['Error', 'TypeError', 'RangeError', 'ReferenceError', 'SyntaxError'];
 
 /** What the app says no with, on purpose. They have no name of their own, and a release build shortens those of classes. */

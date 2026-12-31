@@ -32,6 +32,10 @@ export function isAlive(openSheets: number): void {
 export const readTrace = async (): Promise<string[]> => await trace?.read() ?? [];
 
 type Handler = (error: unknown, isFatal?: boolean) => void;
+// The part of Hermes that React Native itself uses for this, but only in a development build. It changes nothing for the promise.
+declare const HermesInternal: {
+  enablePromiseRejectionTracker?(options: { allRejections: boolean; onUnhandled(id: number, error: unknown): void }): void;
+} | undefined;
 declare const ErrorUtils: { getGlobalHandler(): Handler; setGlobalHandler(handler: Handler): void } | undefined;
 
 let isNoting = false;
@@ -45,4 +49,6 @@ export function noteErrors(): void {
     note({ what: 'error', where: 'app', error });
     before(error, isFatal);
   });
+  if (__DEV__ || typeof HermesInternal === 'undefined') return;
+  HermesInternal?.enablePromiseRejectionTracker?.({ allRejections: true, onUnhandled: (_, error) => note({ what: 'error', where: 'promise', error }) });
 }
