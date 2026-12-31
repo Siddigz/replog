@@ -242,15 +242,18 @@ export function addMachine(
     const here = (await inside.machinesAt(exerciseId, gymId)).map(({ id }) => id);
     const nameOf = (id: string) => names.get(id)!.name;
     const named = all.filter(({ id, exercise_id }) => exercise_id === exerciseId && names.get(id)!.id === id && nameOf(id) !== null);
-    const alike = named.filter(({ id }) => plain(nameOf(id)!) === plain(wanted));
+    const called = named.filter(({ id }) => plain(nameOf(id)!) === plain(wanted));
+    // An imported one is also asked about by its name in the file, which is what the owner knew it by.
+    const alike = [...called, ...named.filter((one) => !called.includes(one) && plain(names.get(one.id)!.inFile ?? '') === plain(wanted))];
     const alikeHere = alike.filter(({ id }) => here.includes(id));
-    if (renamed && alikeHere.length > 0) throw new Refused(`There is already one called ${wanted} here`);
+    const isTaken = called.some(({ id }) => here.includes(id));
+    if (renamed && isTaken) throw new Refused(`There is already one called ${wanted} here`);
     const next = [...alikeHere, ...alike].find(({ id }) => !different.includes(id));
     if (next) {
       const ask = await askAbout(inside, { exerciseId, machineId: next.id }, names, await settings(inside).get('unit'));
       return { ask: alikeHere.includes(next) ? { ...ask, isHere: true } : ask };
     }
-    if (alikeHere.length > 0) return { rename: freeName(wanted, new Set(named.map(({ id }) => plain(nameOf(id)!)))) };
+    if (isTaken) return { rename: freeName(wanted, new Set(named.map(({ id }) => plain(nameOf(id)!)))) };
     // One at another gym is the one to note as different.
     const first = all.find(({ id }) => different.includes(id) && !here.includes(id)) ?? all.find(({ id }) => id === different[0]);
     const known = first && names.get(differentId(first.id, gymId));

@@ -113,6 +113,21 @@ describe('an imported machine', () => {
     expect(await title(other)).toEqual({ title: 'Big Press', type: 'At Gym B' });
   });
 
+  it('is asked about when one is added by its name in the file, and that name can still be given to another', async () => {
+    await bring(only(1));
+    const add = (more: object = {}) => addMachine(test.store, { name: ' red press', exerciseId: PRESS, gymId: 'gymA', ...more });
+    expect(await add()).toMatchObject({ ask: { machineId: 'fn-m-1', name: 'Leg Press', last: ['Red Press in your file', 'Last time', '100 lb, 10 reps'] } });
+    expect(await add({ same: 'fn-m-1' })).toEqual({ id: 'fn-m-1' });
+    expect(await add()).toMatchObject({ ask: { machineId: 'fn-m-1', isHere: true } });
+    const other = await add({ different: ['fn-m-1'] });
+    if (!('id' in other)) throw new Error('It was not added');
+    expect(other.id).not.toBe('fn-m-1');
+    expect(await title(other.id)).toEqual({ title: 'red press', type: 'Leg Press' });
+    expect((await title('fn-m-1')).title).toBe('Leg Press');
+    // Now one here has the name.
+    expect(await add({ different: ['fn-m-1', other.id] })).toMatchObject({ rename: 'red press 2' });
+  });
+
   it('keeps the name on screen when another one is joined into it', async () => {
     await bring(only(1));
     await test.store.put('machines', { id: 'door', exercise_id: PRESS, name: 'By the door', note: 'Seat 4' });
