@@ -1,4 +1,4 @@
-// The review of a FitNotes backup, held for the whole app, so that it is still there after leaving its screen.
+// The review of a file of another app, held for the whole app, so that it is still there after leaving its screen.
 import { useSyncExternalStore } from 'react';
 import { ChoiceError } from '../data/fitnotes';
 import type { FitnotesData } from '../data/fitnotes';

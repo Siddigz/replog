@@ -9,7 +9,7 @@ import { colours } from './theme';
 
 const SIZE = { width: 58, height: 50 };
 
-/** An exercise of FitNotes, with what it becomes. */
+/** An exercise of the file, with what it becomes. */
 export const ReviewRow = memo(function ReviewRow({ row, onPress }: { row: Reviewed; onPress(row: Reviewed): void }) {
   const { name, text, detail, notKept, help, pictured, isUnsure, isOpen } = row;
   return (

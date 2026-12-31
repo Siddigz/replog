@@ -196,16 +196,16 @@ describe('readFitnotes', () => {
   it('says in plain words why it refuses a file', async () => {
     await benchSets();
     await sourceSet(1, { date: '2026-13-01' });
-    expect(await reason()).toBe('This FitNotes backup is damaged: 1 row has a bad date.');
+    expect(await reason()).toBe('This file is damaged: 1 row has a bad date.');
     await source.run('DELETE FROM training_log');
     await sourceSet(2, { reps: -1, date: '2026-03-05' });
-    expect(await reason()).toBe('This FitNotes backup is damaged: 1 row has a bad rep count, on 2026-03-05.');
+    expect(await reason()).toBe('This file is damaged: 1 row has a bad rep count, on 2026-03-05.');
     await sourceSet(3, { metric_weight: -1, date: '2026-03-03' });
     await sourceSet(4);
     await sourceWeight(1, { value: 0, date: '2026-03-04' });
-    expect(await reason()).toBe('This FitNotes backup is damaged: 3 rows are bad, the first on 2026-03-03 with a bad weight.');
+    expect(await reason()).toBe('This file is damaged: 3 rows are bad, the first on 2026-03-03 with a bad weight.');
     source = openNodeDb();
-    expect(await reason()).toBe('This file is not a FitNotes backup.');
+    expect(await reason()).toBe('RepLog does not know this file. It takes its own exports and FitNotes backups.');
     const answersWrong: Db = { ...source, all: async (sql, params) => (sql.includes('quick_check') ? [{ quick_check: 'row 3 missing' }] as never[] : source.all(sql, params)) };
     await expect(readFitnotes(answersWrong)).rejects.toThrow('This file is damaged and cannot be read.');
     const broken = watchDb(source, () => { throw new Error('Error code 11: database disk image is malformed'); });

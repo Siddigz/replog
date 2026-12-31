@@ -53,7 +53,7 @@ function countSets(doneIn: DoneIn[]): SetCounts {
 function placeText({ id, gym_id: gymId, focus: chosen, imported }: PastWorkout, gyms: Gym[], done: SetCounts, primaryOf: (exerciseId: string) => readonly Muscle[]): string {
   const focus = chosen ?? dayType([...done.get(id) ?? []].map(([exerciseId, sets]) => ({ id: exerciseId, primary: primaryOf(exerciseId), sets })));
   const day = dayText({ gymId, focus, gymName: gyms.find((gym) => gym.id === gymId)?.name ?? null });
-  return imported && gymId === null ? `${day} from FitNotes` : day;
+  return imported && gymId === null ? `${day}, imported` : day;
 }
 
 export interface PastExercise extends DoneExercise { sets: TodaySet[]; setup: Setup }

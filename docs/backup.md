@@ -7,7 +7,7 @@ Nobody has done this with a real Cloudflare account yet. The steps marked **(not
 
 ## Setting it up
 
-You need this Mac and the phone. If you import from FitNotes, do that first and look through it: once the backup is on,
+You need this Mac and the phone. If you import from another app, do that first and look through it: once the backup is on,
 the import cannot be taken back.
 
 1. On the Mac, open Terminal. It is in Applications, Utilities.

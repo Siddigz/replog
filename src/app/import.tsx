@@ -21,7 +21,7 @@ import { colours } from '../ui/theme';
 import { blockedBy, partsOf, readLibrary, resultText, resultTitle, reviewOf, setsText } from '../view/review';
 import type { LibraryExercise, Reviewed } from '../view/review';
 
-/** Looking through a FitNotes backup, importing it, and what came of it. */
+/** Looking through a file of another app, importing it, and what came of it. */
 export default function Import() {
   const app = useApp();
   const router = useRouter();
@@ -93,7 +93,7 @@ function Reviewing({ review, library, problem }: { review: Review; library: Libr
           ),
         }}
       >
-        <Header title="FitNotes import" onBack={() => { if (!isImporting) router.back(); }} />
+        <Header title="Import" onBack={() => { if (!isImporting) router.back(); }} />
         <Text colour="quiet" style={styles.explain}>Nothing is saved before you tap Import. Tap an exercise to change what it becomes.</Text>
       </Screen>
       <ReviewSheet

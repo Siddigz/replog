@@ -82,7 +82,7 @@ describe('the list of a gym', () => {
     const { yours, others } = await list(gymA);
     expect(lines(yours)).toEqual([
       ['Red Press', 'Machine Chest Press', true], ['Blue Press', 'Machine Chest Press, at Gym B', false],
-      ['Lost Press', 'Machine Chest Press', false], ['Old Press', 'Machine Chest Press, from FitNotes', false],
+      ['Lost Press', 'Machine Chest Press', false], ['Old Press', 'Machine Chest Press, imported', false],
     ]);
     expect(yours[1].elsewhere).toEqual(['Gym B']);
     // Its type is there by its machines.
@@ -472,11 +472,11 @@ describe('adding a machine', () => {
     expect(await add({ different: ['m', 'n'] })).toHaveProperty('id');
   });
 
-  it('asks about one from FitNotes, and one that is in no gym', async () => {
+  it('asks about an imported one, and one that is in no gym', async () => {
     await machine('fn-m-1', 'Red Press', null);
     const asked = await add();
     if (!('ask' in asked)) throw new Error('Not asked');
-    expect(sameTitle(asked.ask)).toBe('Is this your Red Press from FitNotes?');
+    expect(sameTitle(asked.ask)).toBe('Is this your imported Red Press?');
     expect(sameTitle({ machineId: 'm', name: 'Red Press', gym: '', last: [] })).toBe('Is this the Red Press you had before?');
     expect(sameTitle({ machineId: 'm', name: 'Red Press', gym: 'Gym B', last: [] })).toBe('Same machine as at Gym B?');
   });

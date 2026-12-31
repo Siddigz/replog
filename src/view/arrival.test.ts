@@ -410,7 +410,7 @@ describe('the length of an earlier workout', () => {
     ]);
     expect(all.rows.map(({ place }) => place)).toEqual(sessions.rows.map(({ place }) => place));
     const minutes = day.workouts.map((workout) => workout.minutes);
-    expect(all.rows.reverse().map(({ place }) => place.split(', ')[1])).toEqual(minutes.map((one) => (one === null ? undefined : `${one} min`)));
+    expect(all.rows.reverse().map(({ place }) => /, \d+ min$/.exec(place)?.[0])).toEqual(minutes.map((one) => (one === null ? undefined : `, ${one} min`)));
     return minutes;
   }
   const stats = () => readStats(test.store, { exercise: null }, goTo(NOW + 10 * HOUR), ZONE);

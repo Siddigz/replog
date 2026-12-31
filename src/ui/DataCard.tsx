@@ -114,11 +114,11 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
         <Row title="Export" detail={lastExport ?? undefined} value={busy === 'export' ? 'Working' : undefined} onPress={() => open('export')} />
         <Row
           title="Import a file" value={busy === 'import' ? 'Reading' : undefined}
-          detail={isHalfDone && !review ? 'Choose the FitNotes file again to go on. Your answers are kept.' : 'From RepLog or FitNotes'}
+          detail={isHalfDone && !review ? 'Choose the same file again to go on. Your answers are kept.' : 'From RepLog or another workout app'}
           onPress={() => { void choose(); }}
         />
-        {review && <Row title={review.result ? 'See what was imported' : 'Go on with the FitNotes import'} onPress={() => { void go('/import'); }} />}
-        {imported && <Row title="Remove the FitNotes import" detail={foundText(imported)} onPress={() => open('remove')} />}
+        {review && <Row title={review.result ? 'See what was imported' : 'Go on with the import'} onPress={() => { void go('/import'); }} />}
+        {imported && <Row title="Remove the import" detail={foundText(imported)} onPress={() => open('remove')} />}
         <BackupRow />
       </RowCard>
 
@@ -151,7 +151,7 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
           ) : <Text>{stay ?? 'Nothing in this file is newer than what is here.'}</Text>}
         </View>
       </Sheet>
-      <Sheet title="Remove the FitNotes import?" open={sheet === 'remove'} onClose={close}>
+      <Sheet title="Remove the import?" open={sheet === 'remove'} onClose={close}>
         <View style={styles.parts} {...still.catcher}>
           {imported && <Text>{imported.isSent ? 'It can be in your online backup already, so it can’t be taken back any more.' : removalText(imported)}</Text>}
           {!imported?.isSent && <Text colour="quiet">You can import the file again.</Text>}
@@ -162,7 +162,7 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
               onPress={() => once(async () => {
                 await removeFitnotes(app.db);
                 open(null);
-                onMessage({ text: 'FitNotes import removed' });
+                onMessage({ text: 'Import removed' });
               })}
             />
           )}

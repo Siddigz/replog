@@ -10,7 +10,7 @@ import { insertRows } from './bulk';
 import type { Db } from './db';
 import { machineGroups } from './machines';
 import { BEFORE_IMPORT, FIRST_BY_HAND, createStore, usesMachines } from './store';
-import { checkRows } from './transfer';
+import { NOT_KNOWN, checkRows } from './transfer';
 import { MAX_TEXT, columnsOf, pairId } from './values';
 
 /** The file is not a FitNotes backup, or is a damaged one. The message says which, for the owner. */
@@ -87,7 +87,7 @@ function reader() {
       if (bad.length === 0) return;
       // Those without a date last.
       const [{ what, date }] = [...bad].sort((a, b) => Number(!a.date) - Number(!b.date) || (a.date < b.date ? -1 : 1));
-      throw new NotFitnotesError(`This FitNotes backup is damaged: ${bad.length === 1
+      throw new NotFitnotesError(`This file is damaged: ${bad.length === 1
         ? `1 row has a bad ${what}${date && `, on ${date}`}`
         : `${bad.length} rows are bad, the first${date && ` on ${date}`} with a bad ${what}`}.`);
     },
@@ -99,7 +99,7 @@ async function query(source: Db, sql: string): Promise<Raw[]> {
     return await source.all<Raw>(sql);
   } catch (error) {
     const isOther = /no such (table|column)/.test(String(error));
-    throw new NotFitnotesError(isOther ? 'This file is not a FitNotes backup.' : 'This file is damaged and cannot be read.');
+    throw new NotFitnotesError(isOther ? NOT_KNOWN : 'This file is damaged and cannot be read.');
   }
 }
 

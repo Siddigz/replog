@@ -33,7 +33,7 @@ export function OwnExerciseSheet({ exerciseId, start, sets, open, onClose, onSav
   const close = () => { if (!isBusy()) onClose(); };
 
   const save = () => once(async () => {
-    // One from FitNotes can have no muscles yet, and still get another name.
+    // An imported one can have no muscles yet, and still get another name.
     await changeExercise(app.store, exerciseId, { name, ...(muscles.length > 0 && { muscles }) });
     onSaved();
   });

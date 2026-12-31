@@ -63,9 +63,9 @@ pictures is made up.
       Reads the name of a machine from a photo of its label, on the phone itself. The photo is not kept.
     </td>
     <td valign="top">
-      <img src="docs/images/import.webp" width="270" alt="Looking through a FitNotes import: each exercise with what it becomes"><br>
-      <b>Import from FitNotes (temporary)</b><br>
-      Shows what each exercise becomes before anything is saved. It is used once and then taken out of the app.
+      <img src="docs/images/import.webp" width="270" alt="Looking through an import: each exercise with what it becomes"><br>
+      <b>Import from another app</b><br>
+      Takes a FitNotes backup. You see what each exercise becomes before anything is saved, and can take it all back.
     </td>
   </tr>
 </table>

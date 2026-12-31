@@ -54,8 +54,8 @@ export type RowOrder = readonly string[];
 export const rowKey = ({ exerciseId, machineId }: Of): string => machineId ?? exerciseId;
 
 /** What stands under the title. */
-export function rowText({ type, on, elsewhere, isOld: fromFitNotes, apart }: GymRow): string {
-  const place = !on && fromFitNotes ? 'from FitNotes' : on || apart || elsewhere.length === 0 ? '' : `at ${listText(elsewhere)}`;
+export function rowText({ type, on, elsewhere, isOld: isImported, apart }: GymRow): string {
+  const place = !on && isImported ? 'imported' : on || apart || elsewhere.length === 0 ? '' : `at ${listText(elsewhere)}`;
   return [type, place, apart].filter(Boolean).join(', ');
 }
 

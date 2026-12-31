@@ -140,7 +140,7 @@ export async function joinable(store: Store, machineId: string): Promise<JoinOpt
   others.sort((a, b) => Number(isAlike(b)) - Number(isAlike(a)) || byName(a.name ?? '', b.name ?? ''));
   return Promise.all(others.map(async ({ id, name, gyms }) => {
     const last = await lastOn(store, { exerciseId, machineId: id }, unit);
-    const place = gyms.length > 0 ? [`at ${listText(gyms)}`] : isOld({ id }) ? ['from FitNotes'] : [];
+    const place = gyms.length > 0 ? [`at ${listText(gyms)}`] : isOld({ id }) ? ['imported'] : [];
     return { id, name: name ?? WITHOUT_NAME, detail: capital([...place, ...(last ? [`last time ${last.text}`] : [])].join(', ')) || null };
   }));
 }

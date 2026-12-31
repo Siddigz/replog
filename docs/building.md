@@ -192,7 +192,7 @@ outside the project. The original drawings are downloaded there if they are miss
 node scripts/build-pictures.ts path/to/drawings
 ```
 
-## FitNotes import
+## Import from another app
 
 In the app: Settings, "Import a file". Every exercise is shown with what it becomes before anything is saved, and the
 whole import can be taken back in Settings.

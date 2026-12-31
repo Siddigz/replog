@@ -112,13 +112,13 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Deleting the gym of an open workout | Refused until the workout is over or moved. If another phone deletes it, the workout has no gym | Allowing it: sets and questions would point at a gym that is gone |
 | Changing an exercise's name or muscles | Only for exercises added in the app | The library's too: its pictures and suggestions go by them |
 | Corrections of the bundled exercises | Reach an exercise that was never changed on the phone. One that was stays as it is | Always: they would undo the owner's changes. Column by column: more to keep for something rare |
-| Old FitNotes machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
+| Imported machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
 | Weight and reps | Always at the same place, right above Log set; only the sets above them scroll | Scrolling with the rest: after many sets they would be out of sight |
 | Weight of a machine without plates | When older sets did not include it, it is added to those sets once, with Undo | Adding it each time they are read: it went wrong when machines were joined or a workout moved, and was missing from exports |
 | Weight of a bar | Always 45 lb (20 kg). Only an EZ bar has a setting, 20 lb at first, since those weigh 14 to 31 lb | A setting for each: other bars do not differ, and it was one more line to read |
 | A suggested weight that the bar cannot make | The nearest one it can, such as 47 or 52 lb with a bar of 22 | The weight as it is: the plates would make something else |
-| Settings entered before the first set | The machine from FitNotes is still offered after that set, and gets those settings | Making no offer: the old sets would stay apart |
+| Settings entered before the first set | The imported machine is still offered after that set, and gets those settings | Making no offer: the old sets would stay apart |
 | Searching at a gym | What other gyms have comes last, under its own heading | Hiding it: a machine that is new at this gym would seem to be missing |
 | Several muscles chosen in Find | Exercises that work all of them, mostly or a little. If none do, those that work some | Any of them at once: a longer list than for one muscle |
 | Muscle buttons | Six groups, the most used first. One opens at a time, right under its row on the same background as its button | All 17 in sight: too much at once. One row to scroll: most went unnoticed. A small point at the button: easy to miss |
@@ -140,7 +140,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Tapping a small day | Opens the closest workout within a fingertip | Only an exact hit: the squares are smaller than a fingertip. Larger squares: another look |
 | Correcting an earlier workout | In the same way as today's, and it keeps its times | Opening it again: the timer and the length would be wrong |
 | Trophies on earlier workouts | What was a record at the time | What still is one: they would disappear as you get stronger |
-| Importing from FitNotes | Every exercise is looked through first, and the whole import can be taken back | Importing at once and correcting later: wrong matches would hide among the right ones |
+| Importing from another app | Every exercise is looked through first, and the whole import can be taken back | Importing at once and correcting later: wrong matches would hide among the right ones |
 | What an import lacks, such as the gym and the time | Left empty | A likely one: it would look like something that was recorded |
 | Taking an import back | Its rows are deleted for good, told by their ids, and only before the online backup is turned on | Marking them deleted: the marks would get in the way of importing again, or of a restore. Keeping what was changed since: an empty weight entered once would keep half of it |
 | Deleted here, still in a restored file | Stays deleted, and the app says how many | Bringing it back: a restore would undo what was deleted on purpose |

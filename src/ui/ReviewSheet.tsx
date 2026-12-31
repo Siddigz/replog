@@ -23,7 +23,7 @@ interface ReviewSheetProps {
 /** More are found by typing. */
 const SHOWN = 20;
 
-/** What an exercise of FitNotes becomes. */
+/** What an exercise of the file becomes. */
 export function ReviewSheet({ row, library, open, onClose, onAnswer }: ReviewSheetProps) {
   const [step, setStep] = useState<'main' | 'choose' | 'own'>('main');
   const still = useStill();

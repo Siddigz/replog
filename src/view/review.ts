@@ -1,4 +1,4 @@
-// Looking through the exercises of a FitNotes backup before it is imported. Nothing here changes a workout until
+// Looking through the exercises of a file of another app before it is imported. Nothing here changes a workout until
 // `importReviewed`.
 import { canHaveHelp } from '../core/help';
 import { likeness, words } from '../core/likeness';
@@ -205,7 +205,7 @@ export function removalText({ sets, bodyWeights, changed, losesChanges }: Found)
   // Without a number: an added empty weight changes sets too, and they look the same.
   const also = changed > 0 ? ', including sets you changed since' : '';
   const lost = losesChanges ? ' Names, notes and gyms you gave its exercises and machines go too, unless you logged sets on them.' : '';
-  return `This removes ${what.join(' and ')} from FitNotes${also}.${lost} What you logged in RepLog stays.`;
+  return `This removes ${what.join(' and ')} that ${sets + bodyWeights === 1 ? 'was' : 'were'} imported${also}.${lost} What you logged in RepLog stays.`;
 }
 
 // Kept on this phone only, so that they are there again after Android closed the app, or for another import later.

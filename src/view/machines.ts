@@ -27,7 +27,7 @@ export interface SameQuestion {
   isHere?: true;
 }
 
-/** A machine from FitNotes that is in no gym yet. */
+/** A machine from an import that is in no gym yet. */
 export interface OldMachine { id: string; name: string; last: string[] }
 
 // Made from the machine and the gym, so that one answer given twice, or on two phones, makes one machine.
@@ -88,7 +88,7 @@ export async function readMachines(
   const twins = sameNames([...here, ...old].map(({ name }) => name ?? ''));
   const options = await Promise.all([...here, ...old].map(async (machine): Promise<MachineOption> => {
     const { id, name } = machine;
-    const parts = old.includes(machine) ? ['from FitNotes'] : [];
+    const parts = old.includes(machine) ? ['imported'] : [];
     if (twins.has(plain(name ?? ''))) {
       parts.push(await apartText(store, { exerciseId, machineId: id }, names.get(id)!.gyms.filter((other) => !gym || other !== gymName(gym)), unit));
     }
@@ -146,7 +146,7 @@ export async function askSame(
 export function sameTitle({ machineId, name, gym, isHere }: SameQuestion): string {
   if (isHere) return `Is this the ${name} that is here already?`;
   if (gym) return `Same machine as at ${gym}?`;
-  return isOld({ id: machineId }) ? `Is this your ${name} from FitNotes?` : `Is this the ${name} you had before?`;
+  return isOld({ id: machineId }) ? `Is this your imported ${name}?` : `Is this the ${name} you had before?`;
 }
 
 /** Puts a machine in a gym, or an exercise when there is no machine to name. */
