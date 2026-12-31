@@ -48,7 +48,7 @@ export async function startApp(): Promise<App> {
   await store.seedLibrary();
   await closeStaleWorkouts(store, now());
   try {
-    removeLeftovers();
+    removeLeftovers(now());
   } catch {
     // They are only in the way. The next start tries again.
   }

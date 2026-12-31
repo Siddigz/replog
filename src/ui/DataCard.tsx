@@ -6,7 +6,7 @@ import { NotFitnotesError, readFitnotes, readImported, removeFitnotes } from '..
 import type { FitnotesData } from '../data/fitnotes';
 import { BadBackupError, exportCsv, exportJson, importJson, previewJson } from '../data/transfer';
 import type { Preview } from '../data/transfer';
-import { readChosen, shareFile } from '../device/files';
+import { readChosen, shareFile, writeExport } from '../device/files';
 import { exportName, lastExportText, noteExport, previewLines } from '../view/files';
 import { foundText, hasAnswers, removalText } from '../view/review';
 import { useApp } from './app';
@@ -89,15 +89,18 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
   });
   const send = (kind: 'json' | 'csv') => {
     open(null);
+    const notDone = () => onMessage({ text: 'The export did not work. Try again.' });
     void work('export', async () => {
       try {
-        const text = await (kind === 'json' ? exportJson(app.db) : exportCsv(app.db));
-        const wasSent = await shareFile(
-          exportName(kind, toLocal(app.now(), app.timeZone).date), text, kind === 'json' ? 'application/json' : 'text/csv');
-        // The one for a spreadsheet cannot be restored.
-        if (wasSent && kind === 'json') await noteExport(app.db, app.now());
+        const name = exportName(kind, toLocal(app.now(), app.timeZone).date);
+        const uri = await writeExport(name, await (kind === 'json' ? exportJson(app.db) : exportCsv(app.db)), app.now());
+        // Not waited for: Android does not always answer, and the next export must not wait for that.
+        shareFile(uri, name, kind === 'json' ? 'application/json' : 'text/csv').then(async (wasSent) => {
+          // The one for a spreadsheet cannot be restored.
+          if (wasSent && kind === 'json') await noteExport(app.db, app.now());
+        }).catch(notDone);
       } catch {
-        onMessage({ text: 'The export did not work. Try again.' });
+        notDone();
       }
     });
   };

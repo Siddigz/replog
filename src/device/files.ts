@@ -6,9 +6,9 @@ import phone from '../../modules/phone';
 import type { Db, SqlValue } from '../data/db';
 import { createDb } from '../data/queue';
 import { BadBackupError } from '../data/transfer';
-import { isDatabase, isTooLarge } from '../view/files';
+import { isDatabase, isOldExport, isTooLarge } from '../view/files';
 
-// Where Expo puts the copy of what was chosen, where a database is opened, and where an export waits for the other app.
+// Where Expo puts the copy of what was chosen, where a database is opened, and where exports wait for the other app, each in a folder of its own.
 const PICKED = 'DocumentPicker';
 const OPENED = 'import';
 const EXPORTED = 'export';
@@ -29,12 +29,14 @@ function removeCopies(): void {
 
 let isStarted = false;
 
-/** Removes, once when the app starts, the last export and what is left of an import that Android cut short. */
-export function removeLeftovers(): void {
+/** Removes, once when the app starts, the exports from more than a day ago and what is left of an import that Android cut short. */
+export function removeLeftovers(now: number): void {
   if (isStarted) return;
   isStarted = true;
   removeCopies();
-  remove(EXPORTED);
+  const exports = folder(EXPORTED);
+  if (!exports.exists) return;
+  for (const held of exports.list()) if (isOldExport(held.name, now)) held.delete();
 }
 
 async function startOf(file: File): Promise<Uint8Array> {
@@ -85,13 +87,17 @@ export async function readChosen<T>({ database, text }: Reader<T>): Promise<T | 
   }
 }
 
-/** Gives a file to another app that the owner chooses, such as the one that saves files. False when none was chosen. The file stays until the next one or the next start, since that app can read it later. */
-export async function shareFile(name: string, text: string, mimeType: string): Promise<boolean> {
-  remove(EXPORTED);
-  const own = folder(EXPORTED);
-  own.create({ intermediates: true });
+/** Writes a file for another app, and gives its address. It stays for a day, since that app can read it later. */
+export async function writeExport(name: string, text: string, now: number): Promise<string> {
+  const own = new Directory(folder(EXPORTED), String(now));
+  own.create({ intermediates: true, idempotent: true });
   const file = new File(own, name);
   await file.write(text);
+  return file.contentUri;
+}
+
+/** Gives it to an app that the owner chooses, such as the one that saves files. False when none was chosen. It can take long to answer. */
+export async function shareFile(uri: string, name: string, mimeType: string): Promise<boolean> {
   if (!phone) throw new Error('There is no Android here');
-  return phone.share(file.contentUri, mimeType, name);
+  return phone.share(uri, mimeType, name);
 }

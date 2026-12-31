@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { exportJson } from '../data/transfer';
 import type { Preview } from '../data/transfer';
-import { exportName, isDatabase, isTooLarge, lastExportText, noteExport, previewLines } from './files';
+import { exportName, isDatabase, isOldExport, isTooLarge, lastExportText, noteExport, previewLines } from './files';
 import { ZONE, at, openTestStore } from './testStore';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
@@ -33,6 +33,17 @@ it('keeps that on this phone', async () => {
   const { db } = await openTestStore(at('2026-03-05 18:00'));
   await noteExport(db, 1);
   expect(await exportJson(db)).not.toContain('last_export');
+});
+
+it('removes an export a day after it was made, since another app can still read it', () => {
+  const now = at('2026-03-05 18:00');
+  const day = 24 * 60 * 60_000;
+  expect(isOldExport(String(now), now)).toBe(false);
+  expect(isOldExport(String(now - day), now)).toBe(false);
+  expect(isOldExport(String(now - day - 1), now)).toBe(true);
+  // The clock was wrong, or it is something else.
+  expect(isOldExport(String(now + day + 1), now)).toBe(true);
+  expect(isOldExport('replog-export-2026-03-05.json', now)).toBe(true);
 });
 
 describe('what a file would do', () => {
