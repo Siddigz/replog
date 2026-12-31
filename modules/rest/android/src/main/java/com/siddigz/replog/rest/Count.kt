@@ -8,6 +8,18 @@ private const val EARLY = 200L
  * [doneKey] is the last rest that has beeped.
  */
 data class Count(val key: String = "", val end: Long = 0, val doneKey: String = "") {
+  companion object {
+    /**
+     * The one on the disk, whatever an older version of the app wrote there. [end] is on the clock that starts again
+     * with the phone, so it only counts while [boot], how often the phone was started, is the same.
+     */
+    fun read(saved: Map<String, *>, boot: Int): Count = Count(
+      saved["key"] as? String ?: "",
+      if (saved["boot"] == boot) saved["end"] as? Long ?: 0 else 0,
+      saved["doneKey"] as? String ?: "",
+    )
+  }
+
   /** Null when that rest has beeped already. */
   fun started(key: String, end: Long): Count? = if (key == doneKey) null else copy(key = key, end = end)
 

@@ -2,7 +2,9 @@ package com.siddigz.replog.rest
 
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeParseException
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 private const val HOUR = 3_600_000L
@@ -61,6 +63,47 @@ class Plan(val json: JSONObject) {
     shown.shownOn?.takeIf { it <= today.plusDays(1).toString() }?.let { last -> unplan { it.dateText <= last } }
     shown.quietUntil?.let { until -> unplan { it.dateText < until } }
     unplan { it.time(zone) in shown.askedAt..shown.onceAt + 2 * HOUR }
+  }
+
+  companion object {
+    /**
+     * A plan from the disk with all that is read from it later, or null. One that an older version of the app wrote, or
+     * that is damaged, must not stop the app in the background. The app makes a new one as soon as it is opened.
+     */
+    fun read(text: String?): Plan? = readOrNull(text) { json ->
+      Plan(json).apply {
+        days.forEach {
+          it.date
+          it.isDue
+          it.isPlanned
+          it.json.getLong("minute")
+          it.json.getBoolean("isEvening")
+          LocalDate.parse(it.json.getString("quietUntil"))
+          checkText(it.json)
+        }
+        checkText(json.getJSONObject("once"))
+      }
+    }
+
+    /** What "Remind in 1 h" asked for, or null. */
+    fun readOnce(text: String?): JSONObject? = readOrNull(text) { json ->
+      json.getLong("at")
+      json.getLong("askedAt")
+      json.also(::checkText)
+    }
+
+    private fun checkText(json: JSONObject) {
+      json.getString("title")
+      json.getString("text")
+    }
+
+    private fun <T> readOrNull(text: String?, read: (JSONObject) -> T): T? = try {
+      text?.let { read(JSONObject(it)) }
+    } catch (e: JSONException) {
+      null
+    } catch (e: DateTimeParseException) {
+      null
+    }
   }
 
   private fun unplan(which: (PlanDay) -> Boolean) = days.filter(which).forEach { it.isPlanned = false }

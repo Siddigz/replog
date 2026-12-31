@@ -34,12 +34,12 @@ private const val SHOWN_FOR = 12 * HOUR
 object Reminders {
   private fun prefs(ctx: Context) = ctx.getSharedPreferences("reminders", Context.MODE_PRIVATE)
 
-  private fun json(ctx: Context, name: String): JSONObject? = prefs(ctx).getString(name, null)?.let(::JSONObject)
+  private fun once(ctx: Context): JSONObject? = Plan.readOnce(prefs(ctx).getString("once", null))
 
   private fun save(ctx: Context, name: String, value: JSONObject?) =
     prefs(ctx).edit().putString(name, value?.toString()).commit()
 
-  private fun plan(ctx: Context): Plan? = json(ctx, "plan")?.let(::Plan)
+  private fun plan(ctx: Context): Plan? = Plan.read(prefs(ctx).getString("plan", null))
 
   /** On the clock of the place where the phone is now. */
   private fun PlanDay.time(): Long = time(ZoneId.systemDefault())
@@ -57,7 +57,7 @@ object Reminders {
       .forEach { Problems.add(ctx, "reminder", it.time(), now - it.time()) }
     val plan = Plan(JSONObject(planJson))
     val busyAt = if (plan.json.isNull("busyAt")) 0 else plan.json.getLong("busyAt")
-    if (busyAt > (json(ctx, "once")?.getLong("askedAt") ?: Long.MAX_VALUE)) {
+    if (busyAt > (once(ctx)?.getLong("askedAt") ?: Long.MAX_VALUE)) {
       save(ctx, "once", null)
       prefs(ctx).edit().remove("askedAt").remove("onceAt").commit()
       Alarms.cancel(ctx, onceAlarm(ctx))
@@ -95,7 +95,7 @@ object Reminders {
   @Synchronized
   fun setAgain(ctx: Context, plan: Plan? = plan(ctx)) {
     val now = System.currentTimeMillis()
-    json(ctx, "once")?.getLong("at")?.let {
+    once(ctx)?.getLong("at")?.let {
       if (it <= now) fireOnce(ctx) else Alarms.set(ctx, AlarmManager.RTC_WAKEUP, it, onceAlarm(ctx))
     }
     if (plan == null) return
@@ -117,7 +117,7 @@ object Reminders {
 
   @Synchronized
   fun fireOnce(ctx: Context) {
-    val once = json(ctx, "once") ?: return
+    val once = once(ctx) ?: return
     save(ctx, "once", null)
     if (isInTime(ctx, once.getLong("at"))) show(ctx, Notices.ONCE_ID, once, emptyList())
   }
@@ -203,11 +203,10 @@ class ReminderReceiver : BroadcastReceiver() {
 class SystemReceiver : BroadcastReceiver() {
   override fun onReceive(ctx: Context, intent: Intent) {
     when (intent.action) {
-      // The clock of the rest starts again with the phone.
-      Intent.ACTION_BOOT_COMPLETED -> Rest.clear(ctx)
-      Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {}
+      Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> {}
       else -> return
     }
+    Rest.setAgain(ctx)
     Reminders.setAgain(ctx)
   }
 }

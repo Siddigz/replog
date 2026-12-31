@@ -14,6 +14,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlin.concurrent.thread
@@ -22,6 +23,7 @@ private const val STOP = "STOP"
 private const val ALARM = "ALARM"
 private const val BACKUP_AFTER = 1000L
 private const val LATE = 2000L
+private const val FORGET_AFTER = 60_000L
 
 /**
  * The rest that is counted, kept on disk so that it survives the app being ended. The app starts and stops it on its own
@@ -30,17 +32,17 @@ private const val LATE = 2000L
 object Rest {
   private fun prefs(ctx: Context) = ctx.getSharedPreferences("rest", Context.MODE_PRIVATE)
 
-  private fun count(ctx: Context) = prefs(ctx).run {
-    Count(getString("key", "")!!, getLong("end", 0), getString("doneKey", "")!!)
-  }
+  private fun boot(ctx: Context) = Settings.Global.getInt(ctx.contentResolver, Settings.Global.BOOT_COUNT, 0)
+
+  private fun count(ctx: Context) = Count.read(prefs(ctx).all, boot(ctx))
 
   private fun save(ctx: Context, count: Count) = prefs(ctx).edit()
-    .putString("key", count.key).putLong("end", count.end).putString("doneKey", count.doneKey).apply()
+    .putString("key", count.key).putLong("end", count.end).putString("doneKey", count.doneKey).putInt("boot", boot(ctx)).apply()
 
   /** When it ends, on the clock that counts since the phone started. 0 when there is none. */
   fun end(ctx: Context): Long = count(ctx).end
 
-  fun text(ctx: Context, part: String): String = prefs(ctx).getString(part, "")!!
+  fun text(ctx: Context, part: String): String = prefs(ctx).all[part] as? String ?: ""
 
   /** Ends it and gives when it was due, once: the service and the alarm behind it both ask. 0 when nothing is due yet. */
   @Synchronized
@@ -99,6 +101,13 @@ object Rest {
     if (end != 0L) Alarms.set(ctx, AlarmManager.ELAPSED_REALTIME_WAKEUP, end + BACKUP_AFTER, alarm(ctx))
   }
 
+  /** After an update of the app, which ends the service and its alarm. A rest that was over long before is dropped. */
+  @Synchronized
+  fun setAgain(ctx: Context) {
+    val end = end(ctx)
+    if (end != 0L && end < SystemClock.elapsedRealtime() - FORGET_AFTER) clear(ctx) else setBackup(ctx)
+  }
+
   private fun alarm(ctx: Context): PendingIntent = PendingIntent.getBroadcast(
     ctx, 0, Intent(ctx, RestAlarmReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
   )
@@ -123,7 +132,8 @@ class RestService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     lastStart = startId
     if (intent?.action != STOP) {
-      isShown = showCountdown()
+      // When it is refused for a rest that follows another one, the service stays as it was.
+      isShown = showCountdown() || isShown
       // Without the countdown it cannot stay, so the alarm beeps, and this only goes on for as long as that takes.
       if (!isShown && intent?.action != ALARM) {
         stopSelfResult(startId)
