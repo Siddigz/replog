@@ -127,14 +127,14 @@ export function BackupSetup({ wasOn, onMessage }: { wasOn: boolean; onMessage(te
         {(wasOn || isKeyUsed) && !hasOwnKey && <Row disabled={isChecking} title="Make a new key" detail="If someone else may have the old one" onPress={() => open('key')} />}
       </RowCard>
 
-      <Sheet title="Turn on the backup now?" open={sheet === 'import'} onClose={() => open(null)}>
+      <Sheet name="backup on" title="Turn on the backup now?" open={sheet === 'import'} onClose={() => open(null)}>
         <View style={styles.answers} {...still.catcher}>
           <Text>{importFirst ?? ''}</Text>
           <Button kind="main" text="Turn on" onPress={() => { open(null); start(true); }} />
           <Button kind="other" text="Not yet" onPress={() => open(null)} />
         </View>
       </Sheet>
-      <Sheet title="Make a new key?" open={sheet === 'key'} onClose={() => open(null)}>
+      <Sheet name="make key" title="Make a new key?" open={sheet === 'key'} onClose={() => open(null)}>
         <View style={styles.answers} {...still.catcher}>
           <Text>{`Then run “${SCRIPT}” on your Mac and paste the new fingerprint. From then on the old key does not work any more, also on other phones.`}</Text>
           {failed && <Text>That did not work. Nothing was changed.</Text>}

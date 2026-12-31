@@ -1,6 +1,7 @@
 package com.siddigz.replog.rest
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -32,12 +33,18 @@ private const val SHOWN_FOR = 12 * HOUR
  * background. Android forgets alarms on a restart, so they are set again from the plan.
  */
 object Reminders {
+  /** Sent inside the app when "Remind in 1 h" was asked for, came or was dropped. */
+  private const val ONCE_CHANGED = "com.siddigz.replog.rest.ONCE_CHANGED"
+
   private fun prefs(ctx: Context) = ctx.getSharedPreferences("reminders", Context.MODE_PRIVATE)
 
   private fun once(ctx: Context): JSONObject? = Plan.readOnce(prefs(ctx).getString("once", null))
 
-  private fun save(ctx: Context, name: String, value: JSONObject?) =
+  private fun save(ctx: Context, name: String, value: JSONObject?) {
     prefs(ctx).edit().putString(name, value?.toString()).commit()
+    // The widget shows its time.
+    if (name == "once") ctx.sendBroadcast(Intent(ONCE_CHANGED).setPackage(ctx.packageName))
+  }
 
   private fun plan(ctx: Context): Plan? = Plan.read(prefs(ctx).getString("plan", null))
 
@@ -89,6 +96,21 @@ object Reminders {
     Alarms.set(ctx, AlarmManager.RTC_WAKEUP, at, onceAlarm(ctx))
     // It can take the place of a daily one.
     plan(ctx)?.let { change(ctx, it) }
+  }
+
+  /** When "Remind in 1 h" comes, or null. */
+  fun onceAt(ctx: Context): Long? = once(ctx)?.getLong("at")
+
+  /** Without the app, with the text of its last plan. It can only take days out of that plan, and never adds one. */
+  @Synchronized
+  fun remindInOneHour(ctx: Context) {
+    val text = plan(ctx)?.json?.getJSONObject("once")
+    remindAt(ctx, System.currentTimeMillis() + HOUR, text?.getString("title") ?: "Time to head to the gym", text?.getString("text") ?: "")
+  }
+
+  /** Whether a reminder would show: the owner can turn off all notifications, or this kind alone. */
+  fun areSeen(ctx: Context): Boolean = Notices.manager(ctx).run {
+    areNotificationsEnabled() && getNotificationChannel(Notices.REMINDERS)?.importance != NotificationManager.IMPORTANCE_NONE
   }
 
   /** Sets every alarm, and shows what should have come a short while ago. */
@@ -173,9 +195,7 @@ object Reminders {
     if (action == NOT_THIS_WEEK) prefs(ctx).edit().putString("quietUntil", quietUntil).commit()
     val plan = plan(ctx) ?: return
     when (action) {
-      IN_1_HOUR -> plan.json.getJSONObject("once").let {
-        remindAt(ctx, System.currentTimeMillis() + HOUR, it.getString("title"), it.getString("text"))
-      }
+      IN_1_HOUR -> remindInOneHour(ctx)
       TOMORROW -> {
         plan.planAfter(date)
         change(ctx, plan)

@@ -43,7 +43,7 @@ export function MergeSheet({ machineId, title, deletes, sets, open, onClose, onJ
 
   if (!others) {
     return (
-      <Sheet title={title} open={open && failed} onClose={onClose}>
+      <Sheet name="join unread" title={title} open={open && failed} onClose={onClose}>
         {problem('The machines could not be read.')}
         <Button kind="main" text="Try again" onPress={read} />
       </Sheet>
@@ -54,7 +54,7 @@ export function MergeSheet({ machineId, title, deletes, sets, open, onClose, onJ
     const canJoin = others.length > 0;
     const what = sets === 0 ? 'It has no sets.' : `Its ${sets === 1 ? 'set goes' : `${sets} sets go`} out of sight with it.`;
     return (
-      <Sheet title={`Delete ${title}?`} open={open} onClose={close}>
+      <Sheet name="delete machine" title={`Delete ${title}?`} open={open} onClose={close}>
         <Text>{canJoin ? `${what} Is it the same as another machine? Join it with that one instead, and nothing is lost.` : what}</Text>
         <View style={styles.answers}>
           {problem('That was not deleted. Try again.')}
@@ -95,7 +95,7 @@ export function MergeSheet({ machineId, title, deletes, sets, open, onClose, onJ
   }
   if (chosen) {
     return (
-      <Sheet title={`Join with ${chosen.name}?`} subtitle={title} open={open} onClose={close}>
+      <Sheet name="join machines" title={`Join with ${chosen.name}?`} subtitle={title} open={open} onClose={close}>
         <Text>They become one machine called {chosen.name}, with the sets and the gyms of both.</Text>
         <View style={styles.answers}>
           {notSaved}
@@ -107,7 +107,7 @@ export function MergeSheet({ machineId, title, deletes, sets, open, onClose, onJ
     );
   }
   return (
-    <Sheet title="Which one is the same machine?" subtitle={title} open={open} onClose={close}>
+    <Sheet name="join machine" title="Which one is the same machine?" subtitle={title} open={open} onClose={close}>
       {others.map((one) => <Row key={one.id} title={one.name} detail={one.detail ?? undefined} onPress={() => choose(one)} />)}
       {others.length === 0 && <Text>There is no other machine of this type.</Text>}
     </Sheet>

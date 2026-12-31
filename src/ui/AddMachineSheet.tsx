@@ -92,7 +92,7 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
   const notSaved = failed && <Text style={styles.failed}>{refusal ?? 'That was not saved. Try again.'}</Text>;
   if (apart !== null) {
     return (
-      <Sheet title="What do you call this one?" open={open} onClose={close}>
+      <Sheet name="another name" title="What do you call this one?" open={open} onClose={close}>
         <Field label="Name" value={apart} onChange={setApart} />
         <Text colour="quiet">There is a {wanted} here already. Another name tells them apart.</Text>
         {notSaved}
@@ -115,7 +115,7 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
   const closest = closestTypes(types ?? [], wanted, text);
   const found = (text ? closest : [...new Set([...likely, ...closest])]).slice(0, SHOWN);
   return (
-    <Sheet title="Add a machine" open={open} onClose={close} atEnd={isReady}>
+    <Sheet name="add machine" title="Add a machine" open={open} onClose={close} atEnd={isReady}>
       <Field
         label="Name on the machine" value={name} focus={open && !startName && !type}
         onChange={(typed) => {

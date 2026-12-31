@@ -48,7 +48,7 @@ export function OwnExerciseSheet({ exerciseId, start, own, sets, open, onClose, 
 
   if (isDeleting) {
     return (
-      <Sheet title={`Delete ${start.name}?`} open={open} onClose={close}>
+      <Sheet name="delete exercise" title={`Delete ${start.name}?`} open={open} onClose={close}>
         <Text>Its {sets === 1 ? 'set stays' : `${sets} sets stay`} in your workouts, but you can no longer see its history here.</Text>
         <View style={styles.answers}>
           {failed && <Text>That was not deleted. Try again.</Text>}
@@ -70,7 +70,7 @@ export function OwnExerciseSheet({ exerciseId, start, own, sets, open, onClose, 
     const original = repLogName(exerciseId);
     const isOffered = nameToOffer(exerciseId, name) !== null;
     return (
-      <Sheet title="Name of the exercise" subtitle={start.name} open={open} onClose={close}>
+      <Sheet name="exercise name" title="Name of the exercise" subtitle={start.name} open={open} onClose={close}>
         <Field label="Name" value={name} onChange={setName} placeholder={original ?? undefined} />
         {original !== null && (
           // Its place stays, so that the sheet does not move while a name is typed.
@@ -87,7 +87,7 @@ export function OwnExerciseSheet({ exerciseId, start, own, sets, open, onClose, 
     );
   }
   return (
-    <Sheet title="Your exercise" subtitle={start.name} open={open} onClose={close}>
+    <Sheet name="own exercise" title="Your exercise" subtitle={start.name} open={open} onClose={close}>
       {/* Save too, or it could come under the second tap of a double one. */}
       <View {...still.catcher}>
         <Field label="Name" value={name} onChange={setName} />

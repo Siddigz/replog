@@ -41,7 +41,7 @@ export function EditSetSheet({ set, number, name, setup, open, onSave, onDelete,
   const step = set.unit === setup.unit ? setup.step : DEFAULT_STEP[set.unit];
   const { sides } = set;
   return (
-    <Sheet title={`Set ${number}`} subtitle={name} open={open} onClose={onClose}>
+    <Sheet name="edit set" title={`Set ${number}`} subtitle={name} open={open} onClose={onClose}>
       <View style={styles.numbers}>
         {seconds === null ? (
           <>

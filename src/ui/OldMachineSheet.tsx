@@ -55,6 +55,7 @@ export function OldMachineSheet({ exerciseId, setId, machines, open, onJoined, o
   const single = machines.length === 1;
   return (
     <Sheet
+      name="old machine"
       title={single ? `Is this your imported ${first.name}?` : 'Is this one of your imported machines?'}
       open={open} onClose={close}
     >

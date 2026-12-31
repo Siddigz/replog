@@ -50,7 +50,7 @@ export function ReviewSheet({ row, library, open, onClose, onAnswer }: ReviewShe
   };
   return (
     <>
-      <Sheet title={row.title} subtitle={row.detail} open={open && step !== 'own'} onClose={onClose}>
+      <Sheet name="review" title={row.title} subtitle={row.detail} open={open && step !== 'own'} onClose={onClose}>
         {step === 'choose' ? (
           <View style={styles.parts} {...still.catcher}>
             <Search value={text} onChange={setText} placeholder="Search exercises" />

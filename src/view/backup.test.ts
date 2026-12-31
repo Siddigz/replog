@@ -8,6 +8,9 @@ import { migrate } from '../data/schema';
 import { createStore } from '../data/store';
 import { exportCsv, exportJson, importJson } from '../data/transfer';
 import { watchDb } from '../data/watchDb';
+import { createChanges, tellWrites } from './live';
+import { keepSending, readWidget } from './widget';
+import type { WidgetSnapshot } from './widget';
 import { createBackup, keyOf, readKey, reasonOf, storeAddress } from './backup';
 import type { Backup } from './backup';
 import { backupRow, broughtText, copyText, lastBackupText, missingText, newKeyText, notBroughtText, showBackup } from './backupText';
@@ -27,6 +30,7 @@ let backup: Backup;
 let writes: string[];
 let requests: string[];
 let received: number;
+let hear: () => void;
 let timers: Map<number, () => void>;
 let answer: typeof fetch;
 
@@ -43,7 +47,7 @@ function openBackup(on: Db): Backup {
     now: () => clock,
     timers: { set: (work) => { timers.set(++ids, work); return ids; }, clear: (id) => { timers.delete(id as number); } },
     makeKey: () => (keys++ === 0 ? OWN : keyOf(String(keys).repeat(64))),
-    onReceived: () => { received++; },
+    onReceived: () => { received++; hear(); },
   });
 }
 const newDb = async (): Promise<Db> => {
@@ -75,6 +79,7 @@ beforeEach(async () => {
   writes = [];
   requests = [];
   received = 0;
+  hear = () => {};
   timers = new Map();
   answer = server.fetch;
   db = await newDb();
@@ -480,5 +485,74 @@ describe('what the owner reads', () => {
     expect([0, 1, 12].map(broughtText)).toEqual(['Nothing was missing', 'Brought back 1 thing', 'Brought back 12 things']);
     expect(notBroughtText('offline')).toBe('No answer from your online copy. Nothing was changed.');
     expect(notBroughtText('key')).not.toContain('fingerprint');
+  });
+});
+
+describe('the widget on the home screen', () => {
+  const WORKOUTS = 700;
+  let sent: WidgetSnapshot[];
+  let told: Db;
+  let stop: () => void;
+
+  /** Another phone with a set in each of many workouts, which is more than one page. */
+  async function fillOther(): Promise<Db> {
+    const other = await newDb();
+    const store = createStore(other, { now: () => clock, newId: () => 'x' });
+    await store.transaction(async (inside) => {
+      for (let i = 0; i < WORKOUTS; i++) {
+        const day = new Date(NOW - i * DAY);
+        const at = day.getTime();
+        await inside.put('workouts', { id: `w${i}`, date: day.toISOString().slice(0, 10), started_at: at, ended_at: at });
+        await inside.put('sets', { id: `s${i}`, workout_id: `w${i}`, exercise_id: 'bench', position: 0, weight: 100, unit: 'lb', reps: 8, logged_at: at });
+      }
+    });
+    return other;
+  }
+
+  beforeEach(() => {
+    const changes = createChanges();
+    hear = changes.notify;
+    told = tellWrites(db, () => {
+      changes.notify();
+      backup.changed();
+    });
+    const store = createStore(told, { now: () => clock, newId: () => 'y' });
+    sent = [];
+    // In the background, where nothing puts several changes together.
+    const sending = keepSending(changes, async () => { sent.push(await readWidget(store, clock, 'UTC')); }, false);
+    stop = sending.stop;
+  });
+  afterEach(() => stop());
+
+  it('is sent once for all that a backup brings, and not for one that only sends', async () => {
+    const other = openBackup(await fillOther());
+    const silent = hear;
+    hear = () => {};
+    await other.turnOn(ADDRESS, OWN);
+    await through(other);
+    hear = silent;
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0].days).toEqual([]);
+
+    await backup.turnOn(ADDRESS, OWN);
+    await through();
+    expect((await db.all('SELECT id FROM sets')).length).toBe(WORKOUTS);
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1].days).toEqual(['2026-02-23', '2026-02-24', '2026-02-25', '2026-02-26', '2026-02-27', '2026-02-28', '2026-03-01', '2026-03-02']);
+
+    // Its own gym is one change here, and sending it is none.
+    await putGym(told, 'a');
+    backup.wake();
+    await through();
+    expect((await backup.read()).waiting).toBe(0);
+    await expect.poll(() => sent.length).toBe(3);
+  });
+
+  it('is sent once for a file that is restored', async () => {
+    const text = await exportJson(await fillOther());
+    await expect.poll(() => sent.length).toBe(1);
+    await backup.alone(() => importJson(told, text));
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1].days).toHaveLength(8);
   });
 });

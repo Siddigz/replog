@@ -60,7 +60,7 @@ export function NewExerciseSheet({ start, gymId, isType = false, open, onClose, 
   };
 
   return (
-    <Sheet title={isType ? 'Add a type of machine' : 'Add an exercise'} open={open} onClose={onClose}>
+    <Sheet name="add exercise" title={isType ? 'Add a type of machine' : 'Add an exercise'} open={open} onClose={onClose}>
       {/* Save too, or it could come under the second tap of a double one. */}
       <View {...still.catcher}>
         <Field label="Name" value={name} onChange={setName} focus={open && !start.name} />

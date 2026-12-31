@@ -127,13 +127,13 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
         <BackupRow />
       </RowCard>
 
-      <Sheet title="Export" open={sheet === 'export'} onClose={close}>
+      <Sheet name="export" title="Export" open={sheet === 'export'} onClose={close}>
         <View style={styles.parts} {...still.catcher}>
           <Button kind="other" text="Everything (to restore later)" onPress={() => send('json')} />
           <Button kind="other" text="Sets (for a spreadsheet)" onPress={() => send('csv')} />
         </View>
       </Sheet>
-      <Sheet title={isNews ? 'Restore this file?' : 'Nothing new'} open={sheet === 'restore'} onClose={close}>
+      <Sheet name="restore" title={isNews ? 'Restore this file?' : 'Nothing new'} open={sheet === 'restore'} onClose={close}>
         <View style={styles.parts} {...still.catcher}>
           {isNews ? (
             <>
@@ -159,7 +159,7 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
           ) : <Text>{stay ?? 'Nothing in this file is newer than what is here.'}</Text>}
         </View>
       </Sheet>
-      <Sheet title="Remove the import?" open={sheet === 'remove'} onClose={close}>
+      <Sheet name="remove import" title="Remove the import?" open={sheet === 'remove'} onClose={close}>
         <View style={styles.parts} {...still.catcher}>
           {imported && <Text>{imported.isSent ? 'It can be in your online backup already, so it can’t be taken back any more.' : removalText(imported)}</Text>}
           {!imported?.isSent && <Text colour="quiet">You can import the file again.</Text>}
@@ -177,7 +177,7 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
           <Button kind="other" text="Keep it" onPress={close} />
         </View>
       </Sheet>
-      <Sheet title="Not imported" open={sheet === 'refused'} onClose={close}>
+      <Sheet name="not imported" title="Not imported" open={sheet === 'refused'} onClose={close}>
         <Text>{`${why} Nothing was changed.`}</Text>
       </Sheet>
     </>

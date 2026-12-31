@@ -20,7 +20,7 @@ they fail, which repeats that run alone:
 SEED=17 npx vitest run src/sync.walks.test.ts -t random
 ```
 
-`scripts/test-android.sh` tests the few rules of the Kotlin code for the rest timer without a phone, once `npm run apk` has run.
+`scripts/test-android.sh` tests the few rules of the Kotlin code for the rest timer, the reminders and the widget without a phone, once `npm run apk` has run.
 
 ## The app
 
@@ -39,6 +39,17 @@ build leaves that screen out.
 
 The rest timer and the reminders go on while the app is closed or the phone is locked. That part is written in Kotlin, in
 `modules/rest`. It shows and times what the app gives it; the rules and texts are in `src/view`.
+
+`modules/trace` keeps a small log of what happened last: screens and sheets that opened and closed, taps that reached nothing, saves that
+failed or were slow, and an app that stood still. It stays on the phone until the owner sends it with "Send a problem report" in Settings.
+Its lines are made in `src/view/trace.ts`, only of words from fixed lists and of numbers, so that nothing personal gets in. A new sheet or
+screen needs its name there.
+
+The widget for the home screen is in `modules/widget`. It shows the days since the last workout, and in the large size the week as plates
+on a bar, the weekly goal and "1 h" for a reminder. `src/view/widget.ts` gives it a small snapshot after each change: the days with a workout,
+the goal and the workout in progress. From those dates Kotlin works out what to show, also at midnight and after a restart of the phone. It
+never opens the database, starts no JavaScript and never plans the reminders. `Drawing.kt` draws its words and plates as pictures, because a
+widget cannot use the fonts of its app.
 
 ## Releases
 

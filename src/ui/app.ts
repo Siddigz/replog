@@ -9,6 +9,7 @@ import { createStore } from '../data/store';
 import type { Store } from '../data/store';
 import type { Unknown } from '../view/arrival';
 import type { Backup } from '../view/backup';
+import type { Moved } from '../view/gyms';
 import { createChanges, tellWrites } from '../view/live';
 import type { Changes } from '../view/live';
 import { closeStaleWorkouts } from '../view/openWorkout';
@@ -30,6 +31,8 @@ export interface App {
   unknown: Unknown | null;
   /** Reads the location at once, for a workout that starts. */
   locate(): void;
+  /** Says that the workout in progress went to another gym by itself. */
+  tellMoved(moved: Moved): void;
   /** What a screen hid or deleted before it closed, for the screen under it to tell. */
   justDone: Done | null;
 }
@@ -63,7 +66,7 @@ export async function startApp(): Promise<App> {
     // They are only in the way. The next start tries again.
   }
   return {
-    db, store, now, changes, backup, justDone: null, unknown: null, locate: () => {},
+    db, store, now, changes, backup, justDone: null, unknown: null, locate: () => {}, tellMoved: () => {},
     forHome: { workoutId: (await store.openWorkout())?.id },
     // Read each time, since the owner can travel while the app stays open.
     get timeZone() { return Intl.DateTimeFormat().resolvedOptions().timeZone; },
