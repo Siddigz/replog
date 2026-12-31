@@ -1,13 +1,15 @@
 import { readdirSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChoiceError, NotFitnotesError } from '../data/fitnotes';
+import { ChoiceError, NotFitnotesError, importFitnotes } from '../data/fitnotes';
 import { createDb } from '../data/queue';
 import { SyncError } from '../data/sync';
 import { BadBackupError } from '../data/transfer';
+import { checkClock, readWorkoutCsv } from '../data/workoutCsv';
 import { Refused } from './refused';
 import { SCREENS, SHEETS, createFrontClock, lineOf, reportOf, screenOf, watchWork } from './trace';
 import type { Happening } from './trace';
-import { ZONE, at } from './testStore';
+import { importReviewed, nothingYet, readLibrary } from './review';
+import { ZONE, at, openTestStore } from './testStore';
 
 const lines = (): { note(what: Happening): void; said: string[] } => {
   const said: string[] = [];
@@ -71,6 +73,43 @@ describe('nothing personal', () => {
     expect(screenOf(['exercise', '[id]'])).toBe('exercise/[id]');
     expect(screenOf([])).toBe('home');
     expect(screenOf(['exercise', 'zorblax-press'])).toBe('other');
+  });
+
+  it('gets in from a file that is refused: no name, no line and no column of it', async () => {
+    const HEAD = 'title,start_time,end_time,description,exercise_title,superset_id,exercise_notes,set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe';
+    const line = (start: string, reps = '8') => `Gym Quux,"5 Feb 2026, ${start}",,my sore knee,Zorblax Press,,,0,normal,137.5,${reps},,,`;
+    const file = (...lines: string[]) => [HEAD, ...lines].join('\n');
+    const reasonOf = async (work: () => unknown): Promise<Error> => {
+      try {
+        await work();
+      } catch (error) {
+        return error as Error;
+      }
+      throw new Error('It was not refused');
+    };
+    const { db, store } = await openTestStore(1000);
+    await store.seedLibrary();
+    const library = await readLibrary(store);
+    const moved = readWorkoutCsv(file(line('20:56')))!;
+    const refused = [
+      await reasonOf(() => readWorkoutCsv(file(line('19:56', 'Zorblax')))),
+      await reasonOf(() => readWorkoutCsv(file(line('19:56'), `${line('19:56')}"`.replace('my sore', '"my sore')))),
+      await reasonOf(() => readWorkoutCsv(`${HEAD},reps\n${line('19:56')},137.5`)),
+      await reasonOf(() => readWorkoutCsv(HEAD)),
+      await reasonOf(() => importReviewed(db, readWorkoutCsv(file(line('19:56')))!, library, nothingYet, ZONE)),
+    ];
+    await importFitnotes(db, readWorkoutCsv(file(line('19:56')))!, new Map([[moved.exercises[0].id, 'Leg_Press']]), ZONE);
+    refused.push(await reasonOf(() => checkClock(db, moved)));
+
+    expect(refused.map((error) => lineOf({ what: 'saving', step: 'failed', error }))).toEqual([
+      ...Array(4).fill('saving refused: NotFitnotesError'), 'saving refused: Refused', 'saving refused: NotFitnotesError',
+    ]);
+    for (const error of refused) {
+      error.stack = `Error: ${error.message} ${all}\n    at a (address at index.android.bundle:1:42)`;
+      for (const where of ['app', 'screen', 'reading', 'promise'] as const) {
+        expect(lineOf({ what: 'error', where, error })).toMatch(/^error in (the app|a screen|reading|a promise): (NotFitnotesError|Refused) at 1:42$/);
+      }
+    }
   });
 
   it('gets in from the online backup: no key and no address', () => {
