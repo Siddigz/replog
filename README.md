@@ -70,6 +70,10 @@ pictures is made up.
   </tr>
 </table>
 
+**A widget for the home screen** shows the days since your last workout and has a Start button. The large size also shows the week as plates on
+a bar, how many workouts of the weekly goal are done, and a button for a reminder in 1 hour. During a workout it says where you are and
+since when, with Continue in place of Start.
+
 **Everything is on the phone and works offline.** Each set is saved the moment it is logged. The app goes online only to look for a new
 version of itself, and sends nothing about you or your workouts unless you set up the online backup. The location is read when you save where a gym is, and
 after that only while the app is open, to choose the gym. Everything can be exported to a file and restored from it.
@@ -77,8 +81,6 @@ after that only while the app is open, to choose the gym. Everything can be expo
 **An online backup, if you set it up.** Each change also goes to an online copy in your own free Cloudflare account, which keeps weekly copies.
 A new phone gets everything from there. [How it works](docs/backup.md). It is tested with the real server code on a computer, but not yet on
 Cloudflare.
-
-**Not there yet:** a widget for the home screen is planned.
 
 ## How a suggestion is chosen
 
@@ -111,7 +113,7 @@ flowchart TD
 ## How it is built
 
 One Expo project in strict TypeScript, with React Native for the screens and SQLite for the data. What has to go on while the app is closed,
-such as the rest timer, is written in Kotlin.
+such as the rest timer and the widget, is written in Kotlin.
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 380, "rankSpacing": 28, "nodeSpacing": 30}}}%%
@@ -122,7 +124,7 @@ flowchart TD
   view --> data["Saving and files<br>src/data"]
   data --> core
   data --> db[("SQLite<br>on the phone")]
-  device --> kotlin["Kotlin: rest, reminders,<br>labels, updates<br>modules"]
+  device --> kotlin["Kotlin: rest, reminders,<br>widget, labels, updates<br>modules"]
   data -. "if set up" .-> server["Online backup<br>server"]
 ```
 

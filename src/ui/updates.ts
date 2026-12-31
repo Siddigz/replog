@@ -25,6 +25,9 @@ function updaterOf(app: App): Updater {
   });
 }
 
+/** Android then closes the app, and a workout with it. */
+export const isUpdating = (): boolean => updater?.current().step === 'installing';
+
 export function useUpdates(): { update: Update; updater: Updater } {
   const own = updaterOf(useApp());
   return { update: useSyncExternalStore(own.subscribe, own.current), updater: own };

@@ -16,6 +16,8 @@ export interface Settings {
   fixedMinute: number | null;
   /** The gym used last. */
   gymId: string | null;
+  /** Whether the owner chose that gym, and not a location. */
+  gymByHand: boolean;
 }
 
 const within = (low: number, high: number) => (value: unknown): boolean =>
@@ -30,6 +32,7 @@ const SETTINGS: { [K in keyof Settings]: { usual: Settings[K]; allows(value: unk
   remind: { usual: true, allows: (value) => typeof value === 'boolean' },
   fixedMinute: { usual: DEFAULT_REMINDERS.fixedMinute, allows: (value) => value === null || within(0, 1439)(value) },
   gymId: { usual: null, allows: (value) => value === null || typeof value === 'string' },
+  gymByHand: { usual: false, allows: (value) => typeof value === 'boolean' },
 };
 
 export function settings(store: Store) {

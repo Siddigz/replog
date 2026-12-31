@@ -5,7 +5,7 @@ import { StatusBar, StyleSheet, View } from 'react-native';
 import { note } from '../device/trace';
 import { AppContext, startApp } from '../ui/app';
 import type { App } from '../ui/app';
-import { useArrival } from '../ui/arrival';
+import { ArrivalLink } from '../ui/ArrivalLink';
 import { useBackups } from '../ui/backup';
 import { PhoneProvider } from '../ui/phone';
 import { AppProblem } from '../ui/Problem';
@@ -16,6 +16,7 @@ import { screens } from '../ui/still';
 import { colours } from '../ui/theme';
 import { useTrace } from '../ui/trace';
 import { useWake } from '../ui/wake';
+import { WidgetLink } from '../ui/widget';
 
 /** Shown when a screen fails. */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -28,7 +29,6 @@ export default function Layout() {
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [attempt, setAttempt] = useState(1);
   const problem = useWake(app);
-  useArrival(app);
   useBackups(app);
   useTrace();
   const taps = useLostTaps();
@@ -56,6 +56,8 @@ export default function Layout() {
                 <View style={styles.all} {...screens.catcher} {...taps}>
                   <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colours.background } }} />
                 </View>
+                <ArrivalLink />
+                <WidgetLink />
               </PhoneProvider>
             </RestProvider>
           </AppProblem>

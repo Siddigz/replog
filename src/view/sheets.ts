@@ -12,6 +12,8 @@ export interface Sheets {
    * again. False when one still stays, such as during a download, or because what it saved failed meanwhile.
    */
   leave(): Promise<boolean>;
+  /** Waits until none is open. */
+  closed(): Promise<void>;
   /** For when saving failed and a sheet now says so: it is not closed by a `leave` from before. */
   failed(): void;
 }
@@ -27,6 +29,9 @@ export function createSheets(): Sheets {
     },
     count: () => open.size,
     failed() { failures++; },
+    async closed() {
+      while (open.size > 0) await new Promise<void>((resolve) => { setTimeout(resolve, AGAIN_MS); });
+    },
     async leave() {
       const before = failures;
       for (let waited = 0; open.size > 0; waited += AGAIN_MS) {

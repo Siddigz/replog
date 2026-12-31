@@ -1,0 +1,24 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <receiver android:name=".RepLogWidget" android:exported="false" android:label="RepLog">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+    </receiver>
+
+    <!-- Its own alarm and the 1 h button, and what makes the widget old: a restart, an update of the app, another clock,
+         notifications that were turned on or off, and "Remind in 1 h" -->
+    <receiver android:name=".WidgetReceiver" android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.TIME_SET" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+        <action android:name="android.app.action.APP_BLOCK_STATE_CHANGED" />
+        <action android:name="com.siddigz.replog.rest.ONCE_CHANGED" />
+        <action android:name="android.app.action.NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>
