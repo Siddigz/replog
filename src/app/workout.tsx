@@ -126,14 +126,14 @@ export default function WorkoutScreen() {
                     key={one.exerciseId} isClosing={isClosing} isEntering={swiping.swipes.closing.length > 0} isStill={swiping.isStill}
                     onSwipe={() => swiping.swipe(one.exerciseId)} onClosed={() => swiping.closed(one.exerciseId)}
                   >
-                    {(held) => (
+                    {(onHeld) => (
                       <ExerciseRow
                         exerciseId={one.exerciseId} title={one.title} large
                         lines={one.type ? [one.type, one.reason] : [one.reason]}
                         hint={nextHint(one)}
                         onPress={() => open(one)}
                         onLongPress={gymId === null ? undefined : () => {
-                          held();
+                          onHeld();
                           canHide.current = true;
                           setHeld(one);
                           setSheet('hide');
