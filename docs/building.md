@@ -31,7 +31,8 @@ npm run apk
 ```
 
 The first build makes a signing key in `keys/`, which git ignores. Keep a copy: without it, a new version cannot be installed over the
-old one. For the same reason, an APK that you build cannot be installed over one from the releases page.
+old one. An APK signed with another key than the one in `scripts/signer.sha256` is for trying out only: it can never update the app from
+the releases page, and the build says so at the end.
 
 In a development build (`npx expo start`), the address `replog://pieces` shows every building block of the screens at once. A release
 build leaves that screen out.
@@ -46,19 +47,37 @@ once a day on Wi-Fi, and when "Check for updates" is pressed in Settings. It ins
 To make a release:
 
 1. Raise `versionCode` in `app.json`. It is the only version number, and version 4 becomes the release `v4`.
-2. Commit and push.
-3. Try it. This runs the tests, builds and signs the APK, compares its signing key with that of the last release, installs it
-   over the last release on an emulator, and shows what it would publish. It needs the
-   [GitHub command line](https://cli.github.com), signed in, and the emulator `replog` in `.android-home/avd`, which is for tests
-   only: RepLog and its data are removed from it.
+2. Commit it and bring it into `main` on GitHub. A commit that is not in `origin/main` is refused.
+3. Try it. This runs the tests, builds and signs the APK, and checks its signing key. Then it installs the last release on an emulator,
+   puts in 480 made-up sets, updates it, and checks that the app opens and has kept them. For the first release, the new APK is
+   installed over itself. At the end it shows what it would publish.
 
    ```sh
    npm run release -- "What changed, as the app will show it"
    ```
 
-4. Run it again with `--publish` at the end.
+4. Run it again with `--publish` at the end. If the upload fails, delete the draft that it can leave on GitHub before the next try.
+
+It needs:
+
+- **The [GitHub command line](https://cli.github.com)**, signed in.
+- **The signing key** whose certificate is in `scripts/signer.sha256`, also for the first release. After that, the key is compared with the one of
+  the last release too. In a copy of this project with a key of its own, put the SHA-256 of that certificate there.
+- **An emulator** named `replog` in `.android-home/avd`. It has to allow `adb root`, which images with Google Play do not. It is for
+  tests only: RepLog and its data are removed from it.
 
 A phone never goes back to an older version, so a broken release is fixed by a newer one.
+
+## Changing the tables
+
+The database changes with a new list in `MIGRATIONS` in `src/data/schema.ts`. Files that were exported before must still be restored. So when
+tables or columns change, `src/data/backupVersions.ts` and its fixtures need three steps:
+
+1. Raise `VERSION`, and write in `COLUMNS` what the database has now.
+2. Add a step at the end of `STEPS` that brings a file of the version before up to this one.
+3. Keep a small made-up export as `src/data/fixtures/backup-v<VERSION>.json`, and leave the older ones as they are.
+
+The tests fail when one of these is forgotten.
 
 ## Licences of what the app contains
 
