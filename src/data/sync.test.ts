@@ -708,6 +708,50 @@ describe('backupStatus', () => {
     expect(await backupStatus(db, clock)).toEqual({ lastBackup: clock, waiting: 0, warn: false });
   });
 
+  it('counts a workout that ended by itself from then, as on a phone that is alone', async () => {
+    await store.put('exercises', { id: 'e', name: 'e', kind: 'barbell' });
+    await store.put('workouts', { id: 'w', date: '2026-01-10', started_at: clock });
+    await store.logSet({ workoutId: 'w', exerciseId: 'e', machineId: null, weight: 100, unit: 'lb', reps: 5, seconds: null, suggestedReps: null });
+    await sync(fakeOnline());
+    clock = NOW + 30 * DAY;
+    await closeStaleWorkouts(store, clock);
+    expect(await store.openWorkout()).toBeNull();
+    expect(await store.wasLeftOpen('w')).toBe(true);
+    expect(await store.get('workouts', 'w')).toMatchObject({ ended_at: NOW, updated_at: NOW + 1, dirty: 1 });
+    expect((await backupStatus(db, clock)).warn).toBe(false);
+    await offline();
+    expect(await backupStatus(db, clock)).toEqual({ lastBackup: NOW, waiting: 1, warn: false });
+    expect((await backupStatus(db, clock + 7 * DAY - 1)).warn).toBe(false);
+    expect((await backupStatus(db, clock + 7 * DAY)).warn).toBe(true);
+    // Changed by hand since, it counts from that change.
+    clock += 2 * DAY;
+    await store.put('workouts', { id: 'w', date: '2026-01-11' });
+    expect((await backupStatus(db, clock + 7 * DAY - 1)).warn).toBe(false);
+    // Going on with it, and a file from before the end, do what they did.
+    clock += 1000;
+    const text = await exportJson(db);
+    await store.put('workouts', { id: 'w', ended_at: null });
+    await importJson(db, text);
+    expect(await store.openWorkout()).toMatchObject({ id: 'w' });
+  });
+
+  it('counts a workout that ended by itself from then, also after an earlier try to sync', async () => {
+    await store.put('exercises', { id: 'e', name: 'e', kind: 'barbell' });
+    await store.put('workouts', { id: 'w', date: '2026-01-10', started_at: clock });
+    await store.logSet({ workoutId: 'w', exerciseId: 'e', machineId: null, weight: 100, unit: 'lb', reps: 5, seconds: null, suggestedReps: null });
+    await sync(fakeOnline());
+    clock = NOW + DAY;
+    await store.put('gyms', { id: 'a', name: 'a' });
+    await offline();
+    clock = NOW + 5 * DAY;
+    await closeStaleWorkouts(store, clock);
+    await store.put('gyms', { id: 'a', name: 'b' });
+    expect((await backupStatus(db, clock + 7 * DAY - 1)).warn).toBe(false);
+    expect((await backupStatus(db, clock + 7 * DAY)).warn).toBe(true);
+    await sync(fakeOnline());
+    expect(await db.all("SELECT key FROM local WHERE key LIKE 'left_open%'")).toEqual([]);
+  });
+
   it('counts from the first try to sync on a device that never completed one', async () => {
     const other = await emptyDb();
     clock = NOW - 100 * DAY;

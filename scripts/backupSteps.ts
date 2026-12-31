@@ -100,7 +100,7 @@ export async function putOnline(tools: Tools): Promise<boolean> {
   say('  - a database for your workouts, and its tables');
   say('  - the online copy itself, a small program that only answers to your key');
   if (hasDatabase) say(`A database named ${NAME} is there already. It is used, and what is in it stays.`);
-  if (hasWorker) say(`A Worker named ${NAME} is there already. This version takes its place. If it is not from RepLog, answer n.`);
+  if (hasWorker) say('Your online copy is there already and gets the newest version. If you never ran this before, answer n.');
   for (;;) {
     const typed = await ask('\nGo on? (y/n) ');
     if (typed === null) return false;
@@ -132,8 +132,10 @@ export async function putOnline(tools: Tools): Promise<boolean> {
   const url = deployed.targets.find((target) => target.startsWith('https://'));
   if (!url) return stop(`Cloudflare did not say at which address it is. ${AGAIN}`);
 
-  say('\nNow the phone. In RepLog, open Settings, Online backup and press “Share”. Send the fingerprint to this Mac, for example by email. It is no secret.');
-  if (hasKey) say('One is here already. If you paste a new one, only the phone it is from can go on. Other phones then need its key.');
+  if (hasKey) say('\nNow the fingerprint of your phone. If this is the same phone as before, just press Enter.');
+  say(hasKey ? 'If it is another phone, or has a new key: in RepLog, open Settings, Online backup and press “Share”. Send the fingerprint to this Mac, for example by email. It is no secret.'
+    : '\nNow the phone. In RepLog, open Settings, Online backup and press “Share”. Send the fingerprint to this Mac, for example by email. It is no secret.');
+  if (hasKey) say('If you paste a new one, only the phone it is from can go on. Other phones then need its key.');
   for (;;) {
     const typed = await ask(hasKey ? '\nPaste it here and press Enter, or only press Enter to keep the old one: ' : '\nPaste it here and press Enter: ');
     if (typed === null) return false;
@@ -149,6 +151,7 @@ export async function putOnline(tools: Tools): Promise<boolean> {
     break;
   }
 
+  say('\nThe fingerprint is there. Now checking that your online copy answers. This can take two minutes.');
   // A new address, and a new fingerprint, can take a moment.
   let isReady = false;
   for (let i = 0; i < TRIES && !isReady; i++) {

@@ -4,7 +4,7 @@ import type { CopyInfo } from '../../server/src/shared';
 import { copyKey } from '../device/backup';
 import { readKey, reasonOf } from '../view/backup';
 import type { BackupState } from '../view/backup';
-import { SCRIPT, broughtText, copyText, missingText, notBroughtText, showBackup } from '../view/backupText';
+import { SCRIPT, broughtText, copyText, newKeyText, notBroughtText, showBackup } from '../view/backupText';
 import { useApp } from './app';
 import { Button } from './Button';
 import { Card, Row, RowCard } from './Card';
@@ -61,7 +61,7 @@ export function BackupOn({ state, onMessage, onSheet }: { state: BackupState; on
     }
   });
 
-  const useTyped = () => {
+  const enterKey = () => {
     const use = readKey(typed);
     setProblem(use ? null : 'That is not a whole key. It starts with replog- and is 71 characters long.');
     if (!use) return;
@@ -71,7 +71,7 @@ export function BackupOn({ state, onMessage, onSheet }: { state: BackupState; on
         const address = (await backup.address())!;
         const missing = await backup.check(address, use);
         if (missing) {
-          setProblem(missingText(missing, true));
+          setProblem(newKeyText(missing));
           return;
         }
         await backup.turnOn(address, use);
@@ -163,7 +163,7 @@ export function BackupOn({ state, onMessage, onSheet }: { state: BackupState; on
           <Text>Your other phone shows it under Settings, Online backup, “Add another phone”.</Text>
           <Field label="Key" value={typed} onChange={(text) => { setProblem(null); setTyped(text); }} code focus />
           <View accessibilityLiveRegion="polite">{(problem || failed) && <Text>{problem ?? 'That did not work. Try again.'}</Text>}</View>
-          <Button kind="main" text={isWorking ? 'Checking' : 'Check and go on'} disabled={isWorking} onPress={useTyped} />
+          <Button kind="main" text={isWorking ? 'Checking' : 'Check and go on'} disabled={isWorking} onPress={enterKey} />
         </View>
       </Sheet>
       <Sheet title="Turn off on this phone?" open={sheet === 'off'} onClose={close}>

@@ -18,5 +18,7 @@ export function useImportFirst(): string | null {
 export function useImportStays(): string | null {
   const { backup } = useApp();
   const { value } = useLive(backup.read);
-  return value && (value.isOn || value.wasOn) ? 'It also goes to your online copy, so it can’t be taken back after you tap Import.' : null;
+  if (!value || !(value.isOn || value.wasOn)) return null;
+  return value.isOn ? 'It also goes to your online copy, so it can’t be taken back after you tap Import.'
+    : 'The online backup was on before, so it can’t be taken back after you tap Import.';
 }

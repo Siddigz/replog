@@ -69,6 +69,7 @@ describe('putting the online copy at Cloudflare', () => {
     expect(await putOnline(run.tools)).toBe(true);
     expect(run.done).toEqual(ALL);
     expect(run.has.key).toBe(FINGERPRINT);
+    expect(run.all()).toContain('The fingerprint is there. Now checking');
     const before = run.all().slice(0, run.all().indexOf(run.asked[0]));
     for (const word of ['“Home”', 'database', 'tables', 'online copy']) expect(before).toContain(word);
     expect(before).not.toContain('already');
@@ -96,7 +97,8 @@ describe('putting the online copy at Cloudflare', () => {
     expect(run.has.key).toBe('old');
     const before = run.all().slice(0, run.all().indexOf(run.asked[0]));
     expect(before).toContain('A database named replog is there already');
-    expect(before).toContain('A Worker named replog is there already');
+    expect(before).toContain('Your online copy is there already');
+    expect(run.all().indexOf('just press Enter')).toBeLessThan(run.all().indexOf('open Settings, Online backup'));
     expect(run.all()).toContain('if it is not there yet');
   });
 

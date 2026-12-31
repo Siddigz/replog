@@ -70,6 +70,14 @@ const MISSING_WITH_OWN: Partial<Record<Missing, string>> = {
 /** What to do next. With a key of their own they need no fingerprint. */
 export const missingText = (missing: Missing, isOwnKey: boolean): string => (isOwnKey ? MISSING_WITH_OWN[missing] : undefined) ?? MISSING[missing];
 
+const MISSING_FOR_NEW_KEY: Partial<Record<Missing, string>> = {
+  offline: 'No answer from your online copy. Look whether this phone is online, and try again.',
+  'no store': 'Your online copy does not answer as it should. Try again later.',
+  'used key': 'This key was used for something else before, so it is not used here. Make a new one on your other phone.',
+};
+/** For where only the key is entered. */
+export const newKeyText = (missing: Missing): string => MISSING_FOR_NEW_KEY[missing] ?? missingText(missing, true);
+
 const NOT_BROUGHT: Partial<Record<Reason, string>> = {
   offline: 'No answer from your online copy.', server: 'Your online copy has a problem.',
 };

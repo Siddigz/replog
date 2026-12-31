@@ -30,7 +30,7 @@ never ended closes 2 hours after its last set.
 before the usual time, or the evening before when that is in the morning or not known yet. After 3 in a row without a workout it
 comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour" (on the day), "Ask again" (a day later) and "Not this week".
 
-**Saving.** Every set is saved on the phone when it is logged. If two devices change the same thing, the later change wins.
+**Saving.** Every set is saved on the phone when it is logged. If two devices change the same thing, the later change wins. The end that the app gives a workout left open is dated just after its last change, so that an end by hand wins.
 
 ## Decisions
 

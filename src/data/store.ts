@@ -129,6 +129,8 @@ export interface Store extends Past {
   atGymSince(workoutId: string): Promise<number | null>;
   /** Whether a workout ended by itself, after 2 hours without a set. An empty one was then removed. */
   wasLeftOpen(workoutId: string): Promise<boolean>;
+  /** For one that was left open. Dated just after its last change, so that an end by hand on another phone wins. `LEFT_OPEN` keeps when it was. */
+  endLeftOpen(workoutId: string, endedAt: number): Promise<void>;
   setsOf(workoutId: string): Promise<LoggedSet[]>;                                         // in the order logged
   everySetOf(exerciseId: string): Promise<LoggedSet[]>;                                    // on any machine, with those of today
   /** Every set counted in reps, with its date, oldest first. Takes what `history` takes. */
@@ -151,6 +153,9 @@ export interface Store extends Past {
   mergeMachines(from: string, into: string): Promise<void>;
   seedLibrary(): Promise<void>;               // adds missing library exercises, never overwrites edits
 }
+
+/** With the id of a workout, the key in `local`: when this phone ended it for being left open. */
+export const LEFT_OPEN = 'left_open:';
 
 /** The key in `local`: the ids of exercises, each with some dates. On this phone only. */
 export const BEFORE_IMPORT = 'before_import';
@@ -819,6 +824,11 @@ function createSteps(db: Db, deps: Deps): Steps {
       if (row.last_set_at !== null) return row.deleted === 0 && row.ended_at === row.last_set_at;
       // An empty one still there after 2 hours is always removed for that.
       return row.deleted === 1 && closeStale({ startedAt: row.started_at, lastSetAt: null }, row.updated_at) !== null;
+    },
+
+    endLeftOpen: async (workoutId, endedAt) => {
+      await createSteps(db, deps).write('workouts', { id: workoutId, ended_at: endedAt }, 0);
+      await db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [LEFT_OPEN + workoutId, String(deps.now())]);
     },
 
     setsOf: (workoutId) => db.all<LoggedSet>(

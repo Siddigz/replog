@@ -14,6 +14,9 @@ const TYPED = 'backup_typed';
 /** Each key that was ever sent, with the address it went to. */
 const SENT = 'backup_sent';
 
+/** How long a check waits for answers, in ms. Somebody is looking at it. */
+const PATIENCE = 15_000;
+
 export interface BackupState {
   isOn: boolean;
   /** It was on before, on this phone. */
@@ -186,10 +189,17 @@ export function createBackup({ db, fetch, now, timers, makeKey, onReceived }: De
     },
     replaceKey: saveNewKey,
     async check(address, key) {
-      const missing = await findStore({ fetch, url: address });
-      if (missing) return missing;
-      if (!await mayGoTo(address, key)) return 'used key';
-      return checkKey({ fetch, now, url: address, key });
+      const stop = new AbortController();
+      const timer = timers.set(() => stop.abort(), PATIENCE);
+      try {
+        const store = { fetch, url: address, signal: stop.signal };
+        const missing = await findStore(store);
+        if (missing) return missing;
+        if (!await mayGoTo(address, key)) return 'used key';
+        return await checkKey({ ...store, now, key });
+      } finally {
+        timers.clear(timer);
+      }
     },
     async turnOn(address, use) {
       await load();

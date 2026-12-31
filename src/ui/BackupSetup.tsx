@@ -94,7 +94,7 @@ export function BackupSetup({ wasOn, onMessage }: { wasOn: boolean; onMessage(te
             </>
           ) : (
             <>
-              <Text>{`In the folder of RepLog, run “${SCRIPT}”. It leads you through, and asks for the fingerprint of this phone. That is no secret.`}</Text>
+              <Text>{`In Terminal, in the folder of RepLog, run “${SCRIPT}”. Each step is in docs/backup.md on RepLog’s page on GitHub. It asks for the fingerprint of this phone, which is no secret.`}</Text>
               <Text>Send it to your Mac, for example by email:</Text>
               {key && <Fingerprint of={key} onMessage={onMessage} />}
               {!key && error && <Text>The fingerprint could not be read. Close RepLog and open it again.</Text>}

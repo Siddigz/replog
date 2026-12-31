@@ -199,6 +199,18 @@ describe('a workout that goes on while another phone is opened', () => {
     await expectEqual(phone, other);
   });
 
+  it('keeps the end by hand when another phone ends it later by itself', async () => {
+    const { phone, other } = await openedElsewhere();
+    phone.clock -= 60_000;
+    await phone.store.put('workouts', { id: 'w', ended_at: phone.clock });
+    const byHand = phone.clock;
+    phone.clock = other.clock;
+    // The other one had no signal until now, and sends its own end last.
+    await syncAll(phone, other, phone);
+    for (const { store } of [phone, other]) expect(await store.get('workouts', 'w')).toMatchObject({ ended_at: byHand });
+    await expectEqual(phone, other);
+  });
+
   it('stays ended when that was done by hand', async () => {
     const [phone, other] = [await usedPhone(), await openDevice('other')];
     await syncAll(phone, other);

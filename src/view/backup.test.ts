@@ -10,7 +10,7 @@ import { exportCsv, exportJson, importJson } from '../data/transfer';
 import { watchDb } from '../data/watchDb';
 import { createBackup, keyOf, readKey, reasonOf, storeAddress } from './backup';
 import type { Backup } from './backup';
-import { backupRow, broughtText, copyText, lastBackupText, missingText, notBroughtText, showBackup } from './backupText';
+import { backupRow, broughtText, copyText, lastBackupText, missingText, newKeyText, notBroughtText, showBackup } from './backupText';
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 2, 2, 18);
@@ -195,6 +195,19 @@ describe('where the key goes', () => {
     const again = openBackup(db);
     expect(await again.check(ADDRESS, key)).toBe('used key');
     expect(await backup.check(ADDRESS, await backup.replaceKey())).toBe('key');
+  });
+
+  it('waits only a moment for an answer', async () => {
+    answer = ((_: string, { signal }: RequestInit) => new Promise((_resolve, reject) => {
+      signal!.addEventListener('abort', () => reject(new Error('aborted')));
+    })) as unknown as typeof fetch;
+    const checking = backup.check(ADDRESS, OWN);
+    expect(timers.size).toBe(1);
+    fire();
+    expect(await checking).toBe('offline');
+    answer = server.fetch;
+    expect(await backup.check(ADDRESS, OWN)).toBeNull();
+    expect(timers.size).toBe(0);
   });
 
   it('can be to the same address again and again', async () => {
@@ -455,6 +468,10 @@ describe('what the owner reads', () => {
     expect(missingText('key', false)).toContain('fingerprint');
     expect(missingText('key', true)).not.toContain('fingerprint');
     expect(missingText('no store', true)).toContain('no online copy');
+  });
+
+  it('speaks of no address where only a new key is entered', () => {
+    for (const missing of ['offline', 'no store', 'key', 'used key', 'server', 'no key'] as const) expect(newKeyText(missing)).not.toMatch(/this address|that address/i);
   });
 
   it('dates a copy, and says what it brought back', () => {

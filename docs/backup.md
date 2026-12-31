@@ -46,8 +46,8 @@ the key.
 
 ## A new phone after a lost one
 
-On the new phone, open Settings, Online backup. Run `npm run backup` on the Mac and send it the fingerprint of the new phone. Then type the address,
-which Terminal shows again. The new phone gets everything, and the lost one can no longer read or change anything online.
+On the new phone, open Settings, Online backup. Run `npm run backup` on the Mac, as in steps 1 to 3 above, and send it the fingerprint of the new
+phone. Then type the address, which Terminal shows again. The new phone gets everything, and the lost one can no longer read or change anything online.
 
 ## The app says that the key was changed
 
@@ -58,7 +58,7 @@ which Terminal shows again. The new phone gets everything, and the lost one can 
 
 Losing the key loses nothing. If someone else may have it, press "Turn off on this phone", then "Make a new key". Run `npm run backup` and send it
 the new fingerprint. The old key stops working at once. If you keep a key at all, keep it in a password manager, never in this folder or
-a chat.
+a chat. Then, on the phone, press "Check and turn on".
 
 A key only ever goes to one address. If the address is a new one, make a new key too.
 
@@ -69,6 +69,7 @@ purpose. The rest stays as it is now.
 
 ## After an update of RepLog
 
-If the app says that your online copy is too old, run `npm run backup` again **(not tried)**. Until then changes wait on the phone.
+If the app says that your online copy is too old, run `npm run backup` again **(not tried)**. When it asks for the fingerprint and this is the
+same phone as before, just press Enter. Until then changes wait on the phone.
 
 More for whoever works on RepLog is in [Building](building.md#online-backup).

@@ -4,7 +4,7 @@ import type { Change, CopyInfo, CopyReply, SyncReply, SyncRequest } from '../../
 import type { Db, SqlValue } from './db';
 import { goOn, reviveUsed } from './revive';
 import { SCHEMA, TABLES } from './schema';
-import { FIRST_BY_HAND, createStore } from './store';
+import { FIRST_BY_HAND, LEFT_OPEN, createStore } from './store';
 import type { Store } from './store';
 import { BadBackupError, checkRows, dataOf, writeRows } from './transfer';
 import type { Row } from './transfer';
@@ -189,8 +189,11 @@ async function unsent(db: Db): Promise<Change[]> {
 
 // What a set adds to a gym, or a move takes back, is dated long before it was written: see `linkMachine` in store.ts.
 const UNDATED = ['machine_gyms', 'exercise_gyms'];
+// So is the end of a workout that was left open, but when that was is kept: see `endLeftOpen` there.
+const dateOf = (table: string): string => (UNDATED.includes(table) ? '0' : table !== 'workouts' ? 'updated_at'
+  : `MAX(updated_at, COALESCE((SELECT CAST(value AS INTEGER) FROM local WHERE key = '${LEFT_OPEN}' || workouts.id), 0))`);
 const unsentRows = TABLES.map((table) =>
-  `SELECT ${UNDATED.includes(table) ? '0 AS updated_at' : 'updated_at'} FROM "${table}" WHERE dirty = 1`).join(' UNION ALL ');
+  `SELECT ${dateOf(table)} AS updated_at FROM "${table}" WHERE dirty = 1`).join(' UNION ALL ');
 
 /**
  * How many rows are unsent, and when the oldest changed. Rows of no known time count from `undated`. What was made
@@ -222,7 +225,7 @@ function nextRequest(db: Db, now: () => number, received: boolean, onRevived: ()
       // With a row that could not be sent, the backup is not complete.
       if (waiting === 0) {
         await setLocal(tx, 'last_sync', now());
-        await tx.run("DELETE FROM local WHERE key = 'waiting_since'");
+        await tx.run(`DELETE FROM local WHERE key = 'waiting_since' OR key LIKE '${LEFT_OPEN.replace('_', '!_')}%' ESCAPE '!'`);
       }
       return null;
     }

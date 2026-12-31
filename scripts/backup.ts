@@ -38,7 +38,7 @@ function stop(): void {
   if (isStopped) return;
   isStopped = true;
   console.log(finished.length > 0
-    ? `\n\nStopped. Done so far: ${finished.join(', ')}. You can run this again: that stays.` : '\n\nStopped. Nothing was made.');
+    ? `\n\nStopped. Done so far: ${finished.join(', ')}. You can run this again: that stays.` : '\n\nStopped. You can run this again.');
   const leave = () => process.exit(130);
   if (!running) leave();
   // It would still write the file after that is put back.
