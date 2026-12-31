@@ -1718,6 +1718,45 @@ describe('moveWorkout', () => {
     expect(await availableIds('gymA')).not.toContain('legPress');
   });
 
+  it('does not hide it again when the owner ticked another machine for it there since', async () => {
+    await store.hideAt('legPress', null, 'gymA');
+    clock = 2000;
+    await log('w', 'legPress');
+    clock = 3000;
+    await named('press', 'gymA');
+    await store.moveWorkout('w', 'gymB');
+    expect(await availableIds('gymA')).toContain('legPress');
+    expect(await at('gymA')).toEqual(['press']);
+  });
+
+  it.each([['bench', false], ['legPress', false], ['legPress', true]])('keeps %s hidden that was hidden after it was logged, there and back', async (exerciseId, isNamed) => {
+    if (isNamed) await named('press', 'gymA');
+    await log('w', exerciseId, isNamed ? { machineId: 'press' } : {});
+    clock = 2000;
+    await store.hideAt(exerciseId, isNamed ? 'press' : null, 'gymA');
+    for (const gymId of ['home', 'gymA', 'gymB', 'home', 'gymA']) {
+      clock += 1000;
+      await store.moveWorkout('w', gymId);
+      expect((await availableIds(gymId)).includes(exerciseId), gymId).toBe(gymId !== 'gymA');
+    }
+    if (isNamed) expect(await at('gymA')).toEqual([]);
+    // Logging it brings it back, and then it stays.
+    clock += 1000;
+    await log('w', exerciseId, isNamed ? { machineId: 'press' } : {});
+    for (const gymId of ['home', 'gymA']) await store.moveWorkout('w', gymId);
+    expect(await availableIds('gymA')).toContain(exerciseId);
+  });
+
+  it('shows it there again when the owner ticked it while the workout was away', async () => {
+    await log('w', 'bench');
+    clock = 2000;
+    await store.hideAt('bench', null, 'gymA');
+    await store.moveWorkout('w', 'gymB');
+    await store.put('exercise_gyms', { exercise_id: 'bench', gym_id: 'gymA', available: 1 });
+    await store.moveWorkout('w', 'gymA');
+    expect(await availableIds('gymA')).toContain('bench');
+  });
+
   it('keeps an exercise that another workout used after it was hidden', async () => {
     await store.hideAt('bench', null, 'gymA');
     clock = 2000;

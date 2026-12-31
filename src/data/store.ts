@@ -200,7 +200,11 @@ interface AddedBy {
   rows: Added[];
   /** What `addAt` put at a place, which can be another one than where the workout is now. */
   made: { exerciseId: string; gymId: string }[];
+  /** What the owner took off the list of a gym after logging it there, for when the workout comes back to that gym. */
+  hidden: Hidden[];
 }
+
+interface Hidden { table: 'machine_gyms' | 'exercise_gyms'; id: string; gymId: string }
 
 interface Deps { now(): number; newId(): string }
 
@@ -216,12 +220,14 @@ interface Steps extends Store {
   takeBack(old: Added[]): Promise<void>;
   noteAdded(table: Added['table'], id: string, hidden?: boolean): Promise<void>;
   makeAvailable(exerciseId: string, gymId: string): Promise<void>;
+  timeAt(gymId: string, id: string): Promise<number>;
   readAdded(workoutId: string): Promise<AddedBy>;
   saveAdded(workoutId: string, by: AddedBy): Promise<void>;
+  hiddenOf(links: Hidden[]): Promise<Hidden[]>;
 }
 
 export function createStore(db: Db, deps: Deps): Store {
-  const { write, useAt, added, takeBack, noteAdded, makeAvailable, readAdded, saveAdded, ...store } = createSteps(db, deps);
+  const { write, useAt, added, takeBack, noteAdded, makeAvailable, timeAt, readAdded, saveAdded, hiddenOf, ...store } = createSteps(db, deps);
   return store;
 }
 
@@ -506,7 +512,12 @@ function createSteps(db: Db, deps: Deps): Steps {
     for (const row of of('exercise_gyms')) {
       const link = await untouched<{ exercise_id: string; gym_id: string }>(row);
       if (!link || isUsed(row, row.id)) continue;
-      if (row.hidden) await write('exercise_gyms', { id: row.id, available: 0 }, 0);
+      if (row.hidden) {
+        const ticked = await db.all(
+          `SELECT 1 FROM machine_gyms l JOIN machines m ON m.id = l.machine_id
+           WHERE m.exercise_id = ? AND l.gym_id = ? AND l.deleted = 0 AND l.updated_at > ?`, [link.exercise_id, link.gym_id, row.updatedAt]);
+        if (ticked.length === 0) await write('exercise_gyms', { id: row.id, available: 0 }, 0);
+      }
       else if ((await machinesAt(link.exercise_id, link.gym_id)).length === 0) await takeOut(row, await timeAt(link.gym_id, row.id));
     }
   }
@@ -514,8 +525,17 @@ function createSteps(db: Db, deps: Deps): Steps {
   // What the workout in progress has added is kept on this phone only, for the last workout that added something.
   async function readAdded(workoutId: string): Promise<AddedBy> {
     const [row] = await db.all<{ value: string }>("SELECT value FROM local WHERE key = 'added'");
-    const last: { workoutId: string; rows: Added[]; made?: AddedBy['made'] } | null = row ? JSON.parse(row.value) : null;
-    return last?.workoutId === workoutId ? { rows: last.rows, made: last.made ?? [] } : { rows: [], made: [] };
+    const last: { workoutId: string; rows: Added[] } & Partial<AddedBy> | null = row ? JSON.parse(row.value) : null;
+    return last?.workoutId === workoutId ? { rows: last.rows, made: last.made ?? [], hidden: last.hidden ?? [] } : { rows: [], made: [], hidden: [] };
+  }
+  /** Of these links, those that the owner took off the list of their gym. */
+  async function hiddenOf(links: Hidden[]): Promise<Hidden[]> {
+    const states = await Promise.all(links.map(({ table, id }) => db.all<{ deleted: number; available?: number }>(
+      `SELECT * FROM "${table}" WHERE id = ?`, [id])));
+    return links.filter(({ table }, i) => {
+      const [held] = states[i];
+      return held && (table === 'machine_gyms' ? held.deleted === 1 : held.deleted === 0 && held.available === 0);
+    });
   }
   const saveAdded = (workoutId: string, by: AddedBy): Promise<void> => db.run(
     "INSERT OR REPLACE INTO local (key, value) VALUES ('added', ?)", [JSON.stringify({ workoutId, ...by })]);
@@ -538,8 +558,10 @@ function createSteps(db: Db, deps: Deps): Steps {
     takeBack,
     noteAdded,
     makeAvailable,
+    timeAt,
     readAdded,
     saveAdded,
+    hiddenOf,
     put,
     get,
     list,
@@ -581,7 +603,7 @@ function createSteps(db: Db, deps: Deps): Steps {
 
     moveWorkout(workoutId, gymId) {
       return db.transaction(async (tx) => {
-        const { get, put, write, useAt, added, takeBack, machinesAt, makeAvailable, readAdded, saveAdded } = createSteps(tx, deps);
+        const { get, put, write, useAt, added, takeBack, machinesAt, makeAvailable, timeAt, readAdded, saveAdded, hiddenOf } = createSteps(tx, deps);
         const workout = await get<{ gym_id: string | null }>('workouts', workoutId);
         if (!workout) throw new Error(`No workout ${workoutId}`);
         if (workout.gym_id === gymId) return;
@@ -591,6 +613,13 @@ function createSteps(db: Db, deps: Deps): Steps {
         // Deleted sets move too, so that one brought back later is on a machine of the new gym.
         const sets = await tx.all<{ id: string; exercise_id: string; machine_id: string | null; deleted: number }>(
           'SELECT id, exercise_id, machine_id, deleted FROM sets WHERE workout_id = ? ORDER BY position', [workoutId]);
+        const from = workout.gym_id;
+        const hiddenHere = from === null ? [] : await hiddenOf(sets.flatMap(({ exercise_id, machine_id }): Hidden[] => [
+          { table: 'exercise_gyms', id: pairId('exercise_gyms', { exercise_id, gym_id: from })!, gymId: from },
+          ...(machine_id === null ? [] : [{ table: 'machine_gyms' as const, id: pairId('machine_gyms', { machine_id, gym_id: from })!, gymId: from }]),
+        ]));
+        // Unless the owner has put it back on that list meanwhile.
+        const hiddenThere = await hiddenOf(old.hidden.filter((one) => one.gymId === gymId));
         for (const { id, exercise_id: exerciseId, machine_id: machineId, deleted } of sets) {
           const group = machineId === null ? undefined : (await machineGroups(tx, exerciseId)).get(machineId);
           if (group?.end.deleted) continue;
@@ -616,7 +645,11 @@ function createSteps(db: Db, deps: Deps): Steps {
           await makeAvailable(one.exerciseId, gymId);
           made.push(one);
         }
-        await saveAdded(workoutId, { rows: added, made });
+        for (const { table, id } of hiddenThere) {
+          if (table === 'machine_gyms') await write(table, { id, deleted: 1 }, 0);
+          else await write(table, { id, available: 0 }, await timeAt(gymId, id));
+        }
+        await saveAdded(workoutId, { rows: added, made, hidden: [...old.hidden.filter((one) => one.gymId !== from && one.gymId !== gymId), ...hiddenHere] });
       });
     },
 
@@ -751,7 +784,7 @@ function createSteps(db: Db, deps: Deps): Steps {
         if (open?.gym_id !== gymId) return;
         await noteAdded('exercise_gyms', id, held?.available === 0);
         const before = await readAdded(open.id);
-        await saveAdded(open.id, { rows: [...before.rows, ...added], made: [...before.made, { exerciseId, gymId }] });
+        await saveAdded(open.id, { ...before, rows: [...before.rows, ...added], made: [...before.made, { exerciseId, gymId }] });
       });
     },
 
