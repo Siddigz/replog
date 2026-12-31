@@ -205,8 +205,8 @@ node scripts/build-pictures.ts path/to/drawings
 
 ## Import from another app
 
-In the app: Settings, "Import a file". Every exercise is shown with what it becomes before anything is saved, and the
-whole import can be taken back in Settings. It takes:
+In the app: Settings, "Import a file". Every exercise is shown with what it becomes. Each is imported by itself, or the rest
+together, and can be taken back there. "Remove the import" in Settings takes back all. These files can be read:
 
 - a backup of FitNotes (`.fitnotes`)
 - the CSV export of Strong, in its three known layouts: with commas, with semicolons, and with the unit in the heading. The
