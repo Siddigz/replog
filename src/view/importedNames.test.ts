@@ -8,7 +8,7 @@ import { exportCsv, exportJson, importJson } from '../data/transfer';
 import { readExerciseSettings, saveExerciseSettings } from './exerciseSettings';
 import { find } from './find';
 import { addMachine, readGym } from './gymList';
-import { deletedMachines, joinMachines, joinable } from './joining';
+import { deletedMachines, joinMachines, joinable, undoJoin } from './joining';
 import { answerSame, differentId, oldMachines, readMachines } from './machines';
 import { machineNamer } from './names';
 import { changeExercise } from './ownExercise';
@@ -113,6 +113,20 @@ describe('an imported machine', () => {
     expect(await title(other)).toEqual({ title: 'Big Press', type: 'At Gym B' });
   });
 
+  it('keeps the name on screen when another one is joined into it', async () => {
+    await bring(only(1));
+    await test.store.put('machines', { id: 'door', exercise_id: PRESS, name: 'By the door', note: 'Seat 4' });
+    const joined = await joinMachines(test.store, { machineId: 'door', otherId: 'fn-m-1' });
+    expect(joined).toMatchObject({ machineId: 'fn-m-1', name: 'Leg Press' });
+    expect(await title('door')).toEqual({ title: 'Leg Press', type: null });
+    expect(await row()).toMatchObject({ name: null, note: 'Seat 4' });
+    await rename('Big Press');
+    expect((await title('door')).title).toBe('Big Press');
+    if ('asks' in joined) throw new Error('It asked');
+    await undoJoin(test.store, joined);
+    expect([(await title('door')).title, (await title('fn-m-1')).title]).toEqual(['By the door', 'Big Press']);
+  });
+
   it('is joined, exported and restored under the name it has then', async () => {
     await bring(only(1, 2));
     await rename('Big Press');
@@ -169,6 +183,16 @@ describe('a machine that version 2 imported', () => {
     const before = await row();
     await nameImported(test.db);
     expect(await row()).toEqual(before);
+  });
+
+  it('that kept the name in the file for its note does not give it to the one it is joined into', async () => {
+    await test.store.put('machines', { id: 'fn-m-1', note: 'Seat 4' });
+    await nameImported(test.db);
+    expect((await title('fn-m-1')).title).toBe('Red Press');
+    await test.store.put('machines', { id: 'fn-m-9', exercise_id: PRESS, model: 'Blue Press' });
+    expect(await joinMachines(test.store, { machineId: 'fn-m-1', otherId: 'fn-m-9' })).toMatchObject({ name: 'Leg Press' });
+    expect((await title('fn-m-1')).title).toBe('Leg Press');
+    expect(await row('fn-m-9')).toMatchObject({ name: null, note: 'Seat 4' });
   });
 
   it('leaves alone what no import made', async () => {

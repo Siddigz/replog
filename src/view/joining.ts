@@ -65,7 +65,9 @@ async function join(store: Store, { from, into, earlierIncluded, keepsNew }: Joi
     sets: earlierIncluded === false ? await addToSets(store, loaded, weight, unit) : [],
   };
   await store.mergeMachines(from, into);
-  const changed = SETTINGS.filter(([column]) => has(first, column) && (keepsNew || !has(second, column))).map((columns) => {
+  // An imported one can be called what its exercise is without a name in its row. That counts, and no other name replaces it.
+  const isCalled = names.get(into)?.name != null;
+  const changed = SETTINGS.filter(([column]) => has(first, column) && (keepsNew || !(has(second, column) || (column === 'name' && isCalled)))).map((columns) => {
     const pick = (machine: Machine): Partial<Machine> => Object.fromEntries(columns.map((column) => [column, machine[column]]));
     return { before: pick(second), after: pick(first) };
   });
