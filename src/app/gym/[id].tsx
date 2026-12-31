@@ -95,7 +95,7 @@ export default function GymScreen() {
   const items: Item[] = [
     // At Home they are all in one list.
     ...(yours.length > 0 && words.title === null ? [{ heading: 'Your machines' }] : []), ...yours,
-    ...(others.length > 0 ? [{ heading: isSearch ? 'Other exercises' : 'Other common machines' }, ...others] : []),
+    ...(others.length > 0 ? [{ heading: isSearch ? 'Other exercises' : yours.length > 0 ? 'Other common machines' : 'Common machines' }, ...others] : []),
   ];
 
   return (
