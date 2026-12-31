@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Db } from '../data/db';
 import { ChoiceError, NotFitnotesError } from '../data/fitnotes';
+import { createDb } from '../data/queue';
 import { BadBackupError } from '../data/transfer';
 import { Refused } from './refused';
-import { SCREENS, SHEETS, lineOf, reportOf, screenOf, watchDb } from './trace';
+import { SCREENS, SHEETS, createFrontClock, lineOf, reportOf, screenOf, watchWork } from './trace';
 import type { Happening } from './trace';
 import { ZONE, at } from './testStore';
 
@@ -79,43 +79,78 @@ describe('watching what is saved', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
   const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
-  const db = (ms: number, error?: Error): Db => {
-    const own: Db = {
-      run: async () => { await wait(ms); if (error) throw error; }, all: async () => { await wait(ms); if (error) throw error; return []; },
-      transaction: async (work) => { await wait(ms); if (error) throw error; return work(own); },
+  /** `takes` is how long each statement is busy. The clock only knows the time in front. */
+  const open = (takes: number, error?: Error) => {
+    const { note, said } = lines();
+    const front = createFrontClock(() => Date.now());
+    const busy = async () => {
+      await wait(takes);
+      if (error) throw error;
     };
-    return own;
+    const db = createDb({ run: busy, all: async () => { await busy(); return []; } }, watchWork(note, front.now));
+    return { db, said, front };
   };
-  const now = () => Date.now();
 
   it('says nothing when all goes well', async () => {
-    const { note, said } = lines();
-    const watched = watchDb(db(900), note, now);
-    const done = Promise.all([watched.run('x'), watched.all('x'), watched.transaction(async () => 5)]);
+    const { db, said } = open(250);
+    const done = Promise.all([db.run('x'), db.all('x'), db.transaction(async () => 5)]);
     await vi.runAllTimersAsync();
     expect((await done)[2]).toBe(5);
     expect(said).toEqual([]);
   });
 
-  it('says when saving is slow, still going on, or failed, and passes the failure on', async () => {
-    const slow = lines();
-    const saved = watchDb(db(2000), slow.note, now).run('INSERT', ['Zorblax Press']);
+  it('does not count the wait for others', async () => {
+    const { db, said } = open(700);
+    // The last of them is done only after 7 seconds.
+    for (let i = 0; i < 10; i++) void db.run('x');
     await vi.runAllTimersAsync();
-    await saved;
+    expect(said).toEqual([]);
+  });
+
+  it('says when saving is slow, and when it does not end', async () => {
+    const slow = open(2000);
+    void slow.db.run('INSERT', ['Zorblax Press']);
+    await vi.runAllTimersAsync();
     expect(slow.said).toEqual(['saving took 2.0 s']);
 
-    const long = lines();
-    void watchDb(db(60_000), long.note, now).transaction(async () => {});
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(long.said).toEqual(['saving still goes on after 5.0 s']);
+    const never = open(1);
+    // The outer one waits for the transaction that it is in.
+    void never.db.transaction(() => never.db.run('x'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(never.said).toEqual(['saving still goes on after 5.0 s']);
+  });
 
-    const failing = lines();
+  it('does not count the time away, nor a clock that was set', async () => {
+    const { db, said, front } = open(3000);
+    void db.run('x');
+    await vi.advanceTimersByTimeAsync(400);
+    front.show(false);
+    await vi.advanceTimersByTimeAsync(2500);
+    front.show(true);
+    await vi.runAllTimersAsync();
+    expect(said).toEqual([]);
+
+    const long = open(20_000);
+    void long.db.run('x');
+    await vi.advanceTimersByTimeAsync(3000);
+    long.front.show(false);
+    await vi.advanceTimersByTimeAsync(10_000);
+    long.front.show(true);
+    expect(long.said).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1900);
+    expect(long.said).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(long.said).toEqual(['saving still goes on after 5.0 s']);
+  });
+
+  it('says what failed, and passes the failure on', async () => {
     const error = new Error('Error code 13: disk full of Zorblax Press');
-    const failed = expect(watchDb(db(1, error), failing.note, now).run('x')).rejects.toBe(error);
-    const unread = expect(watchDb(db(1, error), failing.note, now).all('x')).rejects.toBe(error);
+    const { db, said } = open(1, error);
+    const failed = expect(db.run('x')).rejects.toBe(error);
+    const unread = expect(db.all('x')).rejects.toBe(error);
     await vi.runAllTimersAsync();
     await Promise.all([failed, unread]);
-    expect(failing.said).toEqual(['saving failed: Error 13', 'error in reading: Error 13']);
+    expect(said).toEqual(['saving failed: Error 13', 'error in reading: Error 13']);
   });
 });
 

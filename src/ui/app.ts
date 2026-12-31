@@ -11,10 +11,8 @@ import type { Backup } from '../view/backup';
 import { createChanges, tellWrites } from '../view/live';
 import type { Changes } from '../view/live';
 import { closeStaleWorkouts } from '../view/openWorkout';
-import { watchDb } from '../view/trace';
 import { openBackup } from '../device/backup';
 import { removeLeftovers } from '../device/files';
-import { note } from '../device/trace';
 import type { Done } from './done';
 
 export interface App {
@@ -47,7 +45,7 @@ export function useApp(): App {
 export async function startApp(): Promise<App> {
   const now = () => Date.now();
   const changes = createChanges();
-  const file = watchDb(await openExpoDb(), note, now);
+  const file = await openExpoDb();
   const backup = openBackup(file, now, changes.notify);
   const db = tellWrites(file, () => {
     changes.notify();

@@ -38,7 +38,10 @@ function join(raw: RawDb): { tx: Db; finish(): Promise<void> } {
   };
 }
 
-export function createDb(raw: RawDb): Db {
+/** Called with each piece of work when its turn has come, and gives what that gives. */
+export type Around = <T>(what: 'saving' | 'reading', work: () => Promise<T>) => Promise<T>;
+
+export function createDb(raw: RawDb, around: Around = (_, work) => work()): Db {
   let last: Promise<unknown> = Promise.resolve();
   let stuck: { error: unknown } | undefined;               // why the last transaction could not be rolled back
 
@@ -52,21 +55,21 @@ export function createDb(raw: RawDb): Db {
     }
   }
 
-  function queue<T>(work: () => Promise<T>): Promise<T> {
-    const result = last.then(async () => {
+  function queue<T>(what: 'saving' | 'reading', work: () => Promise<T>): Promise<T> {
+    const result = last.then(() => around(what, async () => {
       // Anything run now would become part of the failed transaction.
       if (stuck) await rollBack();
       if (stuck) throw stuck.error;
       return work();
-    });
+    }));
     last = result.catch(() => {});
     return result;
   }
 
   return {
-    run: (sql, params = []) => queue(() => raw.run(sql, params)),
-    all: <T>(sql: string, params: SqlValue[] = []) => queue(() => raw.all<T>(sql, params)),
-    transaction: (work) => queue(async () => {
+    run: (sql, params = []) => queue('saving', () => raw.run(sql, params)),
+    all: <T>(sql: string, params: SqlValue[] = []) => queue('reading', () => raw.all<T>(sql, params)),
+    transaction: (work) => queue('saving', async () => {
       await raw.run('BEGIN', []);
       const { tx, finish } = join(raw);
       try {

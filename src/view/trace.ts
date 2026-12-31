@@ -1,8 +1,8 @@
 // The words of the log that is kept on this phone, for finding out why the app froze or failed. A line is made only of words
 // from the lists here and of numbers, so that no name of an exercise or a gym, no weight and no note can get in.
 import { toLocal } from '../core/dates';
-import type { Db } from '../data/db';
 import { ChoiceError, NotFitnotesError } from '../data/fitnotes';
+import type { Around } from '../data/queue';
 import { BadBackupError } from '../data/transfer';
 import { Refused } from './refused';
 
@@ -85,34 +85,48 @@ export function screenOf(segments: readonly string[]): typeof SCREENS[number] | 
 const SLOW_MS = 1000;
 const WAITS_MS = 5000;
 
-/** The same database, noting what fails, and writes that take long or never end. */
-export function watchDb(db: Db, note: (happening: Happening) => void, now: () => number): Db {
-  async function saving<T>(work: () => Promise<T>): Promise<T> {
+/** Time in front only: a save can be paused with the app, and that is no slow save. */
+export function createFrontClock(clock: () => number): { now(): number; show(inFront: boolean): void } {
+  let away = 0;
+  let leftAt: number | null = null;
+  const now = () => (leftAt ?? clock()) - away;
+  return {
+    now,
+    show(inFront) {
+      if (!inFront) leftAt ??= clock();
+      else if (leftAt !== null) {
+        away += clock() - leftAt;
+        leftAt = null;
+      }
+    },
+  };
+}
+
+/** For the queue of the database: notes what fails, and writes that take long or never end. Waiting for their turn does not count. */
+export function watchWork(note: (happening: Happening) => void, now: () => number): Around {
+  return async (what, work) => {
     const start = now();
-    const timer = setTimeout(() => note({ what: 'saving', step: 'waits', ms: WAITS_MS }), WAITS_MS);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const lookAfter = (ms: number) => {
+      timer = setTimeout(() => {
+        const left = WAITS_MS - (now() - start);
+        // While the app is away the clock stands still, so this must not ask again at once.
+        if (left > 0) lookAfter(Math.max(left, 250));
+        else note({ what: 'saving', step: 'waits', ms: WAITS_MS });
+      }, ms);
+    };
+    if (what === 'saving') lookAfter(WAITS_MS);
     try {
       const result = await work();
       const ms = now() - start;
-      if (ms >= SLOW_MS) note({ what: 'saving', step: 'slow', ms });
+      if (what === 'saving' && ms >= SLOW_MS) note({ what: 'saving', step: 'slow', ms });
       return result;
     } catch (error) {
-      note({ what: 'saving', step: 'failed', error });
+      note(what === 'saving' ? { what: 'saving', step: 'failed', error } : { what: 'error', where: 'reading', error });
       throw error;
     } finally {
       clearTimeout(timer);
     }
-  }
-  return {
-    run: (sql, params) => saving(() => db.run(sql, params)),
-    async all<T>(sql: string, params?: Parameters<Db['all']>[1]) {
-      try {
-        return await db.all<T>(sql, params);
-      } catch (error) {
-        note({ what: 'error', where: 'reading', error });
-        throw error;
-      }
-    },
-    transaction: (work) => saving(() => db.transaction(work)),
   };
 }
 

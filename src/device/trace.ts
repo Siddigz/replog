@@ -1,7 +1,15 @@
 // The log of what happened last in the app, kept on this phone only. Its words are in src/view/trace.ts.
+import { AppState } from 'react-native';
 import trace from '../../modules/trace';
-import { lineOf } from '../view/trace';
+import { createFrontClock, lineOf } from '../view/trace';
 import type { Happening } from '../view/trace';
+
+// React Native has it, but does not say so in its types.
+declare const performance: { now(): number };
+
+/** The time that the app was in front, in milliseconds. Setting the clock of the phone does not change it. */
+export const inFront = createFrontClock(() => performance.now());
+AppState.addEventListener('change', (state) => inFront.show(state === 'active'));
 
 /** It never throws and nothing waits for it. */
 export function note(happening: Happening): void {
