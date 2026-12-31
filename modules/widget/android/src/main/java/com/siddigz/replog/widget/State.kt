@@ -7,6 +7,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.sqrt
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -97,4 +98,18 @@ fun timeText(at: Long, zone: ZoneId): String {
   val time = Instant.ofEpochMilli(at).atZone(zone)
   val minutes = if (time.minute == 0) "" else ":${time.minute.toString().padStart(2, '0')}"
   return "${(time.hour + 11) % 12 + 1}$minutes ${if (time.hour < 12) "am" else "pm"}"
+}
+
+/** In dp. What stands in a picture never needs more, so a higher widget has it in the middle. */
+const val HIGHEST_PICTURE = 200f
+
+/**
+ * How sharp the pictures of one update can be, up to 1. Android refuses an update with more than 6 bytes for each pixel of
+ * the screen. That can be the small screen of a phone that folds, so this takes half, and leaves some of it for the words.
+ */
+fun sharpness(sizes: List<Pair<Float, Float>>, density: Float, screenPixels: Int): Float {
+  val needed = sizes.sumOf { (width, height) -> 4.0 * width * minOf(height, HIGHEST_PICTURE) * density * density }
+  val words = 4.0 * sizes.size * 200 * 48 * density * density
+  val room = maxOf(3.0 * screenPixels - words, 0.5 * screenPixels)
+  return if (needed <= room) 1f else maxOf(sqrt(room / needed).toFloat(), 0.01f)
 }

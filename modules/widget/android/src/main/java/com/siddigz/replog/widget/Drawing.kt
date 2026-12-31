@@ -66,8 +66,8 @@ class Drawing(private val ctx: Context) {
   /** Whether a word for a button stays about as large as it should be. */
   fun fits(text: String, face: String, size: Float, room: Float): Boolean = fit(text, face, size * scale, room) > size * scale * 0.85f
 
-  /** Everything above the buttons. */
-  fun picture(state: State, width: Float, height: Float): Bitmap = bitmap(width, height) {
+  /** Everything above the buttons. With a `sharpness` below 1 it has fewer pixels, and is shown as large. */
+  fun picture(state: State, width: Float, height: Float, sharpness: Float): Bitmap = bitmap(width, height, sharpness) {
     val isLarge = width >= LARGE
     val larger = minOf(height / HEIGHT, width / if (isLarge) LARGE_WIDTH else SMALL_WIDTH).coerceIn(1f, MOST_LARGER)
     canvas.scale(larger, larger)
@@ -245,12 +245,13 @@ class Drawing(private val ctx: Context) {
 
   private val faces = mutableMapOf<String, Typeface>()
 
-  private fun bitmap(width: Float, height: Float, draw: () -> Unit): Bitmap {
+  private fun bitmap(width: Float, height: Float, sharpness: Float = 1f, draw: () -> Unit): Bitmap {
     val metrics = ctx.resources.displayMetrics
-    val pixels = { dp: Float -> ceil(dp * metrics.density).toInt().coerceAtLeast(1) }
+    val density = metrics.density * sharpness
+    val pixels = { dp: Float -> ceil(dp * density).toInt().coerceAtLeast(1) }
     return Bitmap.createBitmap(metrics, pixels(width), pixels(height), Bitmap.Config.ARGB_8888).also {
       canvas = Canvas(it)
-      canvas.scale(metrics.density, metrics.density)
+      canvas.scale(density, density)
       draw()
     }
   }

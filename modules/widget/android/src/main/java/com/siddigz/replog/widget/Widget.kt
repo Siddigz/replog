@@ -37,7 +37,20 @@ object Widget {
 
   /** Draws every widget there is, and sets the alarm for when it is old. */
   @Synchronized
-  fun draw(ctx: Context) {
+  fun draw(ctx: Context) = safely { drawAll(ctx) }
+
+  /** The widget is the smallest part of the app, so what goes wrong here stops nothing else. It then stays as it was. */
+  private fun safely(work: () -> Unit) {
+    try {
+      work()
+    } catch (e: Exception) {
+      Log.e("RepLog", "The widget was not drawn", e)
+    } catch (e: OutOfMemoryError) {
+      Log.e("RepLog", "The widget was not drawn", e)
+    }
+  }
+
+  private fun drawAll(ctx: Context) {
     val alarms = ctx.getSystemService(AlarmManager::class.java)
     val ids = manager(ctx).getAppWidgetIds(ComponentName(ctx, RepLogWidget::class.java))
     if (ids.isEmpty()) return alarms.cancel(broadcast(ctx, CHANGE))
@@ -47,9 +60,12 @@ object Widget {
     val remindAt = Reminders.onceAt(ctx)
     val state = State.of(snapshot, now, zone, remindAt)
     val drawing = Drawing(ctx)
-    for (id in ids) {
-      val views = sizes(manager(ctx).getAppWidgetOptions(id)).associateWith { views(ctx, drawing, state, it) }
-      manager(ctx).updateAppWidget(id, RemoteViews(views))
+    for (id in ids) safely {
+      val sizes = sizes(manager(ctx).getAppWidgetOptions(id))
+      val sharpness = ctx.resources.displayMetrics.run {
+        sharpness(sizes.map { it.width to it.height - BUTTONS }, density, widthPixels * heightPixels)
+      }
+      manager(ctx).updateAppWidget(id, RemoteViews(sizes.associateWith { views(ctx, drawing, state, it, sharpness) }))
     }
     // It does not wake the phone: nobody sees the widget then.
     alarms.setExact(AlarmManager.RTC, State.nextChange(snapshot, now, zone, remindAt), broadcast(ctx, CHANGE))
@@ -68,10 +84,13 @@ object Widget {
     return sizes.filter { it.width >= 100 && it.height > BUTTONS + 20 }.distinct().take(MOST_SIZES).ifEmpty { listOf(SizeF(328f, 188f)) }
   }
 
-  private fun views(ctx: Context, drawing: Drawing, state: State, size: SizeF): RemoteViews {
+  private fun views(ctx: Context, drawing: Drawing, state: State, size: SizeF, sharpness: Float): RemoteViews {
     val isLarge = size.width >= LARGE
     val views = RemoteViews(ctx.packageName, R.layout.widget)
-    views.setImageViewBitmap(R.id.widget_picture, drawing.picture(state, size.width, size.height - BUTTONS))
+    val room = size.height - BUTTONS
+    val height = minOf(room, HIGHEST_PICTURE)
+    views.setImageViewBitmap(R.id.widget_picture, drawing.picture(state, size.width, height, sharpness))
+    views.setViewPadding(R.id.widget_picture, 0, ((room - height) / 2 * ctx.resources.displayMetrics.density).toInt(), 0, 0)
     views.setContentDescription(R.id.widget_picture, state.about)
     views.setOnClickPendingIntent(android.R.id.background, Taps.open(ctx, null))
 
@@ -85,13 +104,13 @@ object Widget {
       views.setOnClickPendingIntent(R.id.widget_bell, if (Reminders.areSeen(ctx)) broadcast(ctx, REMIND) else Taps.open(ctx, Taps.REMIND))
     }
 
-    val room = size.width - 28 - 16 - if (hasBell) 53 + bell.width / ctx.resources.displayMetrics.density else 0f
+    val wide = size.width - 28 - 16 - if (hasBell) 53 + bell.width / ctx.resources.displayMetrics.density else 0f
     val go = when (state.button) {
-      Button.START -> if (isLarge && drawing.fits("Start workout", TITLE, 24f, room)) "Start workout" else "Start"
+      Button.START -> if (isLarge && drawing.fits("Start workout", TITLE, 24f, wide)) "Start workout" else "Start"
       Button.CONTINUE -> "Continue"
       Button.OPEN -> "Open"
     }
-    views.setImageViewBitmap(R.id.widget_go_word, drawing.word(go, TITLE, 24f, ON_RED, room))
+    views.setImageViewBitmap(R.id.widget_go_word, drawing.word(go, TITLE, 24f, ON_RED, wide))
     views.setContentDescription(R.id.widget_go, if (state.button == Button.OPEN) go else "${go.substringBefore(' ')} workout")
     views.setOnClickPendingIntent(R.id.widget_go, Taps.open(ctx, if (state.button == Button.OPEN) null else Taps.START))
     return views
