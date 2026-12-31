@@ -150,7 +150,9 @@ npm run apk
 
 [More on building](docs/building.md): the signing key, releases, licences, and rebuilding the exercise library and its pictures.
 
-## Credits
+## Licence and credits
+
+The code is under the [MIT License](LICENSE). What comes from others keeps its own licence:
 
 - The drawings of the exercises, also in the pictures above, are from [Everkinetic](https://github.com/everkinetic/data), under
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). They were recoloured, with the main muscle in red, and
