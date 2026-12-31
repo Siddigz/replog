@@ -55,8 +55,9 @@ export function WidgetLink() {
     const start = async () => {
       // The import holds the database until it is done, so nothing may be read before this.
       const step = importStep();
-      if (step) {
-        setMessage({ text: `No workout started: ${step === 'done' ? 'first tap Done here' : 'the import is still going on'}.` });
+      // A result that is not in front can still be seen in Settings.
+      if (step === 'importing' || (step === 'done' && onScreen.current.path === '/import')) {
+        setMessage({ text: `No workout started: ${step === 'done' ? 'first look at what was imported' : 'the import is still going on'}.` });
         return;
       }
       if (!await sheets.leave()) {

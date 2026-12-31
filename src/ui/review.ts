@@ -32,7 +32,7 @@ function subscribe(listener: () => void): () => void {
 
 export const useReview = (): Review | null => useSyncExternalStore(subscribe, () => review);
 
-/** Its screen must not be left for these, or what came of it would not be seen. */
+/** Its screen must not be left for these, or what came of it would not be seen. Leaving it with a result forgets that. */
 export function importStep(): 'importing' | 'done' | null {
   if (review?.result) return 'done';
   return review !== null && review.share !== null ? 'importing' : null;
