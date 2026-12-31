@@ -47,7 +47,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Asking for the location | When a gym's place is saved | When the app opens: a question before it is clear what it is for |
 | Reading the location | Android's own service, once | Google's: not needed for one reading |
 | A gym or Home chosen by hand | Stays until the next arrival | The location always wins: it would undo a choice at every opening |
-| Start before the location is known | Starts at once at the gym used last, and goes along when another is found before the first set | Waiting for the location: up to 20 seconds at every Start. Moving sets by itself: a wrong location would change what was logged |
+| Start before the location is known | Starts at once at the gym used last, and goes along when another is found before the first set. A message says so, with an Undo | Waiting for the location: up to 20 seconds at every Start. Moving sets by itself: a wrong location would change what was logged |
 | Another gym chosen mid-workout | The whole workout moves, and what it added to the first gym is taken back. The message has an Undo | Moving only what comes next: one machine's history would be split between two gyms |
 | Hidden or taken back at a gym, but used there on another phone | A set logged after that brings it back | The last change always wins: the other phone's set would be out of sight |
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
@@ -56,9 +56,9 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Reminders | Weekly goal plus days since the last workout, timed from habits | Fixed gym days: they do not fit weeks that differ |
 | Time at the gym | From arrival to End workout, shown live, and the same afterwards in Stats and earlier workouts | Detecting when you leave: needs background tracking |
 | Widget | One on the Android home screen, which can be made large or small | Several: the lock screen already shows the rest timer |
-| What the widget goes by | A small list of dates that the app hands over, so it is right for weeks without the app | Reading the database: its tables and rules would be there twice. Ready texts such as "2 days": wrong after midnight |
+| What the widget goes by | A small list of dates that the app hands over while a widget is there, so it is right for weeks without the app | Reading the database: its tables and rules would be there twice. Ready texts such as "2 days": wrong after midnight |
 | Drawing the widget | Android's own views, with the words and plates as pictures | Glance: it brings a second way of making screens into the app, and the font needs pictures there too |
-| Start on the widget | Opens the app and does what its own button does. Each tap counts once | Starting in the background: the rules would be written twice. Without counting: opening the app from the recent ones could start a second workout |
+| Start on the widget | Opens the app and does what its own button does. Each tap counts once, and only from the widget itself. During an import or while something is saved it says why nothing started | Starting in the background: the rules would be written twice. Without counting: opening the app from the recent ones could start a second workout |
 | The bell of the widget | Asks for the reminder without opening the app, then shows its time. With notifications off it opens the app, which asks for them | Always opening the app: one more screen for a small thing |
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
 | Overlapping saves | One at a time, in a queue | Letting them mix: a double tap could make two machines, and a failed sync could undo a logged set |

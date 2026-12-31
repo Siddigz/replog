@@ -1,6 +1,6 @@
 import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, ToastAndroid } from 'react-native';
 import { isWidgetPlaced, onWidgetPlaced, onWidgetTap, showOnWidget, takeWidgetTap } from '../device/widget';
 import { startWorkout } from '../view/home';
 import { currentWorkout } from '../view/openWorkout';
@@ -9,9 +9,11 @@ import { keepSending, readWidget } from '../view/widget';
 import { useApp } from './app';
 import { NotificationsSheet } from './NotificationsSheet';
 import { usePhone } from './phone';
+import { isImporting } from './review';
 import { sheets } from './Sheet';
 import { Toast } from './Toast';
 import type { Message } from './Toast';
+import { isUpdating } from './updates';
 
 const AGAIN_MS = 50;
 const GIVE_UP_MS = 2000;
@@ -54,7 +56,16 @@ export function WidgetLink() {
   useEffect(() => {
     // As the button of the first screen, from any screen.
     const start = async () => {
-      if (!await sheets.leave()) return;
+      // The import holds the database until it is done, so nothing may be read before this.
+      if (isImporting()) {
+        setMessage({ text: 'No workout started: the import is still going on.' });
+        return;
+      }
+      if (!await sheets.leave()) {
+        // Over the sheet that stays, where our own message would not be seen.
+        ToastAndroid.show(`No workout started: ${isUpdating() ? 'RepLog is updating' : 'this is not saved yet'}.`, ToastAndroid.LONG);
+        return;
+      }
       if (!await currentWorkout(app.store, app.now())) {
         app.locate();
         // A screen of a workout that was left open goes to the first screen now. After that, it would leave the new one.
