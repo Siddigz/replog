@@ -21,7 +21,8 @@ what was chosen and why. The numbers are judgement calls, not measured.
   exercises were done.
 - In an area, the muscle that rested longest comes first, and its exercises of the last 60 days take turns.
 - When nothing they have done or added trains a main muscle, the last of the three is a common exercise for it, marked "New".
-  On a day without a focus, a muscle group never trained comes before one trained yesterday or today.
+  In the first six workouts, on a day without a focus, a muscle group never trained comes before one trained yesterday or today.
+  After those, New is always the last.
 
 **Arriving.** Once a gym's place is saved, the app reads the location when it opens, comes back to the front or a workout starts, and
 chooses the saved gym within 200 m. It never does so in the background. The time at the gym runs from the arrival. A workout that is
@@ -79,7 +80,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Days on a suggestion | Since the muscles it was picked for were trained, as the reason for it | Since that exercise was done: it did not say why it was offered |
 | What to suggest | What was done or added before, for the muscles that rested longest for what is usual | Everything the gym has: it offered exercises never done. Only days of rest: small muscles came before chest and back |
 | Muscles that are due | Chosen first once past their usual days, though a card for chest, back, legs or shoulders stays above an arm | The score alone: the lower back never came up in eight weeks |
-| Something new | One of the three, whenever nothing they do trains a muscle or a part of one | A list of new exercises: more to read. Once a week: a gap would stay longer |
+| Something new | One of the three, whenever nothing they do trains a muscle or a part of one | A list of new exercises: more to read. Once a week: a gap would stay longer. First for as long as a muscle was never trained: some leave one out on purpose |
 | New at a gym | Also what the gym is not known to have, saying so | Only what it is known to have: machines never used there would never come up |
 | Upper chest, rear shoulders and the like | Used for choosing, and named only in the reason | As muscles of their own: too specific to read everywhere |
 | Small muscles | Near the end of a workout, one at a time | Whatever is most overdue: curls and crunches pushed out chest and back |
