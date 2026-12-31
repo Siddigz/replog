@@ -8,6 +8,7 @@ import { isJustOver, readRest, restLeft } from '../view/rest';
 import type { Rest } from '../view/rest';
 import { nextText, restOrder } from '../view/restNotice';
 import { useApp } from './app';
+import { sheets } from './Sheet';
 
 const TICK_MS = 250;
 // What to do next is only for the lock screen, so it is read after the screen has shown the set that was logged.
@@ -45,7 +46,8 @@ export function RestProvider({ children }: { children: ReactNode }) {
   useEffect(() => keepReading(app.changes, async () => {
     await new Promise<void>((resolve) => { setTimeout(resolve, NEXT_AFTER_MS); });
     const last = await readRest(app.store);
-    return { setId: last?.setId ?? '', text: last ? await nextText(app.store, last, app.now(), app.timeZone) : '' };
+    // Once it is over, there is nothing left to say on the lock screen.
+    return { setId: last?.setId ?? '', text: last && restLeft(last, app.now()) > 0 ? await nextText(app.store, last, app.now(), app.timeZone) : '' };
   }, { value: setComing, error: () => {} }).stop, [app]);
 
   // Reading again gives the same rest as a new object, which must not start the count again.
@@ -67,14 +69,15 @@ export function RestProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // A tap that opened the app waits until the rest is read.
     if (!isRead) return;
-    const open = () => {
+    const open = async () => {
       if (!takeOpenRest() || !latest.current) return;
+      if (!await sheets.leave() || !latest.current) return;
       const { exerciseId, machineId, workoutId } = latest.current;
       if (decodeURIComponent(path) === `/exercise/${exerciseId}`) return;
       router.navigate({ pathname: '/exercise/[id]', params: { id: exerciseId, workoutId, ...(machineId !== null && { machineId }) } });
     };
-    open();
-    return onOpenRest(open);
+    void open();
+    return onOpenRest(() => { void open(); });
   }, [router, path, isRead]);
 
   useEffect(() => {

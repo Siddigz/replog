@@ -7,7 +7,7 @@ import type { FitnotesData } from '../data/fitnotes';
 import { BadBackupError, exportCsv, exportJson, importJson, previewJson } from '../data/transfer';
 import type { Preview } from '../data/transfer';
 import { readChosen, shareFile } from '../device/files';
-import { exportName, previewLines } from '../view/files';
+import { exportName, lastExportText, noteExport, previewLines } from '../view/files';
 import { foundText, hasAnswers, removalText } from '../view/review';
 import { useApp } from './app';
 import { Button } from './Button';
@@ -30,6 +30,7 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
   const navigation = useNavigation();
   const review = useReview();
   const { value: imported } = useLive(() => readImported(app.db));
+  const { value: lastExport } = useLive(() => lastExportText(app.db, app.now(), app.timeZone));
   const { value: isHalfDone } = useLive(async () => !await readImported(app.db) && hasAnswers(app.db));
   const [sheet, setSheet] = useState<'export' | 'restore' | 'remove' | 'refused' | null>(null);
   // These stay while their sheet closes.
@@ -91,7 +92,10 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
     void work('export', async () => {
       try {
         const text = await (kind === 'json' ? exportJson(app.db) : exportCsv(app.db));
-        await shareFile(exportName(kind, toLocal(app.now(), app.timeZone).date), text, kind === 'json' ? 'application/json' : 'text/csv');
+        const wasSent = await shareFile(
+          exportName(kind, toLocal(app.now(), app.timeZone).date), text, kind === 'json' ? 'application/json' : 'text/csv');
+        // The one for a spreadsheet cannot be restored.
+        if (wasSent && kind === 'json') await noteExport(app.db, app.now());
       } catch {
         onMessage({ text: 'The export did not work. Try again.' });
       }
@@ -103,7 +107,7 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
   return (
     <>
       <RowCard>
-        <Row title="Export" value={busy === 'export' ? 'Working' : undefined} onPress={() => open('export')} />
+        <Row title="Export" detail={lastExport ?? undefined} value={busy === 'export' ? 'Working' : undefined} onPress={() => open('export')} />
         <Row
           title="Import a file" value={busy === 'import' ? 'Reading' : undefined}
           detail={isHalfDone && !review ? 'Choose the FitNotes file again to go on. Your answers are kept.' : 'From RepLog or FitNotes'}

@@ -1,6 +1,9 @@
 // What the owner reads about files: what they add, change and delete.
-import type { Preview } from '../data/transfer';
+import { daysBetween, toLocal } from '../core/dates';
 import type { LocalDate } from '../core/types';
+import type { Db } from '../data/db';
+import type { Preview } from '../data/transfer';
+import { agoText } from './names';
 
 const START = 'SQLite format 3\0';
 
@@ -12,6 +15,21 @@ const LARGEST = 50 * 1024 * 1024;
 
 /** Many times what years of workouts take. A larger one could fill the memory of the phone. */
 export const isTooLarge = (bytes: number): boolean => bytes > LARGEST;
+
+// When the last whole export went to another app, on this phone only.
+const LAST_EXPORT = 'last_export';
+
+export async function noteExport(db: Db, now: number): Promise<void> {
+  await db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [LAST_EXPORT, String(now)]);
+}
+
+/** Such as "Last export: 12 days ago". */
+export async function lastExportText(db: Db, now: number, timeZone: string): Promise<string> {
+  const [row] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [LAST_EXPORT]);
+  const day = (at: number) => toLocal(at, timeZone).date;
+  const days = row ? Math.max(0, daysBetween(day(Number(row.value)), day(now))) : null;
+  return `Last export: ${agoText(days, 'never').toLowerCase()}`;
+}
 
 export const exportName = (kind: 'json' | 'csv', today: LocalDate): string => `replog-export-${today}.${kind}`;
 

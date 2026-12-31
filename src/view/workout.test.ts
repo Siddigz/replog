@@ -11,9 +11,11 @@ import { tick } from './gymList';
 import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
 import { stillOpen } from './openWorkout';
+import { Refused } from './refused';
+import { readRest } from './rest';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
-import { dayText, endWorkout, nextHint, readWorkout, setFocus } from './workout';
+import { dayText, endWorkout, nextHint, readWorkout, reopenWorkout, setFocus } from './workout';
 import type { Workout } from './workout';
 
 const NOW = at('2026-03-05 18:00');
@@ -617,5 +619,37 @@ describe('ending', () => {
     await endWorkout(test.store, id, lastSet + 130 * MINUTE);
     expect(await test.store.wasLeftOpen(id)).toBe(true);
     expect(await saved()).toMatchObject({ ended_at: lastSet });
+  });
+
+  it('says whether there is something to undo', async () => {
+    await log('bench');
+    expect(await endWorkout(test.store, id, NOW + 50 * MINUTE)).toBe(true);
+    expect(await endWorkout(test.store, id, NOW + 50 * MINUTE)).toBe(false);
+    id = await startWorkout(test.store, NOW + 60 * MINUTE, ZONE);
+    expect(await endWorkout(test.store, id, NOW + 61 * MINUTE)).toBe(false);
+  });
+
+  it('undone, the workout and its rest go on as if it had never ended', async () => {
+    await log('bench');
+    await setFocus(test.store, id, 'push', test.clock.now);
+    const before = await test.store.get<Record<string, unknown>>('workouts', id);
+    const rest = await readRest(test.store);
+    const now = test.clock.now + 5000;
+    await endWorkout(test.store, id, now);
+    await reopenWorkout(test.store, id, now + 3000);
+    expect(await test.store.get('workouts', id)).toEqual({ ...before, updated_at: expect.any(Number) });
+    expect(await readRest(test.store)).toEqual(rest);
+    expect(await stillOpen(test.store, id, now + 3000)).toMatchObject({ id, last_set_at: test.clock.now });
+  });
+
+  it('cannot be undone beside another workout, nor long after its last set', async () => {
+    await log('bench');
+    const end = test.clock.now + MINUTE;
+    await endWorkout(test.store, id, end);
+    await expect(reopenWorkout(test.store, id, end + 120 * MINUTE)).rejects.toThrow(Refused);
+    expect(await saved()).toMatchObject({ ended_at: end });
+    await startWorkout(test.store, end + MINUTE, ZONE);
+    await expect(reopenWorkout(test.store, id, end + MINUTE)).rejects.toThrow(Refused);
+    expect(await saved()).toMatchObject({ ended_at: end });
   });
 });

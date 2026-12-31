@@ -1,5 +1,6 @@
 // What shows before there is anything else to show.
 import { ScrollView, StyleSheet, Text as NativeText, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button } from './Button';
 import { Text } from './Text';
 import { MAX_SCALE, colours, fonts } from './theme';
@@ -14,8 +15,9 @@ export function Start() {
 }
 
 export function Failure({ error, onRetry }: { error: unknown; onRetry(): void }) {
+  const { top, bottom } = useSafeAreaInsets();
   return (
-    <ScrollView style={styles.background} contentContainerStyle={styles.screen}>
+    <ScrollView style={styles.background} contentContainerStyle={[styles.screen, { paddingTop: top + 24, paddingBottom: bottom + 24 }]}>
       <Text kind="title" size={42} style={styles.centre}>Something went wrong</Text>
       <NativeText style={styles.reason} maxFontSizeMultiplier={MAX_SCALE} selectable>
         {error instanceof Error ? error.message : String(error)}

@@ -473,21 +473,21 @@ describe('createLookout', () => {
   /** `look` with an answer for each call, given by the test. */
   function lookout() {
     let now = 0;
-    const answers: ((worked: boolean) => void)[] = [];
+    const answers: ((hasAsked: boolean) => void)[] = [];
     const look = vi.fn(() => new Promise<boolean>((resolve) => { answers.push(resolve); }));
     const check = createLookout(look, () => now);
-    const answer = async (worked: boolean) => {
-      answers.shift()!(worked);
+    const answer = async (hasAsked: boolean) => {
+      answers.shift()!(hasAsked);
       await new Promise((resolve) => { setTimeout(resolve); });
     };
     return { look, check, answer, wait: (ms: number) => { now += ms; } };
   }
 
-  it('looks at most once a minute', async () => {
+  it('looks again only after a few minutes, whether it found something or not', async () => {
     const { look, check, answer, wait } = lookout();
     check();
     await answer(true);
-    wait(MINUTE - 1);
+    wait(3 * MINUTE - 1);
     check();
     expect(look).toHaveBeenCalledTimes(1);
     wait(1);
@@ -495,32 +495,31 @@ describe('createLookout', () => {
     expect(look).toHaveBeenCalledTimes(2);
   });
 
-  it('looks again at the next opening when it did not work', async () => {
+  it('looks at once for a workout that starts', async () => {
+    const { look, check, answer } = lookout();
+    check();
+    await answer(true);
+    check(true);
+    expect(look).toHaveBeenCalledTimes(2);
+    // Not beside one that is on its way.
+    check(true);
+    expect(look).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not wait when there was nothing to ask, such as before a gym has a place', async () => {
     const { look, check, answer } = lookout();
     check();
     await answer(false);
-    expect(look).toHaveBeenCalledTimes(1);
     check();
     expect(look).toHaveBeenCalledTimes(2);
   });
 
-  it('looks again at once when the phone was unlocked while it did not work', async () => {
-    const { look, check, answer } = lookout();
-    check();
-    check();
-    expect(look).toHaveBeenCalledTimes(1);
-    await answer(false);
-    expect(look).toHaveBeenCalledTimes(2);
-    await answer(false);
-    expect(look).toHaveBeenCalledTimes(2);
-  });
-
-  it('a failure is no different from no answer', async () => {
+  it('a failure waits too', async () => {
     const look = vi.fn(() => Promise.reject(new Error('no')));
     const check = createLookout(look, () => 0);
     check();
     await new Promise((resolve) => { setTimeout(resolve); });
     check();
-    expect(look).toHaveBeenCalledTimes(2);
+    expect(look).toHaveBeenCalledTimes(1);
   });
 });

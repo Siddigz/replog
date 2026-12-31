@@ -259,13 +259,25 @@ describe('rest', () => {
     expect((await read('bench')).rest).toBe(150);
   });
 
-  it('passes over 90 when the setting is another, since that would mean the setting', () => {
-    expect(nextRest(90, 1, 90)).toBe(105);
-    expect(nextRest(105, -1, 90)).toBe(90);
-    expect(nextRest(105, -1, 120)).toBe(75);
-    expect(nextRest(75, 1, 120)).toBe(105);
-    expect(nextRest(15, -1, 90)).toBe(15);
-    expect(nextRest(600, 1, 90)).toBe(600);
+  it('of exactly 90 s stays its own when the setting is another, until it is changed', async () => {
+    const seconds = async () => [(await read('bench')).rest, (await readRest(test.store))!.seconds];
+    await log('bench', null, 100);
+    await settings(test.store).set('restSeconds', 120);
+    await save('bench', null, { rest: 90 });
+    expect(await seconds()).toEqual([90, 90]);
+    await settings(test.store).set('restSeconds', 150);
+    expect(await seconds()).toEqual([90, 90]);
+    await save('bench', null, { rest: 75 });
+    expect(await seconds()).toEqual([75, 75]);
+    await save('bench', null, { rest: 150 });
+    await settings(test.store).set('restSeconds', 60);
+    expect(await seconds()).toEqual([60, 60]);
+  });
+
+  it('goes in steps', () => {
+    expect(nextRest(90, 1)).toBe(105);
+    expect(nextRest(15, -1)).toBe(15);
+    expect(nextRest(600, 1)).toBe(600);
   });
 });
 

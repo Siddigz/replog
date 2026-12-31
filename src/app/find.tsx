@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useApp } from '../ui/app';
@@ -11,11 +11,12 @@ import { useKeyboardOpen } from '../ui/keyboard';
 import { useLive } from '../ui/live';
 import { FindMuscles } from '../ui/MusclePicker';
 import { NewExerciseSheet } from '../ui/NewExerciseSheet';
+import { useOpenWorkout } from '../ui/openWorkout';
 import { readProblem } from '../ui/Problem';
 import { Screen } from '../ui/Screen';
 import { Search } from '../ui/Search';
-import { Sheet } from '../ui/Sheet';
 import { Failure, Start } from '../ui/Start';
+import { useSettled } from '../ui/settled';
 import { useStill } from '../ui/still';
 import { Switch } from '../ui/Switch';
 import { Heading, Text } from '../ui/Text';
@@ -24,24 +25,25 @@ import type { Message } from '../ui/Toast';
 import { find, headings, nothingText, readPlace, searchKey } from '../view/find';
 import type { Found } from '../view/find';
 import { noGymText, wordsAt } from '../view/gyms';
-import { startWorkout } from '../view/home';
 import { NOTHING, areasOf, groupToOpen, mainMusclesOf, readGroupOrder, readWorks } from '../view/muscleGroups';
 import type { MuscleGroup } from '../view/muscleGroups';
 import { agoText } from '../view/names';
-import { currentWorkout } from '../view/openWorkout';
+import { stillOpen } from '../view/openWorkout';
 
-type Target = Pick<Found, 'exerciseId' | 'machineId' | 'title' | 'detail'>;
+/** The search waits for the next letter this long. */
+const TYPING_MS = 150;
+
 type Item = { heading: string } | Found;
 
-const exerciseAt = ({ exerciseId, machineId }: Target, workoutId: string) => (
-  { pathname: '/exercise/[id]', params: { id: exerciseId, workoutId, ...(machineId !== null && { machineId }) } } as const);
-
 export default function FindScreen() {
+  const { workoutId } = useLocalSearchParams<{ workoutId: string }>();
   const app = useApp();
   const go = useGo();
   const router = useRouter();
+  const { leave } = useOpenWorkout(workoutId);
   const [text, setText] = useState('');
   const [picked, setPicked] = useState(NOTHING);
+  const searched = useSettled(text, TYPING_MS);
   const muscles = areasOf(picked);
   const [onlyHere, setOnlyHere] = useState(true);
   // Read once, so that the buttons stay where they are.
@@ -49,16 +51,14 @@ export default function FindScreen() {
   const still = useStill();
   const live = useLive(async () => {
     const { gym, hasGyms } = await readPlace(app.store);
-    const query = { text, muscles, onlyHere, gymId: gym?.id ?? null };
+    const query = { text: searched, muscles, onlyHere, gymId: gym?.id ?? null };
     order.current ??= await readGroupOrder(app.store);
     return {
       gym, hasGyms, query, order: order.current, works: await readWorks(app.store),
       results: await find(app.store, query, app.now(), app.timeZone),
     };
-  }, JSON.stringify([text, muscles, onlyHere]));
-  const [sheet, setSheet] = useState<'new' | 'start' | null>(null);
-  // This stays while its sheet closes.
-  const [target, setTarget] = useState<Target | null>(null);
+  }, JSON.stringify([searched, muscles, onlyHere]));
+  const [sheet, setSheet] = useState<'new' | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   useDone(setMessage);
   const isTyping = useKeyboardOpen();
@@ -86,18 +86,10 @@ export default function FindScreen() {
 
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
   const close = () => setSheet(null);
-  const open = (chosen: Target) => {
-    // Looking at an exercise never starts a workout, so without one this asks first.
-    currentWorkout(app.store, app.now()).then((workout) => {
-      if (workout) return go(exerciseAt(chosen, workout.id));
-      setTarget(chosen);
-      setSheet('start');
-    }).catch(failed);
-  };
-  const start = () => {
-    close();
-    if (!target) return;
-    go(async () => exerciseAt(target, await startWorkout(app.store, app.now(), app.timeZone))).catch(failed);
+  const open = ({ exerciseId, machineId }: Pick<Found, 'exerciseId' | 'machineId'>) => {
+    stillOpen(app.store, workoutId, app.now()).then((workout) => (workout
+      ? go({ pathname: '/exercise/[id]', params: { id: exerciseId, workoutId, ...(machineId !== null && { machineId }) } })
+      : leave(async () => false))).catch(failed);
   };
 
   return (
@@ -155,13 +147,9 @@ export default function FindScreen() {
 
       <NewExerciseSheet
         start={{ name: text.trim(), muscles: mainMusclesOf(picked), group: groupToOpen(picked) }} gymId={gym?.id ?? null} open={sheet === 'new'} onClose={close}
-        onAdded={({ id, name }) => open({ exerciseId: id, machineId: null, title: name, detail: '' })}
+        onAdded={({ id }) => open({ exerciseId: id, machineId: null })}
         onFailedLate={(name) => setMessage({ text: `${name} was not saved. Try again.` })}
       />
-      <Sheet title={target?.title ?? ''} subtitle={target?.detail || undefined} open={sheet === 'start'} onClose={close}>
-        <Button kind="main" text="Start workout" onPress={start} />
-        <Text colour="quiet" style={styles.explain}>No workout is going on. Start one to log this.</Text>
-      </Sheet>
       {/* It would not be seen under a sheet, so it waits. */}
       <Toast message={sheet ? null : message} onDone={() => setMessage(null)} />
     </View>
@@ -179,5 +167,4 @@ const styles = StyleSheet.create({
   row: { marginBottom: 8 },
   ago: { maxWidth: 92, textAlign: 'right' },
   end: { gap: 8, marginTop: 8 },
-  explain: { marginTop: 14 },
 });

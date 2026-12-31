@@ -5,6 +5,7 @@ import { Press } from './Button';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
 import { Text } from './Text';
+import { underMessage } from './still';
 import { EDGE, colours } from './theme';
 
 export interface Message { text: string; icon?: IconName; onUndo?(): void }
@@ -27,7 +28,10 @@ export function Toast({ message, onDone }: { message: Message | null; onDone(): 
     shown.setValue(0);
     Animated.timing(shown, { toValue: 1, duration: 180, useNativeDriver: true }).start();
     const timer = setTimeout(() => done.current(), SHOWN_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      underMessage.hold();
+    };
   }, [message, shown]);
 
   if (!message) return null;

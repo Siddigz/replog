@@ -78,4 +78,48 @@ class PlanTest {
     assertEquals(listOf(8), plan.plannedDays())
     assertNull(plan.take(date(7)))
   }
+
+  private fun saved(change: (JSONObject) -> Unit = {}): String = JSONObject()
+    .put("busyAt", JSONObject.NULL)
+    .put("once", JSONObject().put("title", "Time to head to the gym").put("text", ""))
+    .put("days", JSONArray().put(JSONObject()
+      .put("date", date(6)).put("minute", 1200).put("isPlanned", true).put("isDue", true).put("isEvening", true)
+      .put("quietUntil", date(9)).put("title", "Gym tomorrow?").put("text", "")))
+    .apply(change).toString()
+
+  private fun changedDay(change: (JSONObject) -> Unit) = saved { change(it.getJSONArray("days").getJSONObject(0)) }
+
+  @Test fun `a plan from the disk is as it was`() {
+    assertEquals(listOf(6), Plan.read(saved())!!.plannedDays())
+    assertEquals(0, Plan.read(saved { it.put("days", JSONArray()) })!!.planned().size)
+  }
+
+  @Test fun `an old or a broken plan is none`() {
+    assertNull(Plan.read(null))
+    assertNull(Plan.read(""))
+    assertNull(Plan.read(saved().dropLast(20)))
+    assertNull(Plan.read("[]"))
+    assertNull(Plan.read(saved { it.remove("once") }))
+    assertNull(Plan.read(saved { it.put("days", JSONArray().put("2026-03-06")) }))
+    for (name in listOf("date", "minute", "isPlanned", "isDue", "isEvening", "quietUntil", "title", "text")) {
+      assertNull(name, Plan.read(changedDay { it.remove(name) }))
+    }
+    assertNull(Plan.read(changedDay { it.put("date", "6 March") }))
+    assertNull(Plan.read(changedDay { it.put("minute", "evening") }))
+  }
+
+  @Test fun `an old or a broken Remind in 1 h is none`() {
+    val once = JSONObject().put("at", 5).put("askedAt", 1).put("title", "Time to head to the gym").put("text", "")
+    assertEquals(5L, Plan.readOnce(once.toString())!!.getLong("at"))
+    assertNull(Plan.readOnce(null))
+    assertNull(Plan.readOnce("{"))
+    assertNull(Plan.readOnce(JSONObject().put("at", 5).toString()))
+  }
+
+  @Test fun `of the problems, those that can be read stay`() {
+    val one = JSONObject().put("what", "beep").put("at", 1).put("lateMs", 3000)
+    assertEquals(1, readProblems(JSONArray().put("old").put(JSONObject().put("what", "beep")).put(one).toString()).size)
+    assertEquals(0, readProblems("[").size)
+    assertEquals(0, readProblems(null).size)
+  }
 }

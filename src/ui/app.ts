@@ -20,10 +20,12 @@ export interface App {
   timeZone: string;
   /** Tells about every write, about the app coming back to the front, and about a new day. */
   changes: Changes;
-  /** For Home to do once, the next time it is in front: open the workout in progress, or show a message. */
-  forHome: { workoutId?: string; message?: string };
+  /** For Home to do once, the next time it is in front: open the workout in progress, show a message, or offer to go on with the one that was ended. */
+  forHome: { workoutId?: string; message?: string; endedId?: string };
   /** Where the last location was if that was at none of the gyms, for asking whether this is a new one. */
   unknown: Unknown | null;
+  /** Reads the location at once, for a workout that starts. */
+  locate(): void;
   /** What a screen hid or deleted before it closed, for the screen under it to tell. */
   justDone: Done | null;
 }
@@ -51,7 +53,7 @@ export async function startApp(): Promise<App> {
     // They are only in the way. The next start tries again.
   }
   return {
-    db, store, now, changes, justDone: null, unknown: null,
+    db, store, now, changes, justDone: null, unknown: null, locate: () => {},
     forHome: { workoutId: (await store.openWorkout())?.id },
     // Read each time, since the owner can travel while the app stays open.
     get timeZone() { return Intl.DateTimeFormat().resolvedOptions().timeZone; },

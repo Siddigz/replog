@@ -156,7 +156,7 @@ export default function ExerciseScreen() {
   };
   const say = (text: string) => setMessage({ text });
   const notWorked = () => say('That did not work. Try again.');
-  const over = () => { leave(async () => {}).catch(notWorked); };
+  const over = () => { leave(async () => false).catch(notWorked); };
 
   const log = () => {
     if (view.mustPick) {

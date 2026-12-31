@@ -157,7 +157,7 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
             onPress={() => once(async () => {
               isLeaving.current = true;
               try {
-                await deleteGym(app.store, gymId, Date.now());
+                await deleteGym(app.store, gymId, app.now());
               } catch (error) {
                 isLeaving.current = false;
                 throw error;

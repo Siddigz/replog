@@ -5,20 +5,22 @@ import type { NoLocation } from '../device/location';
 import { arrive, createLookout, hasPlaces, noteUnknown, savePlace } from '../view/arrival';
 import type { App } from './app';
 
-/** Chooses the gym the owner is at when the app opens and when it comes back to the front, once a gym has a place. */
+/** Chooses the gym the owner is at when the app opens and when it comes back to the front or a workout starts, once a gym has a place. */
 export function useArrival(app: App | null): void {
   useEffect(() => {
     if (!app) return;
     const check = createLookout(async () => {
-      if (!await hasPlaces(app.store)) return false;
+      // Before anything is read, so that it is not after a workout that starts now.
       const askedAt = app.now();
+      if (!await hasPlaces(app.store)) return false;
       const reading = await readLocation().catch(() => null);
-      const found = reading && await arrive(app.store, reading, askedAt, app.now());
+      if (reading) await arrive(app.store, reading, askedAt, app.now());
       app.unknown = await noteUnknown(app, app.unknown, reading, askedAt, app.now());
       app.changes.notify();
-      return found !== null;
+      return true;
     }, app.now);
 
+    app.locate = () => check(true);
     check();
     const listener = AppState.addEventListener('change', (state) => { if (state === 'active') check(); });
     return () => listener.remove();

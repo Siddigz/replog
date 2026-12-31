@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { isAllowed } from '../device/updates';
 import { showRow, showUpdate } from '../view/updates';
 import { Button, Press } from './Button';
-import { Row, RowCard } from './Card';
+import { Row } from './Card';
 import { Icon } from './Icon';
 import { useLive } from './live';
 import { Sheet } from './Sheet';
@@ -13,8 +13,8 @@ import { useApp } from './app';
 import { installed, useDailyCheck, useUpdates } from './updates';
 import { WayOut } from './WayOut';
 
-/** The line for Settings, in a card of its own. It checks at once, and the sheet has the answer. */
-export function UpdateCard() {
+/** The row for Settings. It checks at once, and the sheet has the answer. */
+export function UpdateRow() {
   const { update, updater } = useUpdates();
   const [isOpen, setOpen] = useState(false);
   const check = () => {
@@ -22,12 +22,10 @@ export function UpdateCard() {
     void updater.check();
   };
   return (
-    <View style={styles.card}>
-      <RowCard>
-        <Row title="Check for updates" detail={showRow(update)} value={`Version ${installed}`} onPress={check} />
-      </RowCard>
+    <>
+      <Row title="Check for updates" detail={showRow(update)} value={`Version ${installed}`} onPress={check} />
       <UpdateSheet open={isOpen} onClose={() => setOpen(false)} />
-    </View>
+    </>
   );
 }
 
@@ -105,7 +103,6 @@ function useWorkoutOpen(): boolean | null {
 }
 
 const styles = StyleSheet.create({
-  card: { marginTop: 26 },
   line: { minHeight: 48, marginVertical: -12, flexDirection: 'row', alignItems: 'center', gap: 6 },
   parts: { gap: 18 },
   texts: { gap: 6 },

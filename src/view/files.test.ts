@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { exportJson } from '../data/transfer';
 import type { Preview } from '../data/transfer';
-import { exportName, isDatabase, isTooLarge, previewLines } from './files';
+import { exportName, isDatabase, isTooLarge, lastExportText, noteExport, previewLines } from './files';
+import { ZONE, at, openTestStore } from './testStore';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -13,6 +15,24 @@ it('tells a database from a text file by how it starts', () => {
 
 it('names an export after its day', () => {
   expect(exportName('json', '2026-03-05')).toBe('replog-export-2026-03-05.json');
+});
+
+it('says when the last export was, by calendar days', async () => {
+  const { db } = await openTestStore(at('2026-03-05 18:00'));
+  const text = (time: string) => lastExportText(db, at(time), ZONE);
+  expect(await text('2026-03-05 18:00')).toBe('Last export: never');
+  await noteExport(db, at('2026-03-05 23:30'));
+  expect(await text('2026-03-05 23:40')).toBe('Last export: today');
+  expect(await text('2026-03-06 00:10')).toBe('Last export: yesterday');
+  expect(await text('2026-03-17 08:00')).toBe('Last export: 12 days ago');
+  // The clock was set back.
+  expect(await text('2026-03-01 08:00')).toBe('Last export: today');
+});
+
+it('keeps that on this phone', async () => {
+  const { db } = await openTestStore(at('2026-03-05 18:00'));
+  await noteExport(db, 1);
+  expect(await exportJson(db)).not.toContain('last_export');
 });
 
 describe('what a file would do', () => {

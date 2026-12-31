@@ -18,7 +18,7 @@ import { Failure, Start } from '../ui/Start';
 import { Heading } from '../ui/Text';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
-import { UpdateCard } from '../ui/UpdateSheet';
+import { UpdateRow } from '../ui/UpdateSheet';
 import { WorkoutSettings } from '../ui/WorkoutSettings';
 import { listGyms } from '../view/gyms';
 
@@ -49,13 +49,15 @@ export default function Settings() {
         <View style={styles.next}><Heading>Workouts</Heading></View>
         <WorkoutSettings onFailed={notSaved} />
         <ReminderSettings onFailed={notSaved} />
-        <UpdateCard />
         <View style={styles.next}><Heading>My data</Heading></View>
         <DataCard onMessage={setMessage} onSheet={setAsking} />
         <View style={styles.next}><Heading>Permissions</Heading></View>
         <PermissionsCard />
         <View style={styles.next}>
-          <RowCard><Row title="Credits" onPress={() => { void go('/credits'); }} /></RowCard>
+          <RowCard>
+            <UpdateRow />
+            <Row title="Credits" onPress={() => { void go('/credits'); }} />
+          </RowCard>
         </View>
       </Screen>
       <NewGymSheet

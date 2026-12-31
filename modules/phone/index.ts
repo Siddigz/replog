@@ -13,6 +13,11 @@ declare class Phone extends NativeModule {
   isUnrestricted(): boolean;
   /** Opens the page of Android's settings, or that of the app when this phone has none of its own. */
   open(page: Page): void;
+  /**
+   * Lets the owner choose an app for a file, given by its content address. True when one was chosen, once that is over.
+   * What that app then does with it, nobody can tell.
+   */
+  share(uri: string, mimeType: string, title: string): Promise<boolean>;
 }
 
 /** Null where there is no Android. */

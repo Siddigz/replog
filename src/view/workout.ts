@@ -15,6 +15,7 @@ import { choicesAt } from './next';
 import { stillOpen } from './openWorkout';
 import { withRecords } from './records';
 import type { DoneSet } from './records';
+import { Refused } from './refused';
 
 export interface NextExercise extends Title {
   exerciseId: string;
@@ -168,11 +169,23 @@ export function setFocus(store: Store, workoutId: string, focus: Focus | null, n
   });
 }
 
-/** Ends it now. One without sets is removed. */
-export function endWorkout(store: Store, workoutId: string, now: number): Promise<void> {
+/** Ends it now. One without sets is removed. Gives whether `reopenWorkout` can undo this. */
+export function endWorkout(store: Store, workoutId: string, now: number): Promise<boolean> {
   return store.transaction(async (inside) => {
-    if (!await stillOpen(inside, workoutId, now)) return;
-    if ((await inside.setsOf(workoutId)).length === 0) await inside.remove('workouts', workoutId);
-    else await inside.put('workouts', { id: workoutId, ended_at: now });
+    if (!await stillOpen(inside, workoutId, now)) return false;
+    const hasSets = (await inside.setsOf(workoutId)).length > 0;
+    if (hasSets) await inside.put('workouts', { id: workoutId, ended_at: now });
+    else await inside.remove('workouts', workoutId);
+    return hasSets;
+  });
+}
+
+/** Goes on with one that was ended a moment ago. Its rest and the reminders follow from it. */
+export function reopenWorkout(store: Store, workoutId: string, now: number): Promise<void> {
+  return store.transaction(async (inside) => {
+    if (!await inside.get('workouts', workoutId)) throw new Refused('This workout was deleted');
+    if ((await inside.openWorkouts()).some(({ id }) => id !== workoutId)) throw new Refused('Another workout is going on');
+    await inside.put('workouts', { id: workoutId, ended_at: null });
+    if (!await stillOpen(inside, workoutId, now)) throw new Refused('This workout ended too long ago');
   });
 }

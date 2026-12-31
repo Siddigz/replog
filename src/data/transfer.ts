@@ -1,5 +1,7 @@
 // Writes everything the app stores to a file, reads such a file back, and merges rows from elsewhere.
 import { gymName } from '../core/home';
+import { VERSION, upgrade } from './backupVersions';
+import type { Tables } from './backupVersions';
 import { insertRows } from './bulk';
 import type { Db, SqlValue } from './db';
 import { machineGroups } from './machines';
@@ -16,7 +18,6 @@ export class BadBackupError extends Error {}
 interface Counts { added: number; updated: number }
 
 const APP = 'replog';
-const VERSION = 1;
 const BATCH = 500;                               // ids in one query, well within SQLite's parameter limit
 
 const NOT_BACKUP = 'This file is not a RepLog backup.';
@@ -138,7 +139,7 @@ export function exportJson(db: Db): Promise<string> {
   });
 }
 
-/** The tables of a backup, still to be checked. */
+/** The tables of a backup, brought up to date and still to be checked. */
 function readTables(text: string): Record<string, unknown> {
   let file: unknown;
   try {
@@ -152,11 +153,16 @@ function readTables(text: string): Record<string, unknown> {
   if (!Number.isInteger(version) || (version as number) < 1) throw damaged('it has no valid version');
   // Before the tables are looked at, since a newer version may have other ones.
   if ((version as number) > VERSION) throw new BadBackupError(NEWER);
-  // With the count right, a table under a wrong name leaves one missing, which is refused as not a list.
-  if (!isObject(tables) || Object.keys(tables).length !== TABLES.length) {
-    throw damaged('it does not have the right tables');
+  if (!isObject(tables)) throw damaged('it has no tables');
+  let current: Tables;
+  try {
+    current = upgrade(tables, version as number);
+  } catch (error) {
+    throw damaged(`it could not be brought up to date: ${String(error)}`);
   }
-  return tables;
+  // With the count right, a table under a wrong name leaves one missing, which is refused as not a list.
+  if (Object.keys(current).length !== TABLES.length) throw damaged('it does not have the right tables');
+  return current;
 }
 
 export async function importJson(db: Db, text: string): Promise<Counts> {

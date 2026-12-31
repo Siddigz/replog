@@ -2,9 +2,16 @@ package com.siddigz.replog.rest
 
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 private const val MOST = 10
+
+/** Those on the disk that can be read. */
+fun readProblems(text: String?): List<JSONObject> {
+  val list = try { JSONArray(text ?: "[]") } catch (e: JSONException) { return emptyList() }
+  return (0 until list.length()).mapNotNull(list::optJSONObject).filter { it.has("what") && it.has("at") && it.has("lateMs") }
+}
 
 /** Beeps that came late and reminders that never came, newest first, for Settings to show. */
 object Problems {
@@ -12,8 +19,7 @@ object Problems {
 
   @Synchronized
   fun all(ctx: Context): List<JSONObject> {
-    val list = JSONArray(prefs(ctx).getString("list", "[]"))
-    return (0 until list.length()).map { list.getJSONObject(it) }
+    return readProblems(prefs(ctx).getString("list", null))
   }
 
   @Synchronized

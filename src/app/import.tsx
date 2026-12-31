@@ -81,7 +81,7 @@ function Reviewing({ review, library, problem }: { review: Review; library: Libr
               {isImporting ? <Progress share={share} /> : (
                 <>
                   <Button kind="main" text="Import" disabled={blocked !== null} onPress={() => { void runImport(app); }} />
-                  <Text colour="quiet" style={styles.middle}>{review.problem ?? blocked ?? 'You can take it back in Settings.'}</Text>
+                  <Text colour="quiet" style={styles.middle}>{review.problem ?? blocked ?? 'You can remove it in Settings.'}</Text>
                 </>
               )}
             </View>
@@ -125,7 +125,7 @@ function Result({ review: { result } }: { review: Review }) {
       <Header title={resultTitle(result!)} onBack={() => router.back()} />
       <View style={styles.result}>
         <Text size={19}>{resultText(result!)}</Text>
-        {sets + bodyWeights > 0 && <Text colour="quiet">You can take it back in Settings.</Text>}
+        {sets + bodyWeights > 0 && <Text colour="quiet">You can remove it in Settings.</Text>}
         {leftOut.length > 0 && (
           <View style={styles.left}>
             <Heading>Left out</Heading>

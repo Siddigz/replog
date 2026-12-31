@@ -1,10 +1,15 @@
 node_modules
 *.fitnotes
 *.db
+*.db-wal
+*.db-shm
+*.db-journal
 /private/
+try/
 replog-export-*
 .wrangler
 .dev.vars
+.env*
 # Expo and the generated Android project
 .expo
 expo-env.d.ts
@@ -14,7 +19,7 @@ expo-env.d.ts
 /.android-home/
 *.apk
 *.apk.sha256
+*.idsig
 # The signing key stays on this computer
 /keys/
 *.keystore
-/modules/*/android/build/

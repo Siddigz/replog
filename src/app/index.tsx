@@ -26,6 +26,8 @@ import { useLive } from '../ui/live';
 import { colours, fonts } from '../ui/theme';
 import { chooseGym } from '../view/gyms';
 import { readHome, sinceText, startWorkout } from '../view/home';
+import { Refused } from '../view/refused';
+import { reopenWorkout } from '../view/workout';
 
 export default function Home() {
   const app = useApp();
@@ -36,12 +38,20 @@ export default function Home() {
   const [sheet, setSheet] = useState<'gym' | 'weight' | 'notifications' | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
 
+  const goOn = (id: string) => {
+    go(async () => {
+      await reopenWorkout(app.store, id, app.now());
+      return { pathname: '/workout', params: { id } };
+    }).catch((error: unknown) => setMessage({ text: error instanceof Refused ? `${error.message}.` : 'That did not work. Try again.' }));
+  };
+
   useFocusEffect(useCallback(() => {
-    const { workoutId, message: text } = app.forHome;
+    const { workoutId, message: text, endedId } = app.forHome;
     app.forHome = {};
     if (text) setMessage({ text });
+    if (endedId) setMessage({ text: 'Workout ended', onUndo: () => goOn(endedId) });
     if (workoutId) void go({ pathname: '/workout', params: { id: workoutId } });
-    // `go` is another function each time, and does the same.
+    // `go` and `goOn` are other functions each time, and do the same.
   }, [app]));
 
   const { value: home, error } = live;
@@ -51,10 +61,16 @@ export default function Home() {
   const close = () => setSheet(null);
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
   const start = () => {
+    if (!open) app.locate();
     go(async () => {
       const id = await startWorkout(app.store, app.now(), app.timeZone);
       return { pathname: '/workout', params: { id } };
     }).then(() => { phone.askOnce().catch(() => {}); }, failed);
+  };
+  const choosePlace = (id: string) => {
+    chooseGym(app.store, id, app.now()).then((hasMoved) => {
+      if (hasMoved) setMessage({ text: `Workout moved to ${gyms.find((gym) => gym.id === id)?.name ?? HOME.name}` });
+    }).catch(failed);
   };
   const failedLate = (what: string) => setMessage({ text: `${what} was not saved. Try again.` });
   const remind = () => {
@@ -78,7 +94,7 @@ export default function Home() {
         <View style={styles.parts}>
           <Chips
             options={[...gyms.map(({ id, name }) => ({ key: id, text: name })), { key: HOME.id, text: HOME.name, icon: 'house' }]}
-            chosen={gymId} onChoose={(id) => { chooseGym(app.store, id, app.now()).catch(failed); }}
+            chosen={gymId} onChoose={choosePlace}
             start={gyms.length === 0 && <Button kind="pill" icon="plus" text="Add your gym" style={styles.first} onPress={() => setSheet('gym')} />}
             end={gyms.length > 0 && <IconButton icon="plus" label="Add a gym" onPress={() => setSheet('gym')} />}
           />

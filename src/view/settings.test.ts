@@ -1,6 +1,6 @@
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import type { Store } from '../data/store';
-import { settings } from './settings';
+import { notYetSaved, settings } from './settings';
 import { addSet, openTestStore } from './testStore';
 
 let store: Store;
@@ -54,4 +54,16 @@ it('changing the unit changes no stored set', async () => {
 
 it('refuses to save a value that makes no sense', async () => {
   await expect(settings(store).set('weeklyGoal', 8)).rejects.toThrow('weeklyGoal');
+});
+
+describe('what a screen shows before it is saved', () => {
+  it('goes once the same is saved, so that a later change from elsewhere shows', () => {
+    expect(notYetSaved({ weeklyGoal: 5 }, { weeklyGoal: 5, unit: 'lb' })).toEqual({});
+  });
+
+  it('stays while an earlier press is saved', () => {
+    const changed = { weeklyGoal: 5 };
+    expect(notYetSaved(changed, { weeklyGoal: 4, unit: 'lb' })).toBe(changed);
+    expect(notYetSaved({ weeklyGoal: 5, unit: 'kg' }, { weeklyGoal: 5, unit: 'lb' })).toEqual({ unit: 'kg' });
+  });
 });

@@ -37,6 +37,8 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
   const [type, setType] = useState<MachineType | null>(null);
   // Those that a photo of the label gave.
   const [likely, setLikely] = useState<MachineType[]>([]);
+  // Once a type was chosen for a name that was there: only Add is left.
+  const [isReady, setReady] = useState(false);
   const [isNewType, setNewType] = useState(false);
   const [question, setQuestion] = useState<SameQuestion | null>(null);
   const [different, setDifferent] = useState<string[]>([]);
@@ -52,6 +54,7 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
     setName(startName);
     setText('');
     setType(null);
+    setReady(false);
     setLikely([]);
     setNewType(false);
     setQuestion(null);
@@ -61,6 +64,10 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
   }, [open]);
 
   const wanted = name.trim();
+  const choose = (chosen: MachineType) => {
+    setType(chosen);
+    setReady(wanted !== '');
+  };
   const close = () => { if (!isBusy()) onClose(); };
   const add = (answer: { same?: string; different?: string[] }) => {
     const called = apart === null ? wanted : apart.trim();
@@ -98,7 +105,7 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
       <NewExerciseSheet
         isType start={{ name: text.trim() || wanted, muscles: [] }} gymId={gymId} open={open} onClose={() => setNewType(false)}
         onAdded={(added) => {
-          setType(added);
+          choose(added);
           read();
         }}
         onFailedLate={onFailedLate}
@@ -108,7 +115,7 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
   const closest = closestTypes(types ?? [], wanted, text);
   const found = (text ? closest : [...new Set([...likely, ...closest])]).slice(0, SHOWN);
   return (
-    <Sheet title="Add a machine" open={open} onClose={close}>
+    <Sheet title="Add a machine" open={open} onClose={close} atEnd={isReady}>
       <Field
         label="Name on the machine" value={name} focus={open && !startName && !type}
         onChange={(typed) => {
@@ -123,10 +130,11 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
           setLikely(label.types);
           setText('');
           setType(null);
+          setReady(false);
         }}
       />
       <Text size={15} colour="quiet" style={styles.label}>Type of machine</Text>
-      {type ? <Row title={type.name} right={<Button kind="outline" text="Change" onPress={() => setType(null)} />} /> : (
+      {type ? <Row title={type.name} right={<Button kind="outline" text="Change" onPress={() => { setType(null); setReady(false); }} />} /> : (
         <>
           <View style={styles.search}><Search value={text} onChange={setText} placeholder="Search types" /></View>
           {found.map((one) => (
@@ -134,7 +142,7 @@ export function AddMachineSheet({ gymId, startName, open, onClose, onAdded, onFa
               key={one.id}
               onPress={() => {
                 Keyboard.dismiss();
-                setType(one);
+                choose(one);
               }}
             >
               <Row title={one.name} />

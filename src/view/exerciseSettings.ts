@@ -10,7 +10,7 @@ import type { LoggedSet, Store } from '../data/store';
 import { addToSets, loadedSets } from './emptyWeight';
 import type { AddedWeight } from './emptyWeight';
 import { UNNAMED, allSetsOn, chooseMachine, setsOn } from './machines';
-import { USUAL_REST } from './rest';
+import { ownRest, setOwnRest } from './rest';
 import { settings } from './settings';
 
 export interface Reps { min: number; max: number }
@@ -71,7 +71,7 @@ export interface Saved {
 }
 
 interface ExerciseRow extends ExerciseSetup {
-  name: string; measure: Measure; note: string | null; rest_seconds: number; rep_min: number; rep_max: number;
+  name: string; measure: Measure; note: string | null; rep_min: number; rep_max: number;
   custom: number; primary_muscles: string;
 }
 
@@ -100,12 +100,12 @@ async function readCurrent(store: Store, { exerciseId, machineId: given, gymId }
   const loaded = await loadedSets(store, sets, { exerciseId, machineId: machine?.id ?? null, kind: exercise.kind }, onMachine, names);
   // It is read as if plates were shown, to know the empty weight before they are.
   const setup = setupFor({ ...exercise, plates: 1 }, machine && { ...machine, plates: 1 }, unit);
-  const { kind, measure, rest_seconds: rest } = exercise;
+  const { kind, measure } = exercise;
   return {
     exercise, machine, loaded,
     view: {
       exerciseName: exercise.name, gymName: gym && gymName(gym), onMachine, name: machine?.name ?? null, note: machine?.note ?? exercise.note ?? '', measure,
-      rest: rest === USUAL_REST ? usualRest : rest, usualRest, reps: { min: exercise.rep_min, max: exercise.rep_max },
+      rest: await ownRest(store, exerciseId) ?? usualRest, usualRest, reps: { min: exercise.rep_min, max: exercise.rep_max },
       unit: setup.unit, step: setup.step, plates: (machine?.plates ?? exercise.plates) === 1, emptyWeight: setup.emptyWeight ?? 0,
       canSetBar: canSetBar(exercise),
       // A barbell always had one, which its plates were counted with.
@@ -144,14 +144,9 @@ export function saveExerciseSettings(store: Store, of: SettingsOf, changes: Exer
     let { exercise, machine, view, loaded } = await readCurrent(inside, of);
     const { exerciseId } = of;
     if (kind !== undefined && kind !== view.kind) await changeKind(inside, of, kind, view);
-    if (rest !== undefined || reps) {
-      await inside.put('exercises', {
-        id: exerciseId,
-        // Set to what the app has, it follows that.
-        ...(rest !== undefined && { rest_seconds: rest === view.usualRest ? USUAL_REST : rest }),
-        ...(reps && { rep_min: reps.min, rep_max: reps.max }),
-      });
-    }
+    // Set to what the app has, it follows that.
+    if (rest !== undefined) await setOwnRest(inside, exerciseId, rest === view.usualRest ? null : rest);
+    if (reps) await inside.put('exercises', { id: exerciseId, rep_min: reps.min, rep_max: reps.max });
     if (Object.values(own).every((value) => value === undefined)) return { machineId: machine?.id ?? null, added: null };
 
     const { name, unit = view.unit, note, step, plates, emptyWeight } = own;
@@ -218,12 +213,7 @@ export function addExercise(
 
 const REST_STEP = 15;
 
-/** The next rest to choose. 90 s stands for the rest of the app, so it is passed over when that is another. */
-export function nextRest(rest: number, way: 1 | -1, usual: number): number {
-  let next = rest + way * REST_STEP;
-  if (next === USUAL_REST && usual !== USUAL_REST) next += way * REST_STEP;
-  return Math.min(600, Math.max(REST_STEP, next));
-}
+export const nextRest = (rest: number, way: 1 | -1): number => Math.min(600, Math.max(REST_STEP, rest + way * REST_STEP));
 
 const REPS: readonly Reps[] = [[1, 3], [3, 5], [4, 6], [5, 8], [6, 10], [8, 12], [10, 15], [12, 20], [15, 25], [20, 30]]
   .map(([min, max]) => ({ min, max }));

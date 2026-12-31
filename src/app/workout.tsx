@@ -22,6 +22,7 @@ import { Screen } from '../ui/Screen';
 import { Sheet } from '../ui/Sheet';
 import { Failure, Start } from '../ui/Start';
 import { Heading, Text } from '../ui/Text';
+import { underMessage } from '../ui/still';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
 import { noGymText, wordsAt } from '../view/gyms';
@@ -74,7 +75,7 @@ export default function WorkoutScreen() {
   return (
     <>
       <Screen problem={readProblem(live)}>
-        <View style={styles.top}>
+        <View style={styles.top} {...underMessage.catcher}>
           <View style={styles.time}>
             <Text colour="quiet" lines={2} style={styles.day}>{dayText(workout)}</Text>
             <Text kind="title" size={50} fit style={styles.minutes}>{minutesSince(workout.startedAt, now)} min</Text>
@@ -124,7 +125,7 @@ export default function WorkoutScreen() {
               <Button kind="main" text="Choose what you do at home" onPress={() => { void go({ pathname: '/gym/[id]', params: { id: HOME.id } }); }} />
             )}
             {gymId === null && <Text colour="quiet">{noGymText(hasGyms, 'get its machines here too')}</Text>}
-            <Button kind="tool" icon="search" text="Find another exercise" onPress={() => { void go('/find'); }} />
+            <Button kind="tool" icon="search" text="Find another exercise" onPress={() => { void go({ pathname: '/find', params: { workoutId: id } }); }} />
           </View>
         </View>
 

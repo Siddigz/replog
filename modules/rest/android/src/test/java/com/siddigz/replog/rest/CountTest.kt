@@ -31,4 +31,16 @@ class CountTest {
     assertEquals(Count("b", 0, ""), first.refused(other))
     assertEquals(0L, Count().refused(first).end)
   }
+
+  @Test fun `a rest on the disk counts until the phone starts again`() {
+    val saved = mapOf("key" to "b", "end" to 90_000L, "doneKey" to "a", "boot" to 7)
+    assertEquals(Count("b", 90_000, "a"), Count.read(saved, 7))
+    assertEquals(Count("b", 0, "a"), Count.read(saved, 8))
+  }
+
+  @Test fun `an old or a broken rest on the disk is none`() {
+    assertEquals(Count(), Count.read(emptyMap<String, Any>(), 7))
+    assertEquals(Count("b"), Count.read(mapOf("key" to "b", "end" to 90_000L), 7))
+    assertEquals(Count(), Count.read(mapOf("key" to 5, "end" to "soon", "doneKey" to true, "boot" to 7), 7))
+  }
 }
