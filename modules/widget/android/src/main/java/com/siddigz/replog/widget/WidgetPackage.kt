@@ -54,7 +54,7 @@ object Taps {
   fun take(): String? = waiting.also { waiting = null }
 }
 
-/** Expo finds this by its name. */
+/** Expo finds this by the name of its file. */
 class WidgetPackage : Package {
   override fun createReactActivityLifecycleListeners(activityContext: Context) = listOf(
     object : ReactActivityLifecycleListener {
