@@ -174,10 +174,10 @@ describe('the plan of reminders', () => {
 
   it('goes by the clock where the owner is', async () => {
     await pastWorkout(test, '2026-03-01');
-    // 23:30 on the 6th in New York, 20:30 in Vancouver, where 8 pm has passed as well.
+    // 23:30 on the 6th in New York, 20:30 in Los Angeles, where 8 pm has passed as well.
     const late = at('2026-03-06 23:30');
-    expect(planned((await read(late, null, 'America/Vancouver')).days)[0]).toMatchObject({ date: '2026-03-07', minute: 1200 });
-    expect(planned((await read(at('2026-03-06 21:00'), null, 'America/Vancouver')).days)[0]).toMatchObject({ date: '2026-03-06', minute: 1200 });
+    expect(planned((await read(late, null, 'America/Los_Angeles')).days)[0]).toMatchObject({ date: '2026-03-07', minute: 1200 });
+    expect(planned((await read(at('2026-03-06 21:00'), null, 'America/Los_Angeles')).days)[0]).toMatchObject({ date: '2026-03-06', minute: 1200 });
   });
 });
 
