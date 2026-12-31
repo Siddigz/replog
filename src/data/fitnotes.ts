@@ -3,6 +3,7 @@ import { isLocalDate, toLocal } from '../core/dates';
 import { canHaveHelp } from '../core/help';
 import { HOME } from '../core/home';
 import { likeness, words } from '../core/likeness';
+import { repLogName } from '../core/names';
 import type { Candidate } from '../core/next';
 import type { Kind, LocalDate, Measure, Muscle, Unit } from '../core/types';
 import { convert, roundToStep } from '../core/units';
@@ -217,10 +218,11 @@ type Named = Pick<Candidate, 'id' | 'name' | 'common'> & { measure?: Measure };
 /** Whether the name says that a machine or a band helps. The weight in FitNotes is then that of the help. */
 export const isAssisted = (name: string): boolean => /\bassist(ed)?\b/i.test(name);
 
+/** Goes by RepLog's names, so that renaming an exercise changes no match. */
 export function matchExercises(data: FitnotesData, library: Named[]): Match[] {
   const all = [...library]
     .sort((a, b) => a.common - b.common)
-    .map(({ id, name, measure }) => ({ id, measure, words: words(name) }));
+    .map(({ id, name, measure }) => ({ id, measure, words: words(repLogName(id) ?? name) }));
   return data.exercises.map(({ id, name, measure, notKept }) => {
     const own = words(name);
     const named = all.filter((one) => one.measure === undefined || one.measure === measure);

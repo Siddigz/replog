@@ -41,9 +41,9 @@ it('needs a name of its own and a muscle', async () => {
   expect(await titles()).toContain('SLED PUSH');
 });
 
-it('one of the library stays as it is', async () => {
+it('one of the library keeps its muscles and cannot be deleted', async () => {
   expect(await settings('bench')).toMatchObject({ own: false });
-  await expect(changeExercise(test.store, 'bench', { name: 'Other' })).rejects.toThrow();
+  await expect(changeExercise(test.store, 'bench', { muscles: ['chest'] })).rejects.toThrow();
   await expect(deleteExercise(test.store, 'bench')).rejects.toThrow();
   expect(await titles()).toContain('Bench');
 });
