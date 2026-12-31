@@ -28,6 +28,12 @@ export function changeExercise(store: Store, id: string, { name, muscles }: { na
   });
 }
 
+/** What RepLog calls the exercise, when that is not what is typed. Null for one that the owner added. */
+export function nameToOffer(id: string, typed: string): string | null {
+  const original = repLogName(id);
+  return cleanName(typed) === original ? null : original;
+}
+
 /** Its sets and machines stay, out of sight. */
 export function deleteExercise(store: Store, id: string): Promise<void> {
   return store.transaction(async (inside) => {
