@@ -141,6 +141,10 @@ It needs Android 14 or later and a 64-bit ARM phone, which most are. Download `R
 [releases page](https://github.com/Siddigz/replog/releases) and open it. Android asks to allow installing from there. Updates come from the
 same page: the app looks for one once a day on Wi-Fi, and installs it only after a tap.
 
+## Later
+
+A web version is planned, for the computer and for an iPhone, which cannot install this app. It is not started yet.
+
 ## Build and test
 
 The tests need Node 26 or later. The app also needs Java 17 and the Android SDK.
