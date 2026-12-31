@@ -56,7 +56,7 @@ export function Sheet({ title, subtitle, open, onClose, children, atEnd = false 
           <View style={styles.top}>
             <View style={styles.names}>
               <View accessible accessibilityRole="header"><Text kind="title" size={32} lines={3}>{title}</Text></View>
-              {subtitle && <Text colour="quiet" lines={2}>{subtitle}</Text>}
+              {subtitle && <Text colour="quiet" lines={3}>{subtitle}</Text>}
             </View>
             <IconButton icon="close" label="Close" colour="button" onPress={onClose} />
           </View>

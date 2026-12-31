@@ -19,7 +19,7 @@ export const ReviewRow = memo(function ReviewRow({ row, onPress }: { row: Review
       <View style={styles.names}>
         <Text kind="strong" size={17} lines={2}>{title}</Text>
         <Text size={15} lines={2}>{text}</Text>
-        <Text size={14} colour="quiet" lines={3}>{detail}</Text>
+        <Text size={14} colour="quiet" lines={4}>{detail}</Text>
         {help && <Text size={14} colour="gold" lines={4}>{help}</Text>}
         {notKept && <Text size={14} colour="gold" lines={3}>{notKept}</Text>}
       </View>
