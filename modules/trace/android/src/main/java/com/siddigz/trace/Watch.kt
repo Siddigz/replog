@@ -2,6 +2,9 @@ package com.siddigz.trace
 
 private const val STILL = 3000L
 
+/** Older than this, what the script or the main thread said last can be wrong by now. */
+private const val FRESH = 1500L
+
 /** Something that should not last. It says so once, and once more when it is over. */
 private class Lasting(private val starts: String, private val ends: String) {
   private var since: Long? = null
@@ -64,7 +67,7 @@ class Watch {
     return listOfNotNull(
       main.look(now - mainAt >= STILL, mainAt, now),
       this.script.look(now - script >= STILL, script, now),
-      left.look(windows > sheets, now, now),
+      if (now - mainAt <= FRESH && now - script <= FRESH) left.look(windows > sheets, now, now) else null,
     )
   }
 }

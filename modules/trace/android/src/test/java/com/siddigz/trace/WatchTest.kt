@@ -46,6 +46,14 @@ class WatchTest {
     assertEquals(listOf("33 a window stays without its sheet, and catches every tap"), run(30..40, windows = 2, sheets = 1))
   }
 
+  @Test fun `blames no window while the count of the sheets is old`() {
+    watch.show(true, 0)
+    run(1..5)
+    // The sheet that opened just before is not counted yet.
+    assertEquals(listOf("8 JavaScript stands still"), run(6..12, script = false, windows = 1))
+    assertEquals(listOf("13 JavaScript moves again after 8 s"), run(13..20, windows = 1, sheets = 1))
+  }
+
   @Test fun `waits while the app is away, however long`() {
     watch.show(true, 0)
     run(1..5)
