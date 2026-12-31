@@ -25,7 +25,7 @@ export function SameMachineSheet({ exerciseId, question, open, failed, onAnswer,
         <Button kind="main" text="Different, or not sure" onPress={() => onAnswer(false)} />
         <Button kind="other" text="Same machine" onPress={() => onAnswer(true)} />
       </View>
-      <Text colour="quiet">Different machines keep their own weights and PRs. You can join them later.</Text>
+      <Text colour="quiet">Different machines keep their own weights and records. You can join them later.</Text>
     </Sheet>
   );
 }
