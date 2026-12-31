@@ -10,6 +10,7 @@ import { readChosen, shareFile, writeExport } from '../device/files';
 import { exportName, lastExportText, noteExport, previewLines } from '../view/files';
 import { foundText, hasAnswers, removalText } from '../view/review';
 import { useApp } from './app';
+import { BackupRow } from './BackupRow';
 import { Button } from './Button';
 import { Row, RowCard } from './Card';
 import { useGo } from './go';
@@ -118,7 +119,7 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
         />
         {review && <Row title={review.result ? 'See what was imported' : 'Go on with the FitNotes import'} onPress={() => { void go('/import'); }} />}
         {imported && <Row title="Remove the FitNotes import" detail={foundText(imported)} onPress={() => open('remove')} />}
-        <Row title="Online backup" value="Not set up yet" />
+        <BackupRow />
       </RowCard>
 
       <Sheet title="Export" open={sheet === 'export'} onClose={close}>
@@ -140,7 +141,7 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
               <Button
                 kind="main" text={busy === 'restore' ? 'Restoring' : 'Restore'} disabled={busy === 'restore'}
                 onPress={() => once(() => work('restore', async () => {
-                  await importJson(app.db, restore!.text);
+                  await app.backup.alone(() => importJson(app.db, restore!.text));
                   open(null);
                   onMessage({ text: 'Restored' });
                 }))}

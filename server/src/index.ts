@@ -1,7 +1,7 @@
 // The online store: keeps the latest version of every row, for the owner's devices only.
 // Row work is done in SQL, since the free plan gives a request 10 ms of processor time.
 import type { D1Database, D1PreparedStatement, ScheduledController } from '@cloudflare/workers-types';
-import { TABLES } from '../../src/data/schema';
+import { SCHEMA, TABLES } from '../../src/data/schema';
 import { inParts } from './parts';
 import { MAX_DATA, PAGE } from './shared';
 import type { Change, CopyInfo, CopyReply, SyncReply, SyncRequest } from './shared';
@@ -162,7 +162,10 @@ async function answer(request: Request, { DB, KEY_HASH = '' }: Env): Promise<Res
 
   if (request.method === 'POST' && pathname === '/api/sync') {
     const body = parsed(await request.text());
-    return isSyncRequest(body) ? sync(DB, body) : badRequest();
+    if (isSyncRequest(body)) return sync(DB, body);
+    // Such as a table that came with a newer app. The app then says that the store has to be put online again.
+    const isNewer = isObject(body) && isWhole(body.schema) && body.schema > SCHEMA;
+    return isNewer ? reply({ error: 'old store' }, 409) : badRequest();
   }
   if (request.method === 'GET') {
     if (pathname === '/api/copies') return listCopies(DB);

@@ -1,21 +1,30 @@
 // Sends what changed on this device to the online store, and takes in what changed on others.
 import { MAX_DATA, PAGE } from '../../server/src/shared';
-import type { Change, CopyReply, SyncReply, SyncRequest } from '../../server/src/shared';
-import type { Db } from './db';
-import { reviveUsed } from './revive';
+import type { Change, CopyInfo, CopyReply, SyncReply, SyncRequest } from '../../server/src/shared';
+import type { Db, SqlValue } from './db';
+import { goOn, reviveUsed } from './revive';
 import { SCHEMA, TABLES } from './schema';
-import { FIRST_BY_HAND, createStore } from './store';
+import { FIRST_BY_HAND, LEFT_OPEN, createStore } from './store';
 import type { Store } from './store';
 import { BadBackupError, checkRows, dataOf, writeRows } from './transfer';
 import type { Row } from './transfer';
 import { columnsOf } from './values';
 import type { Column } from './values';
 
-type Reason = 'offline' | 'key' | 'old app' | 'server';
+export type Reason = 'offline' | 'key' | 'old app' | 'old store' | 'server';
 export type SyncResult = { ok: true } | { ok: false; reason: Reason };
 
 /** `url` is the start of the online store's address, such as https://example.com. */
-export interface SyncDeps { fetch: typeof fetch; url: string; key: string; now(): number }
+export interface SyncDeps {
+  fetch: typeof fetch;
+  url: string;
+  key: string;
+  now(): number;
+  /** Ends it, as if the network were gone. */
+  signal?: AbortSignal;
+  /** Called once at the end, when something here changed. */
+  onReceived?(): void;
+}
 
 /** Why the online store could not be used. */
 export class SyncError extends Error {
@@ -39,33 +48,46 @@ async function readLocal(db: Db): Promise<Partial<Record<LocalKey, string>>> {
 const setLocal = (db: Db, key: LocalKey, value: string | number): Promise<void> =>
   db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [key, String(value)]);
 
+/** A time that was kept here. One to come is from when the clock was ahead, and says nothing. */
+const timeOf = (kept: string | undefined, now: number): number | null =>
+  (kept === undefined || Number(kept) > now ? null : Number(kept));
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-async function ask(deps: SyncDeps, path: string, body?: SyncRequest): Promise<{ status: number; reply: unknown }> {
-  // A browser refuses to run its fetch as a method of another object.
-  const { fetch, url, key } = deps;
-  // Such a key cannot be put in a header, and would look like having no network.
-  if (!/^[\x21-\x7e]+$/.test(key)) throw new SyncError('key');
+type Asked = Pick<SyncDeps, 'fetch' | 'url' | 'signal'>;
+
+async function request({ fetch, url, signal }: Asked, path: string, key: string | null, body?: SyncRequest): Promise<{ status: number; text: string }> {
+  if (signal?.aborted) throw new SyncError('offline');
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REPLY_TIME);
-  let status: number;
-  let text: string;
+  const stop = () => controller.abort();
+  signal?.addEventListener('abort', stop);
+  const timer = setTimeout(stop, REPLY_TIME);
   try {
+    // A browser refuses to run its fetch as a method of another object.
     const response = await fetch(url + path, {
       method: body ? 'POST' : 'GET',
-      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      headers: { ...key !== null && { authorization: `Bearer ${key}` }, 'content-type': 'application/json' },
       body: body && JSON.stringify(body),
+      // The store never sends elsewhere. What does may not get the data.
+      redirect: 'error',
       signal: controller.signal,
-    });
-    status = response.status;
-    text = await response.text();
+      // React Native's types do not have it, but Expo's fetch does.
+    } as RequestInit);
+    return { status: response.status, text: await response.text() };
   } catch {
     throw new SyncError('offline');
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
   }
+}
+
+async function ask(deps: SyncDeps, path: string, body?: SyncRequest): Promise<{ status: number; reply: unknown }> {
+  // Such a key cannot be put in a header, and would look like having no network.
+  if (!/^[\x21-\x7e]+$/.test(deps.key)) throw new SyncError('key');
+  const { status, text } = await request(deps, path, deps.key, body);
   if (status === 401) throw new SyncError('key');
   try {
     return { status, reply: JSON.parse(text) };
@@ -74,12 +96,30 @@ async function ask(deps: SyncDeps, path: string, body?: SyncRequest): Promise<{ 
   }
 }
 
+/**
+ * A row from before the tables changed lacks the columns that are new. They get what the change gave the rows here: their
+ * default, or nothing. One that has neither is not filled in, and the row is then refused.
+ */
+async function withNewColumns(db: Db, table: string, rows: Row[], columns: Column[]): Promise<Row[]> {
+  if (rows.every((row) => columns.every(({ name }) => Object.hasOwn(row, name)))) return rows;
+  const defaults = new Map((await db.all<{ name: string; text: string }>(
+    'SELECT name, dflt_value AS text FROM pragma_table_info(?) WHERE dflt_value IS NOT NULL', [table])).map(({ name, text }) => [name, text]));
+  const added: Record<string, SqlValue> = {};
+  for (const { name, nullable } of columns) {
+    const text = defaults.get(name);
+    // As it is written in the schema: a number, or text between quotes.
+    if (text !== undefined) added[name] = text.startsWith("'") ? text.slice(1, -1).replaceAll("''", "'") : Number(text);
+    else if (nullable) added[name] = null;
+  }
+  return rows.map((row) => ({ ...added, ...row }));
+}
+
 type Received = { table: string; columns: Column[]; rows: Row[] }[];
 
 /** The rows of a reply by table, checked as an import is. One bad row refuses them all. */
 async function readChanges(db: Db, changes: unknown): Promise<Received> {
   if (!Array.isArray(changes)) throw new SyncError('server');
-  const byTable = new Map<string, unknown[]>();
+  const byTable = new Map<string, Row[]>();
   for (const change of changes as unknown[]) {
     if (!isObject(change) || !TABLES.includes(change.table as string)) throw new SyncError('server');
     let row: unknown;
@@ -92,15 +132,16 @@ async function readChanges(db: Db, changes: unknown): Promise<Received> {
       || row.deleted !== change.deleted) throw new SyncError('server');
     const table = change.table as string;
     const rows = byTable.get(table);
-    if (rows) rows.push(row);
-    else byTable.set(table, [row]);
+    // Still to be checked.
+    if (rows) rows.push(row as Row);
+    else byTable.set(table, [row as Row]);
   }
 
   const received: Received = [];
   for (const [table, rows] of byTable) {
     const columns = await columnsOf(db, table);
     try {
-      received.push({ table, columns, rows: checkRows(table, rows, columns) });
+      received.push({ table, columns, rows: checkRows(table, await withNewColumns(db, table, rows, columns), columns) });
     } catch (error) {
       if (error instanceof BadBackupError) throw new SyncError('server');
       throw error;
@@ -148,37 +189,43 @@ async function unsent(db: Db): Promise<Change[]> {
 
 // What a set adds to a gym, or a move takes back, is dated long before it was written: see `linkMachine` in store.ts.
 const UNDATED = ['machine_gyms', 'exercise_gyms'];
+// So is the end of a workout that was left open, but when that was is kept: see `endLeftOpen` there.
+const dateOf = (table: string): string => (UNDATED.includes(table) ? '0' : table !== 'workouts' ? 'updated_at'
+  : `MAX(updated_at, COALESCE((SELECT CAST(value AS INTEGER) FROM local WHERE key = '${LEFT_OPEN}' || workouts.id), 0))`);
 const unsentRows = TABLES.map((table) =>
-  `SELECT ${UNDATED.includes(table) ? '0 AS updated_at' : 'updated_at'} FROM "${table}" WHERE dirty = 1`).join(' UNION ALL ');
+  `SELECT ${dateOf(table)} AS updated_at FROM "${table}" WHERE dirty = 1`).join(' UNION ALL ');
 
 /**
  * How many rows are unsent, and when the oldest changed. Rows of no known time count from `undated`. What was made
- * by use or by an import is dated 0, and a little later with each change.
+ * by use or by an import is dated 0, and a little later with each change. A date to come is from when the clock was ahead.
  */
-async function waitingRows(db: Db, undated: number | null): Promise<{ waiting: number; oldest: number | null }> {
+async function waitingRows(db: Db, now: number, undated: number | null): Promise<{ waiting: number; oldest: number | null }> {
   const [found] = await db.all<{ waiting: number; oldest: number | null }>(
-    `SELECT COUNT(*) AS waiting, MIN(CASE WHEN updated_at < ${FIRST_BY_HAND} THEN ? ELSE updated_at END) AS oldest
-     FROM (${unsentRows})`, [undated]);
+    `SELECT COUNT(*) AS waiting, MIN(CASE WHEN updated_at < ${FIRST_BY_HAND} OR updated_at > ? THEN ? ELSE updated_at END) AS oldest
+     FROM (${unsentRows})`, [now, undated]);
   return found;
 }
 
 const newStore = (db: Db, now: () => number): Store =>
   createStore(db, { now, newId: () => { throw new Error('A synced row has no id'); } });
 
-/** What to send next, or null when all is done. `received` tells that the online store has nothing more. */
-function nextRequest(db: Db, now: () => number, received: boolean): Promise<SyncRequest | null> {
+/**
+ * What to send next, or null when all is done. `received` tells that the online store has nothing more. Calls `onRevived`
+ * if a set that came in brought something back.
+ */
+function nextRequest(db: Db, now: () => number, received: boolean, onRevived: () => void): Promise<SyncRequest | null> {
   return db.transaction(async (tx) => {
     // Only now, since the set, its workout and the machine can come in different pages.
-    if (received) await reviveUsed(tx);
+    if (received && await reviveUsed(tx)) onRevived();
     const changes = await unsent(tx);
-    const { waiting } = await waitingRows(tx, null);
+    const { waiting } = await waitingRows(tx, now(), null);
     const local = await readLocal(tx);
-    if (waiting > 0 && local.waiting_since === undefined) await setLocal(tx, 'waiting_since', now());
+    if (waiting > 0 && timeOf(local.waiting_since, now()) === null) await setLocal(tx, 'waiting_since', now());
     if (received && changes.length === 0) {
       // With a row that could not be sent, the backup is not complete.
       if (waiting === 0) {
         await setLocal(tx, 'last_sync', now());
-        await tx.run("DELETE FROM local WHERE key = 'waiting_since'");
+        await tx.run(`DELETE FROM local WHERE key = 'waiting_since' OR key LIKE '${LEFT_OPEN.replace('_', '!_')}%' ESCAPE '!'`);
       }
       return null;
     }
@@ -186,8 +233,8 @@ function nextRequest(db: Db, now: () => number, received: boolean): Promise<Sync
   });
 }
 
-/** Stores a page with its number, and marks as sent what has not changed since. Tells if there is more. */
-async function takeIn(db: Db, request: SyncRequest, reply: unknown): Promise<boolean> {
+/** Stores a page with its number, and marks as sent what has not changed since. Tells if there is more, and if a row here changed. */
+async function takeIn(db: Db, now: () => number, request: SyncRequest, reply: unknown): Promise<{ more: boolean; hasNews: boolean }> {
   if (!isObject(reply)) throw new SyncError('server');
   const { store, next, changes, more } = reply as Partial<SyncReply>;
   if (typeof store !== 'string' || store === '' || (request.store !== null && store !== request.store)
@@ -197,15 +244,20 @@ async function takeIn(db: Db, request: SyncRequest, reply: unknown): Promise<boo
   // Without a higher number the same page would come for ever.
   if ((more || received.length > 0) && next === request.since) throw new SyncError('server');
   const sent = await readChanges(db, request.changes);
-  await db.transaction(async (tx) => {
+  const hasNews = await db.transaction(async (tx) => {
     // The online store has the rows of the request too. One edited since then is newer, and stays unsent.
+    let written = 0;
     for (const { table, rows, columns } of [...sent, ...received]) {
-      await writeRows(tx, table, rows, columns, 0);
+      const { added, updated } = await writeRows(tx, table, rows, columns, 0);
+      written += added + updated;
     }
+    // Here, so that nothing in between sees it ended.
+    if (written > 0) await goOn(tx, now());
     await setLocal(tx, 'store', store);
     await setLocal(tx, 'since', next!);
+    return written > 0;
   });
-  return more;
+  return { more, hasNews };
 }
 
 /** Starts over with a store that has not got this device's rows. */
@@ -218,18 +270,29 @@ function startOver(db: Db, store: string): Promise<void> {
 }
 
 async function syncAll(db: Db, deps: SyncDeps): Promise<void> {
+  let hasNews = false;
+  try {
+    await syncPages(db, deps, () => { hasNews = true; });
+  } finally {
+    if (hasNews) deps.onReceived?.();
+  }
+}
+
+async function syncPages(db: Db, deps: SyncDeps, onNews: () => void): Promise<void> {
   let startedOver = false;
   let received = false;
   for (;;) {
-    const request = await nextRequest(db, deps.now, received);
+    const request = await nextRequest(db, deps.now, received, onNews);
     if (!request) return;
     const { status, reply } = await ask(deps, '/api/sync', request);
     if (status === 200) {
-      received = !await takeIn(db, request, reply);
+      const page = await takeIn(db, deps.now, request, reply);
+      if (page.hasNews) onNews();
+      received = !page.more;
       continue;
     }
     const { error, store } = isObject(reply) ? reply : {};
-    if (status === 409 && error === 'old app') throw new SyncError('old app');
+    if (status === 409 && (error === 'old app' || error === 'old store')) throw new SyncError(error);
     // The id can be the one known already, when the store was put back to an earlier time. Once is enough:
     // a store that says so again would keep this going for ever.
     if (status !== 409 || error !== 'other store' || typeof store !== 'string' || store === '' || startedOver) {
@@ -252,18 +315,57 @@ export async function syncNow(db: Db, deps: SyncDeps): Promise<SyncResult> {
   }
 }
 
+type Missing = 'offline' | 'no store' | 'no key' | 'key' | 'server';
+
+/** Whether an online store is at the address, or what is missing. For before a key is sent there: this sends none. */
+export async function findStore(deps: Asked): Promise<Missing | null> {
+  let status: number;
+  let error: unknown;
+  try {
+    const answer = await request(deps, '/api/copies', null);
+    status = answer.status;
+    error = (JSON.parse(answer.text) as { error?: unknown } | null)?.error;
+  } catch (problem) {
+    // What cannot be read is a page of something else.
+    return problem instanceof SyncError ? 'offline' : 'no store';
+  }
+  if (status === 401 && error === 'key') return null;
+  if (status === 503 && error === 'not set up') return 'no key';
+  return status === 500 && error === 'server' ? 'server' : 'no store';
+}
+
+/** What is missing before the store that `findStore` found can be used with this key. It sends no data and writes nothing. */
+export async function checkKey(deps: SyncDeps): Promise<Missing | null> {
+  try {
+    const { status, reply } = await ask(deps, '/api/copies');
+    if (status === 200 && Array.isArray(reply)) return null;
+    return isObject(reply) && reply.error === 'server' ? 'server' : 'no store';
+  } catch (error) {
+    if (!(error instanceof SyncError)) throw error;
+    return error.reason === 'offline' || error.reason === 'key' ? error.reason : 'no store';
+  }
+}
+
+/** The weekly copies, newest first. Throws a SyncError if the online store cannot be used. */
+export async function listCopies(deps: SyncDeps): Promise<CopyInfo[]> {
+  const { status, reply } = await ask(deps, '/api/copies');
+  const isCopy = (copy: unknown) => isObject(copy) && Number.isSafeInteger(copy.id) && Number.isSafeInteger(copy.taken_at);
+  if (status !== 200 || !Array.isArray(reply) || !reply.every(isCopy)) throw new SyncError('server');
+  return reply as CopyInfo[];
+}
+
 /** `lastBackup` is when everything was last sent and received. */
 export function backupStatus(
   db: Db, now: number,
 ): Promise<{ lastBackup: number | null; waiting: number; warn: boolean }> {
   return db.transaction(async (tx) => {
     const local = await readLocal(tx);
-    const lastBackup = local.last_sync === undefined ? null : Number(local.last_sync);
+    const lastBackup = timeOf(local.last_sync, now);
+    const waitingSince = timeOf(local.waiting_since, now);
     // Library exercises and FitNotes rows are dated 0, which says nothing about how long they have waited.
-    const { waiting, oldest } = await waitingRows(
-      tx, local.waiting_since === undefined ? null : Number(local.waiting_since));
+    const { waiting, oldest } = await waitingRows(tx, now, waitingSince);
     // Without a complete sync yet, the wait starts at the first try: imported rows can be years old.
-    const since = lastBackup ?? (local.waiting_since === undefined ? Infinity : Number(local.waiting_since));
+    const since = lastBackup ?? waitingSince ?? Infinity;
     const warn = oldest !== null && now - Math.max(oldest, since) >= WARN_AFTER;
     return { lastBackup, waiting, warn };
   });

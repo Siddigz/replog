@@ -33,7 +33,7 @@ The time at the gym runs from the arrival. A workout that is never ended closes 
 before the usual time, or the evening before when that is in the morning or not known yet. After 3 in a row without a workout it
 comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour" (on the day), "Ask again" (a day later) and "Not this week".
 
-**Saving.** Every set is saved on the phone when it is logged. If two devices change the same thing, the later change will win.
+**Saving.** Every set is saved on the phone when it is logged. If two devices change the same thing, the later change wins. The end that the app gives a workout left open is dated just after its last change, so that an end by hand wins.
 
 ## Decisions
 
@@ -63,6 +63,15 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
 | Overlapping saves | One at a time, in a queue | Letting them mix: a double tap could make two machines, and a failed sync could undo a logged set |
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
+| Key of the backup | The phone makes it, and the computer only gets its fingerprint | Made on the computer: a secret would have to travel to the phone. A password: it could be guessed |
+| Where the key is kept | In the app's own database, where the workouts are, and in no export | Android's key store: one more package, and the key opens nothing that is not beside it already |
+| Setting up the backup | One script, which names all that it makes and asks once | Steps to copy by hand: more to get wrong. A question for each thing: nobody can judge them one by one |
+| Address of the store | The key only goes to a server that answers as a store does, and never to a second address | Sending it to whatever address was typed: a typing mistake would give it away |
+| When a backup fails | Settings says why. The first screen says something only after 7 days | A message each time: gyms have bad signal |
+| Row from before a new column | Gets the default of that column | Sending every row again after an update: a day's writes of the free plan |
+| Workout ended by a phone that had not seen its last sets | Goes on, or ends at its real last set | Waiting for the network before old workouts are closed: the app must open without it |
+| Workout removed as empty on another phone | Comes back when it has a set after all | The deletion wins: sets logged with no signal would be out of sight |
+| Hidden on another phone after the set, before the workout moved to that gym | Stays hidden until the next set there | Bringing it back: nothing tells when a workout moved, so what was hidden on purpose would come back too |
 | Files exported by older versions | Can always be restored, brought up to date one version at a time | Only files of the same version: an old export would be worth nothing |
 | Reminding of an export | Settings says when the last one was | A card on the first screen: one more thing there |
 | Android's own backup | Off | On: the data would also go to a Google account, outside the app's own store |
@@ -107,7 +116,8 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Deleting a machine | Offers joining it first, and it can come back later | Deleting for good: its history would be lost |
 | Deleting a gym | Its workouts and machines are kept | Deleting them too: the history is worth more than the gym |
 | Deleting the gym of an open workout | Refused until the workout is over or moved. If another phone deletes it, the workout has no gym | Allowing it: sets and questions would point at a gym that is gone |
-| Changing an exercise's name or muscles | Only for exercises added in the app | The library's too: its pictures and suggestions go by them |
+| Changing an exercise's name | Any exercise. One that came with RepLog is still found by RepLog's name, an import goes by that name, and an empty name brings it back | Only for those added in the app: the owner's own words would not fit. A name beside the first one: a change of the tables for little |
+| Changing an exercise's muscles | Only for exercises added in the app | The library's too: its pictures and suggestions go by them |
 | Corrections of the bundled exercises | Reach an exercise that was never changed on the phone. One that was stays as it is | Always: they would undo the owner's changes. Column by column: more to keep for something rare |
 | Old FitNotes machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
@@ -139,9 +149,9 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Trophies on earlier workouts | What was a record at the time | What still is one: they would disappear as you get stronger |
 | Importing from FitNotes | Every exercise is looked through first, and the whole import can be taken back | Importing at once and correcting later: wrong matches would hide among the right ones |
 | What an import lacks, such as the gym and the time | Left empty | A likely one: it would look like something that was recorded |
-| Taking an import back | Its rows are deleted for good, told by their ids, and only before the online backup is set up | Marking them deleted: the marks would get in the way of importing again, or of a restore. Keeping what was changed since: an empty weight entered once would keep half of it |
+| Taking an import back | Its rows are deleted for good, told by their ids, and only before the online backup is turned on | Marking them deleted: the marks would get in the way of importing again, or of a restore. Keeping what was changed since: an empty weight entered once would keep half of it |
 | Deleted here, still in a restored file | Stays deleted, and the app says how many | Bringing it back: a restore would undo what was deleted on purpose |
 | Asking about a new gym | Only when the location is surely at none of the others, and never again after a no | Asking at any place without a gym near: a poor reading at a known gym would ask too |
-| Permissions in Settings | Says what is allowed, and opens Android's own page | Asking for all of them there: each is asked for when it is needed |
+| Permissions in Settings | Says what is allowed, and opens Android's own page. For the battery it opens Android's question, until it is allowed | Asking for all of them there: each is asked for when it is needed |
 | Licences of the libraries | Listed from what a release build really contains. The build stops when the list is out of date | A list by hand only: it would miss what a library brings along. A package that collects them: it sees only npm or only Android |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |

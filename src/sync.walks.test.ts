@@ -8,7 +8,7 @@ import type { CopyInfo } from '../server/src/shared';
 import { KEY, startServer, URL_START } from '../server/test/server';
 import type { Server } from '../server/test/server';
 import type { Db } from './data/db';
-import { importFitnotes } from './data/fitnotes';
+import { importFitnotes, removeFitnotes } from './data/fitnotes';
 import type { FitnotesData } from './data/fitnotes';
 import { lastSetTimes, machineGroups } from './data/machines';
 import { openNodeDb } from './data/nodeDb';
@@ -20,6 +20,9 @@ import type { SyncResult } from './data/sync';
 import { dataOf, exportJson } from './data/transfer';
 import type { Row } from './data/transfer';
 import { columnsOf } from './data/values';
+import { closeStaleWorkouts, stillOpen } from './view/openWorkout';
+import { changeExercise } from './view/ownExercise';
+import { readDay } from './view/past';
 
 const BENCH = 'Barbell_Bench_Press_-_Medium_Grip';
 const PRESS = 'Leg_Press';
@@ -159,6 +162,68 @@ describe('a workout', () => {
   });
 });
 
+describe('a workout that goes on while another phone is opened', () => {
+  const HOUR = 3_600_000;
+  /** The other phone saw the workout at its first set, and is opened when that is long ago. */
+  async function openedElsewhere(): Promise<{ phone: Device; other: Device }> {
+    const [phone, other] = [await usedPhone(), await openDevice('other')];
+    await syncAll(phone, other);
+    for (let i = 0; i < 5; i++) {
+      phone.clock += HOUR / 2;
+      await log(phone, 'w', 101 + i);
+    }
+    other.clock = phone.clock;
+    await closeStaleWorkouts(other.store, other.clock);
+    expect(await other.store.openWorkout()).toBeNull();
+    return { phone, other };
+  }
+
+  it.each([
+    ['its sets are online', ['phone', 'other', 'phone', 'other']], ['its phone had no signal', ['other', 'phone', 'other']],
+  ])('is not ended, when %s', async (_, order) => {
+    const { phone, other } = await openedElsewhere();
+    for (const name of order) await syncAll(name === 'phone' ? phone : other);
+    for (const { store, clock } of [phone, other]) {
+      expect(await stillOpen(store, 'w', clock)).toMatchObject({ id: 'w', last_set_at: phone.clock });
+    }
+    await log(phone, 'w', 110);
+    await syncAll(phone, other);
+    await expectEqual(phone, other);
+  });
+
+  it('is ended at its real last set when that too is long ago by then', async () => {
+    const { phone, other } = await openedElsewhere();
+    const last = phone.clock;
+    await syncAll(other);
+    phone.clock = other.clock += 5 * HOUR;
+    await syncAll(phone, other);
+    expect(await other.store.get('workouts', 'w')).toMatchObject({ ended_at: last });
+    await expectEqual(phone, other);
+  });
+
+  it('keeps the end by hand when another phone ends it later by itself', async () => {
+    const { phone, other } = await openedElsewhere();
+    phone.clock -= 60_000;
+    await phone.store.put('workouts', { id: 'w', ended_at: phone.clock });
+    const byHand = phone.clock;
+    phone.clock = other.clock;
+    // The other one had no signal until now, and sends its own end last.
+    await syncAll(phone, other, phone);
+    for (const { store } of [phone, other]) expect(await store.get('workouts', 'w')).toMatchObject({ ended_at: byHand });
+    await expectEqual(phone, other);
+  });
+
+  it('stays ended when that was done by hand', async () => {
+    const [phone, other] = [await usedPhone(), await openDevice('other')];
+    await syncAll(phone, other);
+    phone.clock = other.clock = NOW + 60_000;
+    await log(phone, 'w', 101);
+    await other.store.put('workouts', { id: 'w', ended_at: other.clock - 1 });
+    await syncAll(phone, other, phone);
+    expect(await phone.store.get('workouts', 'w')).toMatchObject({ ended_at: NOW + 59_999 });
+  });
+});
+
 describe('a new phone', () => {
   it.each([['before the app adds its library', false], ['after it', true]])('gets everything, %s', async (_, seeded) => {
     const old = await usedPhone();
@@ -227,6 +292,49 @@ describe('two devices that change the same row with no signal', () => {
     });
 });
 
+describe('an exercise that was renamed', () => {
+  const nameOn = async ({ store }: Device) => (await store.get<{ name: string }>('exercises', BENCH))!.name;
+  const rename = (device: Device, name: string) => changeExercise(device.store, BENCH, { name });
+  async function twoPhones(): Promise<[Device, Device]> {
+    const [a, b] = [await openDevice('a'), await openDevice('b')];
+    await a.store.seedLibrary();
+    await b.store.seedLibrary();
+    return [a, b];
+  }
+
+  it('has the name on a second phone and on a new one, with its old sets, until it is emptied', async () => {
+    const [a, b] = await twoPhones();
+    await a.store.put('workouts', { id: 'w', date: '2026-03-01', started_at: NOW - DAY, ended_at: NOW - DAY + 60_000 });
+    await a.store.put('sets', { workout_id: 'w', exercise_id: BENCH, position: 0, weight: 100, unit: 'lb', reps: 8, logged_at: NOW - DAY });
+    await syncAll(a, b);
+    a.clock += 1000;
+    await rename(a, 'Flat Bench');
+    const c = await openDevice('c');
+    await c.store.seedLibrary();
+    await syncAll(a, b, c);
+    for (const device of [b, c]) {
+      expect(await nameOn(device)).toBe('Flat Bench');
+      expect((await readDay(device.store, { date: '2026-03-01' }, NOW, 'UTC')).workouts[0].exercises)
+        .toMatchObject([{ title: 'Flat Bench', sets: [{ weight: 100 }] }]);
+    }
+    b.clock += 2000;
+    await rename(b, '');
+    await syncAll(b, a);
+    expect(await nameOn(a)).toBe('Barbell Bench Press');
+  });
+
+  it.each([['first', 0], ['last', 1]])('on both phones has the later name, when the earlier one syncs %s', async (_, place) => {
+    const [a, b] = await twoPhones();
+    a.clock += 1000;
+    b.clock += 2000;
+    await rename(a, 'Earlier');
+    await rename(b, 'Later');
+    const order = place === 0 ? [a, b] : [b, a];
+    await syncAll(...order, ...order);
+    expect([await nameOn(a), await nameOn(b)]).toEqual(['Later', 'Later']);
+  });
+});
+
 describe('a weekly copy', () => {
   it('brings back what was deleted by accident, on every device, and undoes nothing else', async () => {
     const [phone, web] = [await usedPhone(), await openDevice('web')];
@@ -289,6 +397,50 @@ describe('a FitNotes import', () => {
     await syncAll(web, phone);
     expect(await exportJson(phone.db)).toBe(before);
     await expectEqual(phone, web);
+  });
+});
+
+describe('an import from FitNotes that was taken back and done again', () => {
+  const data: FitnotesData = {
+    exercises: [{ id: 2, name: 'Seated Press', measure: 'reps', sets: 1 }],
+    sets: [{ id: 3, exerciseId: 2, date: '2025-03-04', weightLb: 185, reps: 10, seconds: null }],
+    bodyWeights: [{ id: 1, date: '2025-03-02', time: '08:00:00', value: 80, unit: 'kg' }],
+  };
+  const choices = new Map([[2, PRESS]]);
+
+  it('does not change a workout that got a set in a later import', async () => {
+    const [phone, web] = [await usedPhone(), await openDevice('web')];
+    await importFitnotes(phone.db, data, choices, 'UTC');
+    const [before] = await phone.db.all<Row>("SELECT * FROM workouts WHERE id LIKE 'fn-%'");
+    await importFitnotes(phone.db, {
+      ...data, exercises: [{ ...data.exercises[0], sets: 2 }], sets: [...data.sets, { ...data.sets[0], id: 4, reps: 9 }],
+    }, choices, 'UTC');
+    await syncAll(phone, web, phone);
+    expect(await web.db.all("SELECT * FROM workouts WHERE id LIKE 'fn-%'")).toEqual([{ ...before, dirty: 0 }]);
+  });
+
+  // A deletion is always dated later than an imported row, which has no date. So one left behind would win over the second import.
+  it('leaves no deletion behind that could win over the new rows', async () => {
+    const [phone, web] = [await openDevice('phone'), await openDevice('web')];
+    await phone.store.seedLibrary();
+    await importFitnotes(phone.db, data, choices, 'UTC');
+    await removeFitnotes(phone.db);
+    for (const table of TABLES) expect(await phone.db.all(`SELECT id FROM "${table}" WHERE id LIKE '%fn-%'`)).toEqual([]);
+    expect(await importFitnotes(phone.db, data, choices, 'UTC')).toMatchObject({ sets: 1 });
+    await syncAll(phone, web);
+    await expectEqual(phone, web);
+    expect(await weights(web)).toEqual([185]);
+  });
+
+  it('keeps what was deleted by hand deleted, on a phone that imports the file anew', async () => {
+    const [phone, anew] = [await openDevice('phone'), await openDevice('new')];
+    for (const { store, db } of [phone, anew]) {
+      await store.seedLibrary();
+      await importFitnotes(db, data, choices, 'UTC');
+    }
+    await phone.store.remove('sets', 'fn-set-3');
+    await syncAll(phone, anew);
+    expect(await weights(anew)).toEqual([]);
   });
 });
 
@@ -483,4 +635,5 @@ async function randomRun(seed: number): Promise<void> {
      UNION ALL SELECT id, updated_at FROM machine_gyms WHERE deleted = 1
      UNION ALL SELECT id, updated_at FROM exercise_gyms WHERE deleted = 1 OR available = 0`);
   expect(gone.filter(({ id, updated_at }) => (lastSets.get(id) ?? 0) > updated_at)).toEqual([]);
+  expect(await db.all('SELECT s.id FROM sets s JOIN workouts w ON w.id = s.workout_id WHERE s.deleted = 0 AND w.deleted = 1')).toEqual([]);
 }

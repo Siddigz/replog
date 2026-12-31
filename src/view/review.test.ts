@@ -47,6 +47,22 @@ describe('the list', () => {
     ]);
   });
 
+  it('goes by the number of sets in each part, then by name, and stays when some are answered', () => {
+    const counts = { 'Wiggle': 3, 'Machine Seated': 1, 'Abacus': 1, 'Push Ups': 4, 'Leg Press': 12, 'Barbell Curl': 4, 'Crunch': 1 };
+    const file: FitnotesData = {
+      exercises: Object.entries(counts).map(([name, sets], i) => ({ id: i + 1, name, measure: 'reps', sets })),
+      sets: Object.keys(counts).map((_, i) => set(i + 1, i + 1)), bodyWeights: [],
+    };
+    const names = (answers: Answers) => partsOf(reviewOf(file, library, answers, TODAY)).map(({ rows }) => rows.map(({ name }) => name));
+    const order = [['Wiggle', 'Abacus', 'Machine Seated'], ['Leg Press', 'Barbell Curl', 'Push Ups', 'Crunch']];
+    expect(names(nothingYet)).toEqual(order);
+    let answers = nothingYet;
+    for (const row of reviewOf(file, library, nothingYet, TODAY)) {
+      answers = answersFrom(answers, row, { becomes: { to: 'library', exerciseId: 'Pushups' }, home: true });
+      expect(names(answers)).toEqual(order);
+    }
+  });
+
   it('says how many sets, when the last was, and what each becomes', () => {
     expect(one(PRESS)).toMatchObject({ detail: '2 sets, last on Mar 2', text: 'Leg Press, machine, gym', pictured: { exerciseId: 'Leg_Press' } });
     expect(one(PUSH)).toMatchObject({ detail: '1 set, last on Mar 2', text: 'Push-Up, home' });
@@ -266,6 +282,23 @@ describe('the answers', () => {
     const answers = await readAnswers(test.db, newer);
     expect(answers.othersRight).toBe(false);
     expect(reviewOf(newer, library, answers, TODAY).filter(({ isOpen }) => isOpen)).toEqual([]);
+  });
+
+  it('stay as they are when a newer version of the app guesses better', async () => {
+    const names = ['Seated Dumbbell Press', 'Lying Triceps Extension', 'Leg Press', 'Barbell Front Squat'];
+    const file: FitnotesData = {
+      exercises: names.map((name, i) => ({ id: i + 1, name, measure: 'reps', sets: 1 })), sets: names.map((_, i) => set(i + 1, i + 1)), bodyWeights: [],
+    };
+    // As version 1 saved them, when it guessed the first two so and the owner said yes. The last one was not answered.
+    await test.db.run('INSERT INTO local (key, value) VALUES (?, ?)', ['fitnotes', JSON.stringify({
+      becomes: { '1|Seated Dumbbell Press|reps': { to: 'library', exerciseId: 'Dumbbell_Bench_Press' }, '2|Lying Triceps Extension|reps': { to: 'library', exerciseId: 'Machine_Triceps_Extension' } },
+      home: { '1|Seated Dumbbell Press|reps': true }, othersRight: true, seen: names.map((name, i) => `${i + 1}|${name}|reps`),
+    })]);
+    const answers = await readAnswers(test.db, file);
+    expect(answers.othersRight).toBe(true);
+    expect(reviewOf(file, library, answers, TODAY).map(({ becomes, home, isOpen }) => [becomes?.to === 'library' && becomes.exerciseId, home, isOpen])).toEqual([
+      ['Dumbbell_Bench_Press', true, false], ['Machine_Triceps_Extension', false, false], ['Leg_Press', false, false], ['Front_Barbell_Squat', false, true],
+    ]);
   });
 
   it('start again when they cannot be read', async () => {

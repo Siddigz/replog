@@ -5,12 +5,18 @@ import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -18,6 +24,8 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.security.MessageDigest
+import java.security.SecureRandom
 
 private const val SHARE = 7301
 private const val CHOSEN = "com.siddigz.phone.CHOSEN"
@@ -30,6 +38,7 @@ class PhoneModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("Phone")
+    Events("online")
 
     Function("hasNotifications") {
       context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
@@ -40,9 +49,7 @@ class PhoneModule : Module() {
         .filter { it.importance == NotificationManager.IMPORTANCE_NONE }.map { it.id }
     }
 
-    Function("isUnrestricted") {
-      context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
-    }
+    Function("isUnrestricted") { isUnrestricted() }
 
     Function("open") { page: String -> open(page) }
 
@@ -59,6 +66,24 @@ class PhoneModule : Module() {
       }
     }
 
+    Function("randomHex") { bytes: Int -> hex(ByteArray(bytes).also { SecureRandom().nextBytes(it) }) }
+
+    Function("sha256") { text: String -> hex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray())) }
+
+    Function("copy") { label: String, text: String, isSecret: Boolean ->
+      val clip = ClipData.newPlainText(label, text)
+      // Android then does not show it in the small preview of what was copied.
+      if (isSecret) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+      context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    }
+
+    OnStartObserving("online") {
+      val manager = context.getSystemService(ConnectivityManager::class.java)
+      isOnline = canReach(manager.getNetworkCapabilities(manager.activeNetwork))
+      manager.registerDefaultNetworkCallback(network)
+    }
+    OnStopObserving("online") { context.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network) }
+
     OnActivityResult { _, (requestCode) ->
       // Android can tell of the choice a moment after its list has closed.
       Handler(Looper.getMainLooper()).postDelayed({ answer(requestCode, false) }, CHOICE_COMES_WITHIN)
@@ -69,6 +94,25 @@ class PhoneModule : Module() {
     }
     OnDestroy { appContext.reactContext?.unregisterReceiver(onChosen) }
   }
+
+  // Whether the internet was reached with the network in use. Android looks after each change of it.
+  private var isOnline = false
+  private val network = object : ConnectivityManager.NetworkCallback() {
+    override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+      val wasOnline = isOnline
+      isOnline = canReach(capabilities)
+      if (isOnline && !wasOnline) sendEvent("online")
+    }
+
+    override fun onLost(network: Network) {
+      isOnline = false
+    }
+  }
+
+  private fun canReach(capabilities: NetworkCapabilities?) =
+    capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+
+  private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
   // The last one, until it is known whether an app was chosen, and its number, since an answer can be about one before it.
   private var sharing: Promise? = null
@@ -95,6 +139,9 @@ class PhoneModule : Module() {
     appContext.throwingActivity.startActivityForResult(Intent.createChooser(send, title, chosen.intentSender), code)
   }
 
+  private fun isUnrestricted(): Boolean =
+    context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
   /** Opens the first page that this phone has. */
   private fun open(page: String) {
     val app = Uri.fromParts("package", context.packageName, null)
@@ -103,8 +150,10 @@ class PhoneModule : Module() {
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
       )
       "updates" -> listOf(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, app))
-      // The page of this app, where "Unrestricted" is, and else the list of all apps.
-      "battery" -> listOf(
+      // Android's own question, since "Unrestricted" is hard to find on its pages. Once allowed, the page of this app, and
+      // else the list of all apps.
+      "battery" -> listOfNotNull(
+        if (isUnrestricted()) null else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, app),
         Intent("android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL", app),
         Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
       )

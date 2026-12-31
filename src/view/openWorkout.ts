@@ -7,7 +7,7 @@ export function closeStaleWorkouts(store: Store, now: number): Promise<void> {
     for (const { id, started_at: startedAt, last_set_at: lastSetAt } of await inside.openWorkouts()) {
       const close = closeStale({ startedAt, lastSetAt }, now);
       if (close?.empty) await inside.remove('workouts', id);
-      else if (close) await inside.put('workouts', { id, ended_at: close.endedAt });
+      else if (close) await inside.endLeftOpen(id, close.endedAt);
     }
   });
 }

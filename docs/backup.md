@@ -1,182 +1,75 @@
 # The online backup
 
-Steps marked **(not tried)** have only been checked against Wrangler's own help and code, because trying
-them needs a Cloudflare account. Wrangler is Cloudflare's command-line tool.
+Each set you log also goes to an online copy at Cloudflare, in an account of your own. If the phone is lost, a new one gets everything from there.
+It is free.
 
-## How it works
+Nobody has done this with a real Cloudflare account yet. The steps marked **(not tried)** were only tested with a stand-in for Cloudflare.
 
-- Every set is saved on the phone first, then sent to a small online store within seconds. With no signal
-  it waits.
-- The store is a Cloudflare Worker with a database, on the free plan. It is only for your devices: each one
-  sends the same private key.
-- If two devices change the same thing, the later change wins.
-- Every Monday at 09:00 UTC the store copies itself, unless nothing changed. It keeps the last 8 copies.
-- Anyone who gets into your Cloudflare account can read the data, so protect that account well.
+## Setting it up
 
-## Going live
+You need this Mac and the phone. If you import from FitNotes, do that first and look through it: once the backup is on,
+the import cannot be taken back.
 
-You need a free Cloudflare account and a password manager. Run all commands on this Mac. Start in the project's
-folder and install its tools, Wrangler among them:
+1. On the Mac, open Terminal. It is in Applications, Utilities.
+2. Type `cd` and a space. Drag the RepLog folder from Finder into the window, and press Enter.
+3. Type this and press Enter **(not tried)**:
 
-```sh
-npm install
-```
+   ```sh
+   npm run backup
+   ```
 
-Run everything after this from its `server` folder:
+   - Your browser opens. Sign in to Cloudflare there, or make a free account, and allow Wrangler, which is Cloudflare's own tool.
+   - Back in Terminal, it says what it will make and in which account. Type `y` and press Enter.
+   - Cloudflare may ask for a name for your address. Type any short name, and answer yes to the rest.
+4. It asks for the fingerprint of your phone. On the phone, open RepLog, Settings, Online backup, and press "Share". Send it to your Mac, for example
+   by email. Copy it there, paste it into Terminal and press Enter. It is no secret.
+5. Terminal shows an address. Type it on the phone, and press "Check and turn on".
 
-```sh
-cd server
-```
+If something is missing, Terminal or the phone says what to do. You can run `npm run backup` again at any time: what is there stays. Ctrl+C
+stops it.
 
-### 1. Sign in (not tried)
+## What goes there
 
-This opens the browser, where you sign in yourself.
+Everything in RepLog: your workouts, body weight, notes and the places of your gyms. Not the key, and not the files you export.
 
-```sh
-npx wrangler login
-```
+- Changes go within seconds. With no signal they wait on the phone, where everything is saved first.
+- Every Monday the online copy keeps a weekly copy of itself, if anything changed. It keeps the last 8.
+- If two phones change the same thing, the later change wins.
+- Only a phone with your key can read or change it. So can anyone who gets into your Cloudflare account, so protect that well.
 
-### 2. Make the database (not tried)
+The first screen of the app says something only when a change has waited for a week. Settings always shows when the last backup was.
 
-```sh
-npx wrangler d1 create replog --update-config=false
-```
+## A second phone
 
-It prints a `database_id`. Do not copy it anywhere: Wrangler finds the database by its name. The id stays out
-of `wrangler.jsonc` because this repository is public.
+On the first phone, open Settings, Online backup, "Add another phone". On the second one, choose "I have a key already", and enter the address and
+the key.
 
-Then make the tables, and answer yes when asked:
+## A new phone after a lost one
 
-```sh
-npx wrangler d1 migrations apply replog --remote
-```
+On the new phone, open Settings, Online backup. Run `npm run backup` on the Mac, as in steps 1 to 3 above, and send it the fingerprint of the new
+phone. Then type the address, which Terminal shows again. The new phone gets everything, and the lost one can no longer read or change anything online.
 
-### 3. Put the store online (not tried)
+## The app says that the key was changed
 
-```sh
-npx wrangler deploy
-```
+- **You changed it on another phone:** press "Enter the new key". The other phone shows it under "Add another phone".
+- **You did not:** run `npm run backup` on the Mac and send it the fingerprint of this phone. Other phones then need the key of this one.
 
-The first time, it may ask you to choose a name for your `workers.dev` address. It ends by printing the
-store's address, which the app will ask for. Do not put it in this repository either: a stranger who has it
-cannot read anything, but could use up the free plan's requests for the day. Until step 4 the store refuses
-everyone.
+## A new key
 
-Check that Wrangler left the settings file alone. This should print nothing:
+Losing the key loses nothing. If someone else may have it, press "Turn off on this phone", then "Make a new key". Run `npm run backup` and send it
+the new fingerprint. The old key stops working at once. If you keep a key at all, keep it in a password manager, never in this folder or
+a chat. Then, on the phone, press "Check and turn on".
 
-```sh
-git diff wrangler.jsonc
-```
+A key only ever goes to one address. If the address is a new one, make a new key too.
 
-If it shows a `database_id`, take that line out before committing anything.
+## Getting back what was deleted
 
-### 4. Make the key
+In the app: Settings, Online backup, "Bring back a weekly copy". Everything deleted since that day comes back, also what you deleted on
+purpose. The rest stays as it is now.
 
-The key goes into your password manager and your devices. Never put it in this repository or a chat. These
-commands do not show it or leave it in the Terminal's history.
+## After an update of RepLog
 
-Make a key and copy it:
+If the app says that your online copy is too old, run `npm run backup` again **(not tried)**. When it asks for the fingerprint and this is the
+same phone as before, just press Enter. Until then changes wait on the phone.
 
-```sh
-openssl rand -hex 32 | tr -d '\n' | pbcopy
-```
-
-Paste it into a new entry in your password manager and save. Then copy it from there, so that you know the
-saved one is right. This should say 64:
-
-```sh
-pbpaste | wc -c
-```
-
-Give the store the key's fingerprint (its hash). The key cannot be worked out from it. **(not tried)**
-
-```sh
-pbpaste | tr -d '\n' | shasum -a 256 | cut -c 1-64 | npx wrangler secret put KEY_HASH
-```
-
-### 5. Check it (not tried online)
-
-Put the whole address that Wrangler printed, with its `https://`, in place of `ADDRESS`. Without the key, this
-should end in 401:
-
-```sh
-curl -s -w ' %{http_code}\n' ADDRESS/api/copies
-```
-
-With the key still copied, this should print `[] 200`:
-
-```sh
-pbpaste | sed 's/^/Authorization: Bearer /' | curl -s -w ' %{http_code}\n' -H @- ADDRESS/api/copies
-```
-
-If it says 401, the clipboard may have been emptied, which some password managers do by themselves. Copy the key
-from your password manager again and repeat step 4 from the check that says 64.
-
-Then clear the clipboard. If you use a clipboard history, delete the key there too.
-
-```sh
-pbcopy < /dev/null
-```
-
-### 6. After the first days (not tried)
-
-In Cloudflare's dashboard, open the `replog` Worker and look at the processor time (CPU time) of its requests.
-The free plan allows 10 ms each. If many come close, the store needs changing.
-
-## An import from FitNotes
-
-Import the FitNotes file, look through it and be sure of it before the backup is set up, on one device only.
-Settings can take the import back only until then: it removes the rows for real, and once the store or another
-device can have them, that would not reach them. From then on the app refuses.
-
-A deletion is always newer than an imported row, which is dated 0. So a store that already holds deletions of
-imported rows, such as from an earlier try, would delete a fresh import. Start with an empty store.
-
-## Changing the key, or losing it
-
-Losing the key loses nothing: your data stays on your devices and online. Do step 4 again, then enter the new
-key on each device. The old key stops working at once. A device without the new key keeps its changes until it
-has it.
-
-If someone else may have the key, do the same straight away.
-
-## Restoring a weekly copy
-
-There is no screen for this yet. The code is there and tested; the app's Settings will offer it later.
-
-It brings back what was deleted since the copy, also what you deleted on purpose. Everything else stays as it
-is now.
-
-## Putting the whole database back in time (not tried)
-
-Only for when the store itself is damaged. Cloudflare's free plan can go back 7 days. First close RepLog on
-every device. Then put in your own date and time, in UTC and not your local time, and answer `y` when asked:
-
-```sh
-npx wrangler d1 time-travel restore replog --timestamp=2026-01-31T12:00:00Z
-```
-
-Before opening RepLog again, always run this. It gives the store a new id, which makes every device send all it
-has. Without it, a device may not notice what is missing online.
-
-```sh
-npx wrangler d1 execute replog --remote --command "UPDATE store SET id = lower(hex(randomblob(16)))"
-```
-
-## Updating (not tried)
-
-If a new app version adds a table or a column, put the store online first and install the app after:
-
-```sh
-npx wrangler deploy
-```
-
-The other way round, the store can refuse what the new app sends, and nothing is backed up until it is updated.
-
-## Limits of the free plan
-
-Cloudflare allows 100,000 written rows a day. Measured on this Mac:
-
-- A first upload of 5,000 rows, such as sets, writes about 10,000.
-- A weekly copy writes about 2 for each row held. So it would reach the limit near 50,000 rows, many years
-  away. The copy would then fail, and the older copies would stay.
+More for whoever works on RepLog is in [Building](building.md#online-backup).

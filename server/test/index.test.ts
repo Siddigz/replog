@@ -181,6 +181,22 @@ describe('refusing', () => {
     expect((await server.sync([gym('b', 1)], { schema: 2 })).next).toBe(2);
   });
 
+  it('says that it is old itself when a newer app sends a table it does not know, and stores nothing', async () => {
+    await server.sync([gym('a', 1)]);
+    const before = await held();
+    const plans = change('plans', 'p', 1, { name: 'Plan' });
+    const response = await server.post({ schema: 2, store: null, since: 0, changes: [gym('b', 1), plans] });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'old store' });
+    expect(await held()).toEqual(before);
+  });
+
+  it('takes a new column of a newer app without knowing it', async () => {
+    const coloured = change('gyms', 'a', 1, { name: 'Gym', lat: null, lon: null, colour: 'red' });
+    await server.sync([coloured], { schema: 2 });
+    expect(await everything(2)).toEqual([coloured]);
+  });
+
   const good = gym('a', 1);
   const body = { schema: 1, store: null, since: 0, changes: [good] };
   const withChange = (part: object) => ({ ...body, changes: [gym('b', 1), { ...good, ...part }] });

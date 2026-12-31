@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { StyleSheet, Text as NativeText, View } from 'react-native';
 import { HOME } from '../core/home';
 import { AtGym } from '../ui/AtGym';
+import { BackupLine } from '../ui/BackupRow';
 import { Bar } from '../ui/Bar';
 import { BodyWeightSheet } from '../ui/BodyWeightSheet';
 import { Button, IconButton } from '../ui/Button';
@@ -120,6 +121,7 @@ export default function Home() {
           {openSince !== null && <AtGym since={openSince} gymId={open?.gym_id ?? null} />}
           <Bar week={{ done: week.days, goal: week.goal }} />
           <UpdateLine />
+          <BackupLine />
           {/* Not below the 12 weeks, where only a strip of it shows. */}
           <SleepCard />
 

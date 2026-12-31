@@ -57,7 +57,8 @@ export async function runImport(app: App): Promise<void> {
   set(own);
   const onShare = (share: number) => set({ ...own, share });
   try {
-    const result = await importReviewed(app.db, own.data, await readLibrary(app.store), own.answers, app.timeZone, onShare);
+    const library = await readLibrary(app.store);
+    const result = await app.backup.alone(() => importReviewed(app.db, own.data, library, own.answers, app.timeZone, onShare));
     set({ ...own, share: null, result });
   } catch (error) {
     const why = error instanceof ChoiceError || error instanceof Refused ? error.message : 'That did not work.';

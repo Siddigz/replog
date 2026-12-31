@@ -11,7 +11,7 @@ const ROWS: { page: Exclude<Page, 'sleep'>; title: string; detail: string }[] = 
   { page: 'battery', title: 'Unrestricted battery', detail: 'For reminders on time' },
 ];
 
-/** What Android allows, read again when the app comes back. Each row opens Android's own page. */
+/** What Android allows, read again when the app comes back. Each row opens Android's own page, or its question about the battery. */
 export function PermissionsCard() {
   const { value } = useLive(readPermissions);
   return (

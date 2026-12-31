@@ -1,26 +1,37 @@
-// Changing and deleting an exercise that the owner added. Those of the library stay as they are.
+// Renaming any exercise, and changing the muscles of one that the owner added, or deleting it.
+import { repLogName } from '../core/names';
 import type { Kind, Muscle } from '../core/types';
 import type { Store } from '../data/store';
-import { plain } from './names';
+import { cleanName, plain } from './names';
 import { Refused } from './refused';
 
 interface Own { id: string; name: string; kind: Kind; custom: number }
 
+/** Emptying the name of one that came with RepLog brings back the name it has there. */
 export function changeExercise(store: Store, id: string, { name, muscles }: { name?: string; muscles?: Muscle[] }): Promise<void> {
-  const wanted = name?.trim();
   return store.transaction(async (inside) => {
     const exercises = await inside.list<Own>('exercises');
-    const own = exercises.find((one) => one.id === id && one.custom === 1);
-    if (!own) throw new Error('This exercise cannot be changed');
+    const exercise = exercises.find((one) => one.id === id);
+    if (!exercise) throw new Error('This exercise was deleted');
+    if (muscles && exercise.custom === 0) throw new Error('An exercise of the library keeps its muscles');
+    const wanted = name === undefined ? undefined : cleanName(name) || (repLogName(id) ?? '');
     if (wanted === '') throw new Refused('An exercise needs a name');
     if (muscles?.length === 0) throw new Refused('An exercise needs a main muscle');
-    if (wanted !== undefined && exercises.some((one) => one.id !== id && one.kind === own.kind && plain(one.name) === plain(wanted))) {
+    // Saved without a change, one of the library still gets its corrections.
+    if (wanted === exercise.name && !muscles) return;
+    if (wanted !== undefined && wanted !== exercise.name && exercises.some((one) => one.id !== id && one.kind === exercise.kind && plain(one.name) === plain(wanted))) {
       throw new Refused(`You already have an exercise called ${wanted}`);
     }
     await inside.put('exercises', {
       id, ...(wanted !== undefined && { name: wanted }), ...(muscles && { primary_muscles: JSON.stringify(muscles) }),
     });
   });
+}
+
+/** What RepLog calls the exercise, when that is not what is typed. Null for one that the owner added. */
+export function nameToOffer(id: string, typed: string): string | null {
+  const original = repLogName(id);
+  return cleanName(typed) === original ? null : original;
 }
 
 /** Its sets and machines stay, out of sight. */

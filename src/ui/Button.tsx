@@ -36,11 +36,13 @@ interface ButtonProps {
   onPress(): void;
   icon?: IconName;
   disabled?: boolean;
+  /** Read out by TalkBack in place of the text, when that needs what is around it. */
+  label?: string;
   /** For its place among other things, such as `flex: 1`. */
   style?: StyleProp<ViewStyle>;
 }
 
-export function Button({ text, kind, onPress, icon, disabled, style }: ButtonProps) {
+export function Button({ text, kind, onPress, icon, disabled, label, style }: ButtonProps) {
   const { ink, size, font, icon: iconSize, box }: Kind = kinds[kind];
   const { fontScale } = useWindowDimensions();
   const press = () => {
@@ -50,7 +52,7 @@ export function Button({ text, kind, onPress, icon, disabled, style }: ButtonPro
   };
   return (
     <Press
-      onPress={press} disabled={disabled} accessibilityState={{ disabled }} hitSlop={kind === 'small' ? 5 : undefined}
+      onPress={press} disabled={disabled} accessibilityLabel={label} accessibilityState={{ disabled }} hitSlop={kind === 'small' ? 5 : undefined}
       style={[styles.button, box, disabled && styles.disabled, style]}
     >
       {icon && <Icon name={icon} size={iconSize} colour={ink} />}

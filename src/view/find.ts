@@ -1,7 +1,7 @@
 // Finding an exercise by its name, by the name on a machine, or by a muscle.
 import { daysBetween, toLocal } from '../core/dates';
 import { isHome } from '../core/home';
-import { byName } from '../core/names';
+import { bothNames, byName } from '../core/names';
 import type { Kind, LocalDate, Muscle } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
@@ -95,7 +95,7 @@ export async function find(
     const isMainly = mainly === chosen.length;
 
     const add = (machineId: string | null, here: boolean) => {
-      if (!matches(name) && !(machineId !== null && matches(names.get(machineId)?.name))) return;
+      if (!bothNames({ id: exerciseId, name }).some(matches) && !(machineId !== null && matches(names.get(machineId)?.name))) return;
       const isElsewhere = onlyHere && gymId !== null && !isHomeEmpty && !here;
       if (isElsewhere && !wanted) return;
       const { title, type } = nameOf(name, machineId);

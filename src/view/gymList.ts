@@ -1,7 +1,9 @@
 // What a gym has: a list to tick, and adding a machine to it.
 import { isHome } from '../core/home';
+import { readLabel } from '../core/labels';
+import type { LabelLine, MachineLabel } from '../core/labels';
 import { likeness, words } from '../core/likeness';
-import { byName } from '../core/names';
+import { bothNames, byName, repLogName } from '../core/names';
 import type { Kind, Muscle } from '../core/types';
 import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
@@ -115,6 +117,7 @@ export async function readGym(
   for (const { id: exerciseId, name, kind, custom, primary_muscles } of exercises.sort((a, b) => a.common - b.common || byName(a.name, b.name))) {
     const primary = JSON.parse(primary_muscles) as Muscle[];
     if (muscles && !primary.some((muscle) => muscles.includes(muscle))) continue;
+    const isNamed = bothNames({ id: exerciseId, name }).some(matches);
     const row = (machineId: string | null, more: Partial<GymRow>): GymRow => ({
       exerciseId, machineId, title: name, type: capital(listText(primary)), on: isShown.has(exerciseId), elsewhere: [], isOld: false, apart: null,
       own: custom === 1, ...more,
@@ -122,7 +125,7 @@ export async function readGym(
     const own = usesMachines(kind) ? [...machinesOf.get(exerciseId) ?? []].filter(isKnown) : [];
     for (const id of own) {
       const title = names.get(id)!.name;
-      if (!matches(title) && !matches(name)) continue;
+      if (!matches(title) && !isNamed) continue;
       const elsewhere = gyms.filter((other) => other.id !== gymId && at.get(other.id)?.has(id)).map((other) => other.name);
       yours.push(row(id, {
         on: here.has(id) && isShown.has(exerciseId), elsewhere, isOld: isOld({ id }) && elsewhere.length === 0,
@@ -132,7 +135,7 @@ export async function readGym(
     // It can be marked as here before any of its machines is.
     const isMarked = isShown.has(exerciseId) && !own.some((id) => here.has(id));
     const isType = own.length === 0 || isMarked;
-    if (matches(name) && (usesMachines(kind) || atHome ? isType : wanted)) (atHome ? yours : others).push(row(null, {}));
+    if (isNamed && (usesMachines(kind) || atHome ? isType : wanted)) (atHome ? yours : others).push(row(null, {}));
   }
   const kinds = new Map(exercises.map(({ id, kind }) => [id, kind]));
   // At Home what needs the least comes first, and stays in the order of how common it is.
@@ -273,7 +276,13 @@ export async function machineTypes(store: Store): Promise<MachineType[]> {
 /** Those that a search finds, with the ones closest to the name on the machine first. */
 export function closestTypes(types: MachineType[], name: string, text: string): MachineType[] {
   const own = words(name);
-  return types.filter((type) => searchKey(type.name).includes(searchKey(text)))
-    .map((type) => ({ type, score: likeness(own, words(type.name)) }))
+  return types.filter((type) => bothNames(type).some((one) => searchKey(one).includes(searchKey(text))))
+    .map((type) => ({ type, score: Math.max(...bothNames(type).map((one) => likeness(own, words(one)))) }))
     .sort((a, b) => b.score - a.score).map(({ type }) => type);
+}
+
+/** As `readLabel`, going by what RepLog calls the types. A name that the owner gave one need not be like that on a label. */
+export function readLabelFor(lines: LabelLine[], types: MachineType[]): MachineLabel<MachineType> | null {
+  const label = readLabel(lines, types.map((type) => ({ type, name: repLogName(type.id) ?? type.name })));
+  return label && { ...label, types: label.types.map(({ type }) => type) };
 }
