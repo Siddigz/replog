@@ -40,6 +40,7 @@ private const val ABOVE_BUTTONS = 8f
 private const val HEAD_TO_BAR = 10f
 private const val PLATE = 52f
 private const val LOWEST_PLATE = 34f
+private const val LOWEST_STACK = 80f
 private const val FIRST_PLATE = 50f
 private const val PLATE_STEP = 43f
 private const val BETWEEN_PLATES = 5f
@@ -62,6 +63,9 @@ class Drawing(private val ctx: Context) {
     return bitmap(width, 48f) { line(Line(text, face, fitted, colour), 1f, 24f) }
   }
 
+  /** Whether a word for a button stays about as large as it should be. */
+  fun fits(text: String, face: String, size: Float, room: Float): Boolean = fit(text, face, size * scale, room) > size * scale * 0.85f
+
   /** Everything above the buttons. */
   fun picture(state: State, width: Float, height: Float): Bitmap = bitmap(width, height) {
     val isLarge = width >= LARGE
@@ -83,9 +87,17 @@ class Drawing(private val ctx: Context) {
 
   private fun small(state: State, width: Float, height: Float) {
     val room = height - 14 - ABOVE_BUTTONS
-    val wide = width - EDGE - 10
-    if (room < 80) return low(state, width, height)
+    val wide = width - EDGE - 14
     val lines = if (state.number == null) title(state, wide) else {
+      if (room < LOWEST_STACK) {
+        // Beside the number the words would be too small to read, so only the first one stays.
+        val size = minOf(54f, room / 0.7f)
+        val number = Line("${state.number}", TITLE, fit("${state.number}", TITLE, size, wide / 2))
+        line(number, EDGE, 14 + room / 2)
+        val left = width(number.text, TITLE, number.size) + 8
+        val word = state.words[0].substringBefore(' ')
+        return line(Line(word, TITLE, fit(word, TITLE, 24 * scale, wide - left)), EDGE + left, 14 + room / 2)
+      }
       val size = fitAll(state.words, TITLE, 19 * scale, wide)
       listOf(Line("${state.number}", TITLE, fit("${state.number}", TITLE, 70f, wide))) +
         state.words.mapIndexed { i, word -> Line(word, TITLE, size, gap = if (i == 0) 13f else size * 0.35f) }
@@ -93,12 +105,12 @@ class Drawing(private val ctx: Context) {
     stack(lines, EDGE, 14 + room / 2, room)
   }
 
-  /** Without the bar, where there is no room for it. */
+  /** The large one without the bar, where there is no room for it. */
   private fun low(state: State, width: Float, height: Float) {
     val centre = (height + 4) / 2
     val room = height - 18
-    val right = if (width >= LARGE && state.count != null) count(state, width, centre, room) + 10 else 0f
-    head(state, width - EDGE - 10 - right, room).draw(EDGE, centre)
+    val right = count(state, width, centre, room) + 10
+    head(state, width - EDGE - 14 - right, room).draw(EDGE, centre)
   }
 
   private inner class Head(val height: Float, val draw: (left: Float, centre: Float) -> Unit)
@@ -199,10 +211,12 @@ class Drawing(private val ctx: Context) {
   }
 
   private fun line(line: Line, x: Float, centre: Float, align: Paint.Align = Paint.Align.LEFT) {
+    // First, since measuring uses the same paint.
+    val base = centre + cap(line.face, line.size) / 2
     use(line.face, line.size)
     paint.color = line.colour
     paint.textAlign = align
-    canvas.drawText(line.text, x, centre + cap(line.face, line.size) / 2, paint)
+    canvas.drawText(line.text, x, base, paint)
   }
 
   private fun fit(text: String, face: String, size: Float, room: Float): Float = fitAll(listOf(text), face, size, room)

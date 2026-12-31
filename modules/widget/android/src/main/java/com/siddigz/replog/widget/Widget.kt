@@ -85,14 +85,14 @@ object Widget {
       views.setOnClickPendingIntent(R.id.widget_bell, if (Reminders.areSeen(ctx)) broadcast(ctx, REMIND) else Taps.open(ctx, Taps.REMIND))
     }
 
+    val room = size.width - 28 - 16 - if (hasBell) 53 + bell.width / ctx.resources.displayMetrics.density else 0f
     val go = when (state.button) {
-      Button.START -> if (isLarge) "Start workout" else "Start"
+      Button.START -> if (isLarge && drawing.fits("Start workout", TITLE, 24f, room)) "Start workout" else "Start"
       Button.CONTINUE -> "Continue"
       Button.OPEN -> "Open"
     }
-    val room = size.width - 28 - 16 - if (hasBell) 53 + bell.width / ctx.resources.displayMetrics.density else 0f
     views.setImageViewBitmap(R.id.widget_go_word, drawing.word(go, TITLE, 24f, ON_RED, room))
-    views.setContentDescription(R.id.widget_go, if (go == "Continue") "Continue workout" else go)
+    views.setContentDescription(R.id.widget_go, if (state.button == Button.OPEN) go else "${go.substringBefore(' ')} workout")
     views.setOnClickPendingIntent(R.id.widget_go, Taps.open(ctx, if (state.button == Button.OPEN) null else Taps.START))
     return views
   }
