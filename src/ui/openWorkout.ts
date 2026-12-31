@@ -8,19 +8,19 @@ import type { App } from './app';
 const MINUTE = 60_000;
 
 /** Not knowing why the workout ended only costs the message. */
-async function goHome(app: App, router: ReturnType<typeof useRouter>, workoutId: string): Promise<void> {
-  const leftOpen = await app.store.wasLeftOpen(workoutId).catch(() => false);
-  if (leftOpen) app.forHome = { message: 'Workout ended after 2 hours without a set' };
+async function goHome(app: App, router: ReturnType<typeof useRouter>, workoutId: string, isUndoable = false): Promise<void> {
+  if (isUndoable) app.forHome = { endedId: workoutId };
+  else if (await app.store.wasLeftOpen(workoutId).catch(() => false)) app.forHome = { message: 'Workout ended after 2 hours without a set' };
   router.dismissTo('/');
 }
 
 /**
  * For a screen about the workout in progress. `now` is the time, new with every minute that is shown. When the workout
- * is no longer open, this goes Home, which says so if it ended by itself. `leave` goes Home after some work, such as
- * ending the workout; more calls do nothing meanwhile, and when the work fails, the screen stays and the error is
- * passed on.
+ * is no longer open, this goes Home, which says so if it ended by itself. `leave` goes Home after ending the workout, and
+ * Home offers to undo that when `work` gives true. More calls do nothing meanwhile, and when the work fails, the screen
+ * stays and the error is passed on.
  */
-export function useOpenWorkout(workoutId: string): { now: number; leave(work: () => Promise<unknown>): Promise<void> } {
+export function useOpenWorkout(workoutId: string): { now: number; leave(work: () => Promise<boolean>): Promise<void> } {
   const app = useApp();
   const router = useRouter();
   const [now, setNow] = useState(() => app.now());
@@ -68,12 +68,11 @@ export function useOpenWorkout(workoutId: string): { now: number; leave(work: ()
     };
   }, [app, router, workoutId]));
 
-  const leave = async (work: () => Promise<unknown>) => {
+  const leave = async (work: () => Promise<boolean>) => {
     if (leaving.current) return;
     leaving.current = true;
     try {
-      await work();
-      await goHome(app, router, workoutId);
+      await goHome(app, router, workoutId, await work());
     } catch (error) {
       leaving.current = false;
       // A check that ended meanwhile did not set the timer again.

@@ -26,6 +26,8 @@ import { useLive } from '../ui/live';
 import { colours, fonts } from '../ui/theme';
 import { chooseGym } from '../view/gyms';
 import { readHome, sinceText, startWorkout } from '../view/home';
+import { Refused } from '../view/refused';
+import { reopenWorkout } from '../view/workout';
 
 export default function Home() {
   const app = useApp();
@@ -36,12 +38,20 @@ export default function Home() {
   const [sheet, setSheet] = useState<'gym' | 'weight' | 'notifications' | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
 
+  const goOn = (id: string) => {
+    go(async () => {
+      await reopenWorkout(app.store, id, app.now());
+      return { pathname: '/workout', params: { id } };
+    }).catch((error: unknown) => setMessage({ text: error instanceof Refused ? `${error.message}.` : 'That did not work. Try again.' }));
+  };
+
   useFocusEffect(useCallback(() => {
-    const { workoutId, message: text } = app.forHome;
+    const { workoutId, message: text, endedId } = app.forHome;
     app.forHome = {};
     if (text) setMessage({ text });
+    if (endedId) setMessage({ text: 'Workout ended', onUndo: () => goOn(endedId) });
     if (workoutId) void go({ pathname: '/workout', params: { id: workoutId } });
-    // `go` is another function each time, and does the same.
+    // `go` and `goOn` are other functions each time, and do the same.
   }, [app]));
 
   const { value: home, error } = live;
