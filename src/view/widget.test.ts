@@ -173,6 +173,13 @@ describe('keepSending', () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  it('sends at once in the background when asked again', () => {
+    const sending = keepSending(changes, send, false);
+    expect(send).toHaveBeenCalledTimes(1);
+    sending.again();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it('ends', () => {
     const sending = keepSending(changes, send, true);
     sending.stop();

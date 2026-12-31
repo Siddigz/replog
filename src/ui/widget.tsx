@@ -1,7 +1,7 @@
 import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { onWidgetTap, showOnWidget, takeWidgetTap } from '../device/widget';
+import { isWidgetPlaced, onWidgetPlaced, onWidgetTap, showOnWidget, takeWidgetTap } from '../device/widget';
 import { startWorkout } from '../view/home';
 import { currentWorkout } from '../view/openWorkout';
 import { sendNewest } from '../view/planning';
@@ -36,13 +36,18 @@ export function WidgetLink() {
   const [isOff, setOff] = useState(false);
 
   useEffect(() => {
-    const send = sendNewest({ read: () => readWidget(app.store, app.now(), app.timeZone), send: showOnWidget });
+    // Without a widget nothing is read, and an old list of dates must not show on a later one.
+    const send = sendNewest({
+      read: async () => (isWidgetPlaced() ? readWidget(app.store, app.now(), app.timeZone) : null), send: showOnWidget,
+    });
     const isInFront = () => AppState.currentState === 'active';
     const sending = keepSending(app.changes, () => send(async () => {}), isInFront());
     const listener = AppState.addEventListener('change', () => sending.show(isInFront()));
+    const stopListening = onWidgetPlaced(sending.again);
     return () => {
       sending.stop();
       listener.remove();
+      stopListening();
     };
   }, [app]);
 

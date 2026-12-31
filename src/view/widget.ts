@@ -37,9 +37,9 @@ const SOON_MS = 300;
 /**
  * Calls `send` soon after opening and after the last of a burst of changes. Timers stand still in the background, so it
  * does so at once when the app is left, and for what changes after that. One that failed is sent again with the next
- * change or when the app is opened.
+ * change or when the app is opened. `again` is for a widget that was just put there.
  */
-export function keepSending(changes: Changes, send: () => Promise<void>, isOpen: boolean): { stop(): void; show(inFront: boolean): void } {
+export function keepSending(changes: Changes, send: () => Promise<void>, isOpen: boolean): { stop(): void; show(inFront: boolean): void; again(): void } {
   let isInFront = isOpen;
   let isOld = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -56,12 +56,14 @@ export function keepSending(changes: Changes, send: () => Promise<void>, isOpen:
     else if (isOld) timer = setTimeout(sendNow, SOON_MS);
   };
 
-  const unsubscribe = changes.subscribe(() => {
+  const again = () => {
     isOld = true;
     sendSoon();
-  });
+  };
+  const unsubscribe = changes.subscribe(again);
   sendSoon();
   return {
+    again,
     stop() {
       clearTimeout(timer);
       unsubscribe();

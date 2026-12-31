@@ -12,11 +12,18 @@ class WidgetModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("Widget")
-    Events("onWidgetTap")
+    Events("onWidgetTap", "onWidgetPlaced")
 
-    AsyncFunction("setWidget") { snapshot: String -> Widget.save(ctx, snapshot) }
+    AsyncFunction("setWidget") { snapshot: String? -> Widget.save(ctx, snapshot) }
+    Function("isPlaced") { Widget.isPlaced(ctx) }
     Function("takeTap") { Taps.take() }
-    OnCreate { Taps.listener = { sendEvent("onWidgetTap") } }
-    OnDestroy { Taps.listener = null }
+    OnCreate {
+      Taps.listener = { sendEvent("onWidgetTap") }
+      Widget.onPlaced = { sendEvent("onWidgetPlaced") }
+    }
+    OnDestroy {
+      Taps.listener = null
+      Widget.onPlaced = null
+    }
   }
 }

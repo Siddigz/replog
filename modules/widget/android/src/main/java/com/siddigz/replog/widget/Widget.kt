@@ -15,6 +15,8 @@ import android.view.View
 import android.widget.RemoteViews
 import com.siddigz.replog.rest.Reminders
 import java.time.ZoneId
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val CHANGE = "CHANGE"
 private const val REMIND = "REMIND"
@@ -30,14 +32,33 @@ object Widget {
 
   private fun manager(ctx: Context) = AppWidgetManager.getInstance(ctx)
 
-  fun save(ctx: Context, snapshot: String) {
+  private fun ids(ctx: Context): IntArray = manager(ctx).getAppWidgetIds(ComponentName(ctx, RepLogWidget::class.java))
+
+  fun isPlaced(ctx: Context): Boolean = ids(ctx).isNotEmpty()
+
+  /** Called when the first one is put on the home screen. */
+  @Volatile var onPlaced: (() -> Unit)? = null
+
+  /** Null when the app has nothing to say while no widget is there. What it said before is old by the time one is. */
+  fun save(ctx: Context, snapshot: String?) {
     prefs(ctx).edit().putString("snapshot", snapshot).commit()
-    draw(ctx)
+    if (snapshot != null) draw(ctx)
   }
 
-  /** Draws every widget there is, and sets the alarm for when it is old. */
-  @Synchronized
-  fun draw(ctx: Context) = safely { drawAll(ctx) }
+  private val thread = Executors.newSingleThreadExecutor()
+  private val asked = AtomicInteger()
+
+  /**
+   * Draws every widget there is, and sets the alarm for when it is old. That is done on a thread of its own, and once when it
+   * was asked for again meanwhile. A receiver gives [hold], or Android could stop the app before the end.
+   */
+  fun draw(ctx: Context, hold: BroadcastReceiver.PendingResult? = null) {
+    val own = asked.incrementAndGet()
+    thread.execute {
+      if (own == asked.get()) safely { drawAll(ctx.applicationContext) }
+      hold?.finish()
+    }
+  }
 
   /** The widget is the smallest part of the app, so what goes wrong here stops nothing else. It then stays as it was. */
   private fun safely(work: () -> Unit) {
@@ -52,7 +73,7 @@ object Widget {
 
   private fun drawAll(ctx: Context) {
     val alarms = ctx.getSystemService(AlarmManager::class.java)
-    val ids = manager(ctx).getAppWidgetIds(ComponentName(ctx, RepLogWidget::class.java))
+    val ids = ids(ctx)
     if (ids.isEmpty()) return alarms.cancel(broadcast(ctx, CHANGE))
     val now = System.currentTimeMillis()
     val zone = ZoneId.systemDefault()
@@ -125,23 +146,25 @@ object Widget {
 }
 
 class RepLogWidget : AppWidgetProvider() {
-  override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) = Widget.draw(ctx)
-  override fun onAppWidgetOptionsChanged(ctx: Context, manager: AppWidgetManager, id: Int, options: Bundle) = Widget.draw(ctx)
+  override fun onEnabled(ctx: Context) { Widget.onPlaced?.invoke() }
+  override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) = Widget.draw(ctx, goAsync())
+  override fun onAppWidgetOptionsChanged(ctx: Context, manager: AppWidgetManager, id: Int, options: Bundle) = Widget.draw(ctx, goAsync())
   /** The last one was taken away, and with it goes the alarm. */
-  override fun onDisabled(ctx: Context) = Widget.draw(ctx)
+  override fun onDisabled(ctx: Context) = Widget.draw(ctx, goAsync())
 }
 
 class WidgetReceiver : BroadcastReceiver() {
   override fun onReceive(ctx: Context, intent: Intent) {
     if (intent.action == REMIND) {
-      if (Reminders.areSeen(ctx)) Reminders.remindInOneHour(ctx)
+      // That tells this receiver, which then draws the time.
+      if (Reminders.areSeen(ctx)) return Reminders.remindInOneHour(ctx)
       // Turned off just now. The widget opens the app at the next tap, if Android refuses it here.
-      else try {
+      try {
         Taps.open(ctx, Taps.REMIND).send()
       } catch (e: PendingIntent.CanceledException) {
         Log.w("RepLog", "The app did not open", e)
       }
     }
-    Widget.draw(ctx)
+    Widget.draw(ctx, goAsync())
   }
 }
