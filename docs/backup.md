@@ -43,7 +43,7 @@ npx wrangler d1 create replog --update-config=false
 ```
 
 It prints a `database_id`. Do not copy it anywhere: Wrangler finds the database by its name. The id stays out
-of `wrangler.jsonc` because this repository may become public.
+of `wrangler.jsonc` because this repository is public.
 
 Then make the tables, and answer yes when asked:
 
