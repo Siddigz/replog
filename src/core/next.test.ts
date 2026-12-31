@@ -567,6 +567,36 @@ describe('New', () => {
   });
 });
 
+describe('a muscle group never trained', () => {
+  const two = [...did(BENCH, 1), ...did(FLAT, 3), ...did('squat', 1), ...did('pulldown', 1)];
+
+  it('comes before one trained yesterday', () => {
+    const picks = run({ fresh: list, done: two });
+    expect(picks[0]).toEqual({ exerciseId: PRESS, target: 'shoulders', daysAgo: null, isNew: true });
+    expect(picks.slice(1).every(({ daysAgo, isNew }) => daysAgo === 1 && !isNew)).toBe(true);
+    // Not a small one or a part instead, whichever has its turn.
+    for (let workouts = 1; workouts < 12; workouts++) expect(['shoulders', 'biceps', 'triceps']).toContain(run({ fresh: list, done: two, workouts })[0].target);
+  });
+
+  it('comes before one trained today, one after the other in a workout', () => {
+    const next = (...current: string[]) => run({ fresh: list, done: two, current })[0].target;
+    expect(next(PRESS)).toBe('biceps');
+    expect(next(PRESS, 'curl')).toBe('triceps');
+    expect(run({ fresh: list, done: two, current: [PRESS, 'curl', 'pushdown'] }).some(({ isNew }) => isNew)).toBe(false);
+  });
+
+  it('comes after one that rested', () => {
+    const picks = run({ fresh: list, done: [...did(BENCH, 3), ...did('squat', 1)], workouts: 1 });
+    expect(picks.map(({ target, isNew }) => [target, isNew])).toEqual([['chest', false], ['shoulders', true], ['legs', false]]);
+    expect(targets(run({ fresh: list, done: [...did(BENCH, 3), ...did('squat', 3)] })).at(-1)).toBe('back');
+  });
+
+  it('is not offered on a day for some muscles after another new one, or at a place without new ones', () => {
+    expect(run({ fresh: list, done: two, focus: 'push', current: [RAISE] }).some(({ isNew }) => isNew)).toBe(false);
+    expect(run({ done: two }).some(({ isNew }) => isNew)).toBe(false);
+  });
+});
+
 describe('a first day', () => {
   it('offers the most common ones, not marked', () => {
     expect(run({ fresh: list })).toEqual([

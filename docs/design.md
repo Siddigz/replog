@@ -21,6 +21,7 @@ what was chosen and why. The numbers are judgement calls, not measured.
   exercises were done.
 - In an area, the muscle that rested longest comes first, and its exercises of the last 60 days take turns.
 - When nothing they have done or added trains a main muscle, the last of the three is a common exercise for it, marked "New".
+  On a day without a focus, a muscle group never trained comes before one trained yesterday or today.
 
 **Arriving.** Once a gym's place is saved, the app reads the location when it opens, comes back to the front or a workout starts, and
 chooses the saved gym within 200 m. It never does so in the background. The time at the gym runs from the arrival. A workout that is
