@@ -66,19 +66,23 @@ export function RestProvider({ children }: { children: ReactNode }) {
 
   const router = useRouter();
   const path = usePathname();
+  const onScreen = useRef(path);
+  useEffect(() => { onScreen.current = path; }, [path]);
   useEffect(() => {
     // A tap that opened the app waits until the rest is read.
     if (!isRead) return;
     const open = async () => {
       if (!takeOpenRest() || !latest.current) return;
-      if (!await sheets.leave() || !latest.current) return;
+      const isThere = () => decodeURIComponent(onScreen.current) === `/exercise/${latest.current?.exerciseId}`;
+      // First, since closing a question about its machine would leave the exercise.
+      if (isThere()) return;
+      if (!await sheets.leave() || !latest.current || isThere()) return;
       const { exerciseId, machineId, workoutId } = latest.current;
-      if (decodeURIComponent(path) === `/exercise/${exerciseId}`) return;
       router.navigate({ pathname: '/exercise/[id]', params: { id: exerciseId, workoutId, ...(machineId !== null && { machineId }) } });
     };
     void open();
     return onOpenRest(() => { void open(); });
-  }, [router, path, isRead]);
+  }, [router, isRead]);
 
   useEffect(() => {
     const isOver = () => {
