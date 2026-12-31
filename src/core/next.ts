@@ -38,6 +38,8 @@ export interface NextInput {
   done: DoneExercise[];
   /** The ids of those kept to another kind of place. They rest a muscle, but do not count as something they do here. */
   away: ReadonlySet<string>;
+  /** For what an import brought: the days of the workouts logged before that, which cannot have passed it over. */
+  notYet?: ReadonlyMap<string, ReadonlySet<LocalDate>>;
   /** The ids of the exercises of this workout. They count as today, also after midnight. */
   current: string[];
   /** How many workouts there were before this one. What is missing takes turns by it. */
@@ -268,7 +270,9 @@ function choose(area: Area, options: Candidate[], { history, day, skips, isUnsur
  * something else for the area, or left it out though it had rested as long as counts. A split with one day a week for an area passes
  * nothing over. What was on screen is not known, so it goes by what these rules would have chosen.
  */
-function skipsOf(options: Candidate[], added: ReadonlySet<string>, workouts: Workout[], targets: TargetsById, isUnsure: ReadonlySet<string>): Map<string, number> {
+function skipsOf(options: Candidate[], added: ReadonlySet<string>, workouts: Workout[], targets: TargetsById, isUnsure: ReadonlySet<string>,
+  notYet: NextInput['notYet']): Map<string, number> {
+  const daysWithout = new Map([...notYet ?? []].map(([id, dates]) => [id, new Set([...dates].map(dayOf))]));
   // It starts at a workout that stays the same for a while, or the count would never move on for one who always passes.
   const from = Math.max(0, Math.floor(workouts.length / SHARE_WORKOUTS) - 1) * SHARE_WORKOUTS;
   const history = historyOf(workouts.slice(0, from), targets);
@@ -280,7 +284,7 @@ function skipsOf(options: Candidate[], added: ReadonlySet<string>, workouts: Wor
     for (const [area, all] of optionsOf) {
       const isTrained = [...ids].some((id) => targets.get(id)?.has(area));
       if (!isTrained && (daysSince(history.targets, area, day) ?? Infinity) < MAX_REST_DAYS) continue;
-      const own = all.filter(({ id }) => history.exercises.has(id) || added.has(id));
+      const own = all.filter(({ id }) => (history.exercises.has(id) || added.has(id)) && !daysWithout.get(id)?.has(day));
       if (own.length === 0) continue;
       const { best } = choose(area, own, { history, day, skips, isUnsure, picked: new Set() });
       if (!ids.has(best.id) && (daysSince(history.exercises, best.id, day) ?? Infinity) >= AREAS[area].gap) passed.add(best.id);
@@ -315,7 +319,7 @@ const byNumbers = <T>(numbersOf: (one: T) => number[]) => (a: T, b: T): number =
  * part is missing, which is one that nothing they do trains. On a first day it is the most common exercises instead.
  */
 export function suggestNext({
-  all, available, unsure, added, fresh, done, away, current, workouts: count, started, today, focus,
+  all, available, unsure, added, fresh, done, away, current, workouts: count, started, today, focus, notYet,
 }: NextInput): NextPick[] {
   const areas = focus ? ALL_AREAS.filter((area) => FOCUS_AREAS[focus].includes(area)) : WHOLE_AREAS;
   const targets = targetsById(all);
@@ -381,7 +385,7 @@ export function suggestNext({
   function pickKnown(most: number): NextPick[] {
     const isUnsure = new Set(unsure.map(({ id }) => id));
     const theirs = [...available, ...unsure].filter(({ id }) => isFirst || before.has(id) || added.has(id));
-    const skips = skipsOf(theirs, added, earlier, targets, isUnsure);
+    const skips = skipsOf(theirs, added, earlier, targets, isUnsure, notYet);
     const left = new Set(theirs.filter((exercise) => !isToday(exercise)));
     const optionsFor = (area: Area): Candidate[] => [...left].filter((exercise) => works(exercise, area));
 

@@ -143,12 +143,17 @@ export interface Store extends Past {
   setCounts(): Promise<Map<string, number>>;
   /** The gyms each exercise was ever done at. One done in a workout without a gym, such as an imported one, has null too. */
   placesOf(): Promise<Map<string, Set<string | null>>>;
+  /** For what an import brought, the days of the workouts logged before that. */
+  daysBeforeImport(): Promise<Map<string, Set<LocalDate>>>;
   /** The last day each exercise was done on, one for each machine. */
   lastDone(): Promise<{ exerciseId: string; machineId: string | null; date: LocalDate }[]>;
   /** Makes two machines count as one, known by the second. */
   mergeMachines(from: string, into: string): Promise<void>;
   seedLibrary(): Promise<void>;               // adds missing library exercises, never overwrites edits
 }
+
+/** The key in `local`: the ids of exercises, each with some dates. On this phone only. */
+export const BEFORE_IMPORT = 'before_import';
 
 interface SetRow {
   workout_id: string;
@@ -850,6 +855,11 @@ function createSteps(db: Db, deps: Deps): Steps {
          GROUP BY s.exercise_id, w.date
          ORDER BY w.date, s.exercise_id`,
         [since, exceptWorkoutId ?? null]);
+    },
+
+    async daysBeforeImport() {
+      const [row] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [BEFORE_IMPORT]);
+      return new Map(Object.entries(row ? JSON.parse(row.value) as Record<string, LocalDate[]> : {}).map(([id, dates]) => [id, new Set(dates)]));
     },
 
     async setCounts() {

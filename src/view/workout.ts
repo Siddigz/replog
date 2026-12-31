@@ -72,9 +72,9 @@ export async function readWorkout(
   const gymId = await store.gymOf(workoutId);
   const startedAt = await store.atGymSince(workoutId) ?? workout.started_at;
   const today = toLocal(now, timeZone).date;
-  const [gyms, all, available, list, home, places, before, starts, sets, machines, rows] = await Promise.all([
+  const [gyms, all, available, list, home, places, before, starts, sets, machines, rows, notYet] = await Promise.all([
     listGyms(store), store.candidates(), store.availableAt(gymId), store.listAt(gymId), store.listAt(HOME.id), store.placesOf(), store.done(BEGINNING, workoutId), store.workoutStarts(),
-    store.setsOf(workoutId), store.machineNames(), store.list<{ id: string; kind: Kind }>('exercises'),
+    store.setsOf(workoutId), store.machineNames(), store.list<{ id: string; kind: Kind }>('exercises'), store.daysBeforeImport(),
   ]);
   const onMachine = new Set(rows.filter(({ kind }) => usesMachines(kind)).map(({ id }) => id));
   const nameOf = machineNamer(machines);
@@ -94,7 +94,7 @@ export async function readWorkout(
   const current = [...new Set(sets.map((set) => set.exercise_id))];
   const picks = suggestNext({
     ...choicesAt(gymId, { all, available, list, home, places }),
-    done: before, current, workouts: starts.filter(({ id }) => id !== workoutId).length, started: workout.date, today, focus,
+    done: before, current, workouts: starts.filter(({ id }) => id !== workoutId).length, started: workout.date, today, focus, notYet,
   });
 
   return {

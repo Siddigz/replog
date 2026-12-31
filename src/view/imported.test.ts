@@ -118,3 +118,43 @@ it('an imported pull-up is one with added weight, or at body weight', async () =
   expect(view.sides!.start).toBe('added');
   expect(suggestedOn(view, 'added')).toMatchObject({ weight: 25, reps: 7 });
 });
+
+describe('workouts logged before the import', () => {
+  const squats = Array.from({ length: 6 }, (_, i) => set(10 + i, 9, `2026-01-${String(10 + 3 * i).padStart(2, '0')}`, 200, 5));
+  const logged = async (date: string, exerciseId: string) => {
+    const workoutId = await test.store.put('workouts', { gym_id: gym, date, started_at: at(`${date} 18:00`), ended_at: at(`${date} 19:00`) });
+    await test.store.logSet({ workoutId, exerciseId, machineId: null, weight: 100, unit: 'lb', reps: 8, seconds: null, suggestedReps: null });
+  };
+  const importSquats = () => importFitnotes(
+    test.db, { exercises: [{ id: 9, name: 'Squat', measure: 'reps', sets: 6 }], sets: squats, bodyWeights: [] }, new Map([[9, 'squat']]), ZONE);
+  const quads = async () => (await offeredAt(gym)).find((id) => id === 'squat' || id === 'lunge');
+  beforeEach(async () => {
+    for (const id of ['squat', 'lunge']) await test.store.put('exercises', { id, name: id, kind: 'dumbbell', everywhere: 1, primary_muscles: '["quadriceps"]' });
+    for (const day of ['2026-02-28', '2026-03-01', '2026-03-02', '2026-03-03']) await logged(day, 'bench');
+    await logged('2026-03-04', 'lunge');
+  });
+
+  it('did not pass over what the import brought', async () => {
+    await importSquats();
+    expect(await quads()).toBe('squat');
+    await importSquats();
+    expect(await quads()).toBe('squat');
+    await removeFitnotes(test.db);
+    expect((await test.store.daysBeforeImport()).size).toBe(0);
+    await importSquats();
+    expect(await quads()).toBe('squat');
+  });
+
+  it('did pass over what was already done', async () => {
+    await logged('2026-02-01', 'squat');
+    await importSquats();
+    expect((await test.store.daysBeforeImport()).size).toBe(0);
+    expect(await quads()).toBe('lunge');
+  });
+
+  it('is no reason for later ones not to pass it over', async () => {
+    await importSquats();
+    for (const day of ['2026-02-20', '2026-02-22', '2026-02-24', '2026-02-26']) await logged(day, 'lunge');
+    expect(await quads()).toBe('lunge');
+  });
+});
