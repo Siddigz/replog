@@ -7,7 +7,8 @@ export interface Facts {
   notes: string;
   /** What `git status --porcelain` prints. */
   uncommitted: string;
-  isPushed: boolean;
+  /** Whether the commit is part of origin/main. */
+  isOnMain: boolean;
   version: number;
   /** The versions of earlier releases. */
   released: number[];
@@ -17,7 +18,7 @@ export interface Facts {
 }
 
 /** Why there can be no release now, or null. */
-export function refusal({ notes, uncommitted, isPushed, version, released, hasLatest, hasKey }: Facts): string | null {
+export function refusal({ notes, uncommitted, isOnMain, version, released, hasLatest, hasKey }: Facts): string | null {
   const newest = Math.max(0, ...released);
   if (!notes.trim()) return 'Say what changed: npm run release -- "what changed"';
   if (notes.length > LONGEST_NOTES) return `What changed can have ${LONGEST_NOTES} characters, and this has ${notes.length}.`;
@@ -25,7 +26,7 @@ export function refusal({ notes, uncommitted, isPushed, version, released, hasLa
   if (version <= newest) return `Version ${newest} is out already. Set versionCode in app.json to at least ${newest + 1} and commit it.`;
   // Without it there is nothing to compare the signing key with, or to try the update from.
   if (released.length && !hasLatest) return 'There are releases, but none is marked as the latest. Mark one on GitHub first.';
-  if (!isPushed) return 'This commit is not on GitHub yet. Push it first.';
+  if (!isOnMain) return 'This commit is not in main on GitHub yet. Merge and push it first.';
   if (!hasKey) return 'The signing key is missing from keys/. With another one, no phone could install the update.';
   return null;
 }

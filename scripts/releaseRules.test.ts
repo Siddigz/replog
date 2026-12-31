@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readBadging, readSigner, refusal, signerRefusal, versionsOf } from './releaseRules';
 
-const fine = { notes: 'Rest timer is louder.', uncommitted: '', isPushed: true, version: 4, released: [1, 3], hasLatest: true, hasKey: true };
+const fine = { notes: 'Rest timer is louder.', uncommitted: '', isOnMain: true, version: 4, released: [1, 3], hasLatest: true, hasKey: true };
 
 describe('what stops a release', () => {
   it('lets a good one through, also the first', () => {
@@ -15,7 +15,7 @@ describe('what stops a release', () => {
     ['nothing said about what changed', { notes: ' ' }, /what changed/],
     ['more text than the app shows', { notes: 'x'.repeat(1001) }, /1000/],
     ['uncommitted changes', { uncommitted: ' M app.json\n' }, /app\.json/],
-    ['a commit only on this computer', { isPushed: false }, /[Pp]ush/],
+    ['a commit that is not in main on GitHub', { isOnMain: false }, /main on GitHub/],
     ['the version of the last release', { version: 3 }, /versionCode.*at least 4/],
     ['an older version', { version: 2 }, /at least 4/],
     ['releases of which none is the latest', { hasLatest: false }, /latest/],

@@ -44,7 +44,7 @@ const last = releases.find(({ isLatest }) => isLatest)?.tagName;
 const reason = refusal({
   notes, version, hasLatest: last !== undefined,
   uncommitted: read('git', 'status', '--porcelain'),
-  isPushed: read('git', 'branch', '--remotes', '--contains', commit).trim() !== '',
+  isOnMain: spawnSync('git', ['merge-base', '--is-ancestor', commit, 'origin/main']).status === 0,
   released: versionsOf(releases.map(({ tagName }) => tagName)),
   hasKey: existsSync('keys/replog.keystore') && existsSync('keys/password'),
 });
