@@ -2,6 +2,7 @@
 // `importReviewed`.
 import { canHaveHelp } from '../core/help';
 import { likeness, words } from '../core/likeness';
+import { byName } from '../core/names';
 import type { Kind, LocalDate, Measure } from '../core/types';
 import type { Db } from '../data/db';
 import { importFitnotes, isAssisted, matchExercises } from '../data/fitnotes';
@@ -32,6 +33,7 @@ export interface Reviewed {
   key: string;
   name: string;
   measure: Measure;
+  sets: number;
   /** Such as "23 sets, last on Oct 3". */
   detail: string;
   /** Null when nothing like it was found. While it is open this is only a guess. */
@@ -91,7 +93,7 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
     const isOpen = isUnsure && (!said || isGone);
     const isHelp = becomes?.to === 'library' && canHaveHelp(becomes.exerciseId) && isAssisted(exercise.name) && weighted.has(exercise.id);
     return {
-      id: exercise.id, key, name: exercise.name, measure: exercise.measure, becomes, home, isUnsure, isOpen, onMachine, kind,
+      id: exercise.id, key, name: exercise.name, measure: exercise.measure, sets: exercise.sets, becomes, home, isUnsure, isOpen, onMachine, kind,
       hasSets: exercise.sets > (exercise.notKept?.sets ?? 0), notKept: exercise.notKept ? notKeptText(exercise.notKept) : null,
       help: isHelp ? 'Its weights are imported as help, not as added weight' : null,
       detail: `${setsText(exercise.sets)}, last on ${dateText(last.get(exercise.id)!, today)}`,
@@ -121,8 +123,12 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
   return rows.map((row) => ({ ...row, sameAs: (same.get(sharedBy(row) ?? '') ?? []).filter((name) => name !== row.name) }));
 }
 
-/** Those to check stay in their part when they were answered, so that no row moves under the finger. */
+/**
+ * Those with the most sets first. Those to check stay in their part when they were answered, so that no row moves under the
+ * finger.
+ */
 export function partsOf(rows: Reviewed[]): { heading: string; rows: Reviewed[] }[] {
+  rows = [...rows].sort((a, b) => b.sets - a.sets || byName(a.name, b.name));
   const isOut = ({ becomes }: Reviewed): boolean => becomes?.to === 'skip';
   return [
     { heading: 'Please check', rows: rows.filter(({ isUnsure }) => isUnsure) },
