@@ -52,7 +52,7 @@ class Plan(val json: JSONObject) {
     days.firstOrNull { it.dateText >= until && it.isDue }?.isPlanned = true
   }
 
-  /** "Tomorrow". */
+  /** "Ask tomorrow". */
   fun planAfter(date: String) {
     days.firstOrNull { it.dateText > date }?.isPlanned = true
   }
