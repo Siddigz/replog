@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Candidate } from '../core/next';
 import type { Measure } from '../core/types';
 import type { Db, SqlValue } from './db';
+import library from '../library/exercises.json';
 import { ChoiceError, importFitnotes, matchExercises, NotFitnotesError, readFitnotes, readImported, removeFitnotes } from './fitnotes';
 import type { FitnotesData, ImportMore, ImportResult } from './fitnotes';
 import { openNodeDb } from './nodeDb';
@@ -334,6 +335,30 @@ describe('matchExercises', () => {
     ['Squeeze', 'Palms-Up_Dumbbell_Wrist_Curl_Over_A_Bench', false],
   ])('knows what %s is', (name, exerciseId, sure) => {
     expect(hinted(name)).toMatchObject({ exerciseId, sure });
+  });
+
+  it.each([
+    ['Seated Dumbbell Press', 'Dumbbell_Shoulder_Press'],
+    ['Standing Dumbbell Press', 'Dumbbell_Shoulder_Press'],
+    ['One-Arm Standing Dumbbell Press', 'Dumbbell_Shoulder_Press'],
+    ['Smith Machine Overhead Press', 'Smith_Machine_Overhead_Shoulder_Press'],
+    ['Rear Delt Machine Fly', 'Reverse_Machine_Flyes'],
+    ['Seated Machine Fly', 'Butterfly'],
+    ['Decline Barbell Bench Press', 'Decline_Barbell_Bench_Press'],
+    ['Incline Dumbbell Bench Press', 'Incline_Dumbbell_Press'],
+    ['EZ-Bar Skullcrusher', 'EZ-Bar_Skullcrusher'],
+    ['Lying Triceps Extension', 'EZ-Bar_Skullcrusher'],
+    ['Dumbbell Concentration Curl', 'Concentration_Curls'],
+    ['Dumbbell Hammer Curl', 'Hammer_Curls'],
+    ['EZ-Bar Preacher Curl', 'Preacher_Curl'],
+    ['Seated Machine Curl', 'Machine_Bicep_Curl'],
+    ['Barbell Front Squat', 'Front_Barbell_Squat'],
+    ['Neutral Chin Up', 'V-Bar_Pullup'],
+    // It can be either, so the more common one.
+    ['Dumbbell Press', 'Dumbbell_Bench_Press'],
+  ])('takes %s of FitNotes for the right one, and still asks', (name, exerciseId) => {
+    const named = library.map((one) => ({ ...one, measure: one.measure as Measure }));
+    expect(matchExercises({ exercises: [{ id: 7, name, measure: 'reps', sets: 1 }], sets: [], bodyWeights: [] }, named)[0]).toMatchObject({ exerciseId, sure: false });
   });
 
   it('leaves out Forearm Pull-ups', () => {

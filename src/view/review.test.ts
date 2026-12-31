@@ -284,6 +284,23 @@ describe('the answers', () => {
     expect(reviewOf(newer, library, answers, TODAY).filter(({ isOpen }) => isOpen)).toEqual([]);
   });
 
+  it('stay as they are when a newer version of the app guesses better', async () => {
+    const names = ['Seated Dumbbell Press', 'Lying Triceps Extension', 'Leg Press', 'Barbell Front Squat'];
+    const file: FitnotesData = {
+      exercises: names.map((name, i) => ({ id: i + 1, name, measure: 'reps', sets: 1 })), sets: names.map((_, i) => set(i + 1, i + 1)), bodyWeights: [],
+    };
+    // As version 1 saved them, when it guessed the first two so and the owner said yes. The last one was not answered.
+    await test.db.run('INSERT INTO local (key, value) VALUES (?, ?)', ['fitnotes', JSON.stringify({
+      becomes: { '1|Seated Dumbbell Press|reps': { to: 'library', exerciseId: 'Dumbbell_Bench_Press' }, '2|Lying Triceps Extension|reps': { to: 'library', exerciseId: 'Machine_Triceps_Extension' } },
+      home: { '1|Seated Dumbbell Press|reps': true }, othersRight: true, seen: names.map((name, i) => `${i + 1}|${name}|reps`),
+    })]);
+    const answers = await readAnswers(test.db, file);
+    expect(answers.othersRight).toBe(true);
+    expect(reviewOf(file, library, answers, TODAY).map(({ becomes, home, isOpen }) => [becomes?.to === 'library' && becomes.exerciseId, home, isOpen])).toEqual([
+      ['Dumbbell_Bench_Press', true, false], ['Machine_Triceps_Extension', false, false], ['Leg_Press', false, false], ['Front_Barbell_Squat', false, true],
+    ]);
+  });
+
   it('start again when they cannot be read', async () => {
     await test.db.run("INSERT INTO local (key, value) VALUES ('fitnotes', 'nonsense')");
     expect(await readAnswers(test.db, data)).toEqual(nothingYet);
