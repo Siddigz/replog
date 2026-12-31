@@ -2,7 +2,7 @@ import { useNavigation } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { toLocal } from '../core/dates';
-import { NotFitnotesError, readFitnotes, readImported, removeFitnotes } from '../data/fitnotes';
+import { NotFitnotesError, nameImported, readFitnotes, readImported, removeFitnotes } from '../data/fitnotes';
 import type { FitnotesData } from '../data/fitnotes';
 import { BadBackupError, exportCsv, exportJson, importJson, previewJson } from '../data/transfer';
 import type { Preview } from '../data/transfer';
@@ -145,7 +145,10 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
               <Button
                 kind="main" text={busy === 'restore' ? 'Restoring' : 'Restore'} disabled={busy === 'restore'}
                 onPress={() => once(() => work('restore', async () => {
-                  await app.backup.alone(() => importJson(app.db, restore!.text));
+                  await app.backup.alone(async () => {
+                    await importJson(app.db, restore!.text);
+                    await nameImported(app.db);
+                  });
                   open(null);
                   onMessage({ text: 'Restored' });
                 }))}

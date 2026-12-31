@@ -143,6 +143,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Trophies on earlier workouts | What was a record at the time | What still is one: they would disappear as you get stronger |
 | Importing from another app | Every exercise is looked through first, and the whole import can be taken back | Importing at once and correcting later: wrong matches would hide among the right ones |
 | Names in an import | The name in RepLog on top, the one in the file under it | The file's name on top: people give those in passing, and they are gone after the import |
+| Names of imported machines | What the exercise is called now, until the machine gets a name of its own. The name in the file is kept in the unused column `model`, and shown where two share a name | RepLog's name saved as text: it would stay behind when the exercise is renamed. The name in the file as the title: see above |
 | Files of Strong and Hevy | Read into the same form as a FitNotes backup, with ids made from the start of the workout, the exercise and the number of the set | An import for each app: three sets of rules. Random ids: a later file would bring every set again |
 | What a CSV file leaves unclear | Asked, named as left out, or the file is refused | A guess: pounds taken for kilograms would spoil every suggestion |
 | What an import lacks, such as the gym and the time | Left empty | A likely one: it would look like something that was recorded |

@@ -125,7 +125,7 @@ export async function readGym(
     const own = usesMachines(kind) ? [...machinesOf.get(exerciseId) ?? []].filter(isKnown) : [];
     for (const id of own) {
       const title = names.get(id)!.name;
-      if (!matches(title) && !isNamed) continue;
+      if (!matches(title) && !isNamed && !matches(names.get(id)!.inFile ?? null)) continue;
       const elsewhere = gyms.filter((other) => other.id !== gymId && at.get(other.id)?.has(id)).map((other) => other.name);
       yours.push(row(id, {
         on: here.has(id) && isShown.has(exerciseId), elsewhere, isOld: isOld({ id }) && elsewhere.length === 0,
@@ -148,7 +148,7 @@ export async function readGym(
   const unit = await settings(store).get('unit');
   for (const one of yours.filter(({ title }) => twins.has(plain(title)))) {
     // Without a machine it is an exercise at Home, and another one with its name is of another kind.
-    one.apart = one.machineId === null ? kindText(kinds.get(one.exerciseId)!).toLowerCase() : await apartText(store, one, one.elsewhere, unit);
+    one.apart = one.machineId === null ? kindText(kinds.get(one.exerciseId)!).toLowerCase() : await apartText(store, one, one.elsewhere, unit, names.get(one.machineId));
   }
   return { name: gym.name, yours, others };
 }
@@ -240,8 +240,9 @@ export function addMachine(
     const names = await inside.machineNames();
     const all = await inside.list<Parameters<typeof settingsOf>[0]>('machines');
     const here = (await inside.machinesAt(exerciseId, gymId)).map(({ id }) => id);
-    const named = all.filter(({ id, exercise_id }) => exercise_id === exerciseId && names.get(id)!.id === id && names.get(id)!.name !== null);
-    const alike = named.filter(({ name: other }) => plain(other!) === plain(wanted));
+    const nameOf = (id: string) => names.get(id)!.name;
+    const named = all.filter(({ id, exercise_id }) => exercise_id === exerciseId && names.get(id)!.id === id && nameOf(id) !== null);
+    const alike = named.filter(({ id }) => plain(nameOf(id)!) === plain(wanted));
     const alikeHere = alike.filter(({ id }) => here.includes(id));
     if (renamed && alikeHere.length > 0) throw new Refused(`There is already one called ${wanted} here`);
     const next = [...alikeHere, ...alike].find(({ id }) => !different.includes(id));
@@ -249,7 +250,7 @@ export function addMachine(
       const ask = await askAbout(inside, { exerciseId, machineId: next.id }, names, await settings(inside).get('unit'));
       return { ask: alikeHere.includes(next) ? { ...ask, isHere: true } : ask };
     }
-    if (alikeHere.length > 0) return { rename: freeName(wanted, new Set(named.map(({ name: other }) => plain(other!)))) };
+    if (alikeHere.length > 0) return { rename: freeName(wanted, new Set(named.map(({ id }) => plain(nameOf(id)!)))) };
     // One at another gym is the one to note as different.
     const first = all.find(({ id }) => different.includes(id) && !here.includes(id)) ?? all.find(({ id }) => id === different[0]);
     const known = first && names.get(differentId(first.id, gymId));

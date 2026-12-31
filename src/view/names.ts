@@ -43,7 +43,10 @@ export interface Title { title: string; type: string | null }
 /** Names that are equal like this are the same to the owner. */
 export const plain = (name: string): string => name.trim().toLowerCase();
 
-/** Gives the title for an exercise on a machine. Where two machines have one name, `type` has their gyms too. */
+/** Such as "Red press in your file", for an imported machine that had another name there. */
+export const inFileText = (machine: MachineName | undefined): string[] => (machine?.inFile ? [`${machine.inFile} in your file`] : []);
+
+/** Gives the title for an exercise on a machine. Where two machines have one name, `type` has their gyms and names in the file too. */
 export function machineNamer(names: Map<string, MachineName>): (exercise: string, machineId: string | null) => Title {
   const machines = new Map([...names.values()].filter(({ deleted }) => !deleted).map((machine) => [machine.id, machine]));
   const counts = new Map<string, number>();
@@ -54,9 +57,11 @@ export function machineNamer(names: Map<string, MachineName>): (exercise: string
     const machine = machineId === null ? undefined : names.get(machineId);
     if (!machine || machine.name === null) return { title: exercise, type: null };
     const { name, gyms } = machine;
+    const isTwin = (counts.get(plain(name)) ?? 0) > 1;
     const parts = [
       ...(plain(name) === plain(exercise) ? [] : [exercise]),
-      ...((counts.get(plain(name)) ?? 0) > 1 && gyms.length > 0 ? [`at ${listText(gyms)}`] : []),
+      ...(isTwin && gyms.length > 0 ? [`at ${listText(gyms)}`] : []),
+      ...(isTwin ? inFileText(machine) : []),
     ];
     return { title: name, type: capital(parts.join(', ')) || null };
   };

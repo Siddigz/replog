@@ -243,15 +243,18 @@ type Named = Pick<Candidate, 'id' | 'name' | 'common'> & { measure?: Measure };
 /** Whether the name says that a machine or a band helps. The weight in FitNotes is then that of the help. */
 export const isAssisted = (name: string): boolean => /\bassist(ed)?\b/i.test(name);
 
-/** Goes by RepLog's names, so that renaming an exercise changes no match. */
+/** RepLog's names go first, so that renaming an exercise changes no match of theirs. Then a name that the owner gave one counts. */
 export function matchExercises(data: FitnotesData, library: Named[]): Match[] {
   const hints = data.from ? [...OTHER_HINTS, ...HINTS.filter(({ unsure }) => unsure)] : HINTS;
   const all = [...library]
     .sort((a, b) => a.common - b.common)
-    .map(({ id, name, measure }) => ({ id, measure, words: words(repLogName(id) ?? name) }));
+    .map(({ id, name, measure }) => ({ id, measure, words: words(repLogName(id) ?? name), now: words(name) }));
   return data.exercises.map(({ id, name, measure, notKept }) => {
     const own = words(name);
     const named = all.filter((one) => one.measure === undefined || one.measure === measure);
+    const exactly = (key: 'words' | 'now') => named.find((one) => likeness(own, one[key]) === 1);
+    const renamed = exactly('words') ? undefined : exactly('now');
+    if (renamed) return { fitnotesId: id, name, exerciseId: renamed.id, sure: !notKept && !isAssisted(name) };
     const hint = hints.find((one) => likeness(own, words(one.name)) === 1);
     if (hint?.leftOut) return { fitnotesId: id, name, exerciseId: null, sure: true, leftOut: true };
     const known = hint?.ids.find((exerciseId) => named.some((one) => one.id === exerciseId));
@@ -387,7 +390,7 @@ export async function importFitnotes(
     }
 
     const machines = new Map<number, string | null>();     // those made or brought back already
-    /** The machine a set goes to. The owner names machines in FitNotes, so each exercise there has its own. */
+    /** The machine a set goes to. People name machines in such an app, so each exercise there has its own. */
     async function machineFor(fitnotesId: number, exerciseId: string): Promise<string | null> {
       const ready = machines.get(fitnotesId);
       if (ready !== undefined) return ready;
@@ -406,7 +409,7 @@ export async function importFitnotes(
       machines.set(fitnotesId, machineId);
 
       if (isFree()) {
-        await store.put('machines', { id: machineId, exercise_id: exerciseId, name: names.get(fitnotesId)! });
+        await store.put('machines', { id: machineId, exercise_id: exerciseId, model: names.get(fitnotesId)! });
       } else {
         // The sets would not be seen on a deleted machine, or on one merged into a deleted one. The time is
         // just newer than the deletion's, so that syncing cannot bring the deletion back.
@@ -513,6 +516,19 @@ export async function importFitnotes(
     if (all === 0) onShare?.(1);
     return { ...counts, workouts: rows.workouts.length, sets: rows.sets.length, bodyWeights: rows.body_weights.length };
   });
+}
+
+/**
+ * Version 2 named an imported machine as in the file. Each is now called what its exercise is, unless the owner can have
+ * changed it since: then it has a real time. One that another was said to be different from keeps its name too, since the
+ * other one was given the same.
+ */
+export async function nameImported(db: Db): Promise<void> {
+  await db.run(
+    `UPDATE machines SET model = name, name = NULL, updated_at = updated_at + 1, dirty = 1
+     WHERE id GLOB 'fn-m-*' AND model IS NULL AND name IS NOT NULL AND updated_at < ${FIRST_BY_HAND}
+       AND EXISTS (SELECT 1 FROM exercises e WHERE e.id = machines.exercise_id)
+       AND NOT EXISTS (SELECT 1 FROM machines d WHERE substr(d.id, 1, length(machines.id) + 4) = 'dm|' || machines.id || '|')`);
 }
 
 // Do next steps back from what workouts passed over. One logged before the import cannot have passed over what that brought.

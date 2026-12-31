@@ -3,6 +3,7 @@ import { uuid } from 'expo';
 import { createContext, useContext } from 'react';
 import type { Db } from '../data/db';
 import { openExpoDb } from '../data/expoDb';
+import { nameImported } from '../data/fitnotes';
 import { migrate } from '../data/schema';
 import { createStore } from '../data/store';
 import type { Store } from '../data/store';
@@ -54,6 +55,7 @@ export async function startApp(): Promise<App> {
   await migrate(db);
   const store = createStore(db, { now, newId: () => uuid.v4() });
   await store.seedLibrary();
+  await nameImported(db);
   await closeStaleWorkouts(store, now());
   try {
     removeLeftovers(now());

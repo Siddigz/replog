@@ -95,7 +95,7 @@ export async function find(
     const isMainly = mainly === chosen.length;
 
     const add = (machineId: string | null, here: boolean) => {
-      if (!bothNames({ id: exerciseId, name }).some(matches) && !(machineId !== null && matches(names.get(machineId)?.name))) return;
+      if (!bothNames({ id: exerciseId, name }).some(matches) && !(machineId !== null && [names.get(machineId)?.name, names.get(machineId)?.inFile].some(matches))) return;
       const isElsewhere = onlyHere && gymId !== null && !isHomeEmpty && !here;
       if (isElsewhere && !wanted) return;
       const { title, type } = nameOf(name, machineId);

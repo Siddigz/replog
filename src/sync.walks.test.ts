@@ -344,7 +344,8 @@ describe('a FitNotes import', () => {
     await expectEqual(phone, web);
     expect(await weights(web)).toEqual([95, 100, 115, 180, 185]);
     const [machine] = await web.store.machinesAt(PRESS, null);
-    expect(machine.name).toBe('Seated Press');
+    expect(machine.name).toBe('Leg Press');
+    expect((await web.store.machineNames()).get(machine.id)).toMatchObject({ inFile: 'Seated Press' });
     expect(await web.store.history({ exerciseId: PRESS, machineId: machine.id }, 'lb')).toHaveLength(1);
 
     const before = await exportJson(web.db);

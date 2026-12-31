@@ -467,7 +467,7 @@ describe('importFitnotes', () => {
       bodyWeights: [],
     }, map({ 1: 'new', 2: 'legPress' }), 'UTC');
     expect((await row('exercises', 'fn-ex-1')).name).toBe(stored);
-    expect((await row('machines', 'fn-m-2')).name).toBe(stored);
+    expect((await row('machines', 'fn-m-2')).model).toBe(stored);
   });
 
   it('writes a hold with its seconds', async () => {
@@ -613,22 +613,23 @@ describe('importFitnotes', () => {
     await store.put('exercises', { id: 'fn-ex-1', kind });
     await sourceSet(2);
     await run({ 1: 'new' });
-    expect(await row('machines', 'fn-m-1')).toMatchObject({ exercise_id: 'fn-ex-1', name: 'Flat Press', deleted: 0 });
+    expect(await row('machines', 'fn-m-1')).toMatchObject({ exercise_id: 'fn-ex-1', name: null, model: 'Flat Press', deleted: 0 });
     expect((await row('sets', 'fn-set-2')).machine_id).toBe('fn-m-1');
   });
 
   const pressWeights = async (machineId: string) =>
     (await store.history({ exerciseId: 'legPress', machineId }, 'lb')).map((s) => s.sets.map((set) => set.weight));
 
-  it.each(['legPress', 'pulldown'])('puts sets of %s on a machine named as in FitNotes, in no gym', async (chosen) => {
+  it.each(['legPress', 'pulldown'])('puts sets of %s on a machine named as its exercise, in no gym', async (chosen) => {
     const name = ' Blue  press (row 2) ';
     await sourceExercise(1, name);
     await sourceSet(1);
     await run({ 1: chosen });
-    expect(await rows('machines')).toMatchObject([{ id: 'fn-m-1', exercise_id: chosen, name }]);
+    expect(await rows('machines')).toMatchObject([{ id: 'fn-m-1', exercise_id: chosen, name: null, model: name }]);
     expect((await row('sets', 'fn-set-1')).machine_id).toBe('fn-m-1');
     expect(await rows('machine_gyms')).toEqual([]);
-    expect(await store.machinesAt(chosen, null)).toMatchObject([{ id: 'fn-m-1', name }]);
+    expect(await store.machinesAt(chosen, null)).toMatchObject([{ id: 'fn-m-1', name: chosen }]);
+    expect((await store.machineNames()).get('fn-m-1')).toMatchObject({ name: chosen, inFile: name });
   });
 
   it('gives two FitNotes exercises of one exercise a machine each, with separate histories', async () => {
@@ -639,7 +640,8 @@ describe('importFitnotes', () => {
     await sourceSet(3);
     await run({ 1: 'legPress', 2: 'legPress' });
     expect((await store.machinesAt('legPress', null)).map(({ id, name }) => [id, name]))
-      .toEqual([['fn-m-1', 'Press Blue'], ['fn-m-2', 'Press Red']]);
+      .toEqual([['fn-m-1', 'legPress'], ['fn-m-2', 'legPress']]);
+    expect([...(await store.machineNames()).values()].map(({ inFile }) => inFile)).toEqual(['Press Blue', 'Press Red']);
     expect(await pressWeights('fn-m-1')).toEqual([[44, 44]]);
     expect(await pressWeights('fn-m-2')).toEqual([[88]]);
   });
@@ -675,8 +677,8 @@ describe('importFitnotes', () => {
       ['legPress', 'fn-m-1'], ['pulldown', 'fn-m-1|pulldown'], ['pulldown', 'fn-m-1|pulldown'], ['legPress', 'fn-m-1'],
     ]);
     expect(await rows('machines')).toMatchObject([
-      { id: 'fn-m-1', exercise_id: 'legPress', name: 'Flat Press' },
-      { id: 'fn-m-1|pulldown', exercise_id: 'pulldown', name: 'Flat Press' },
+      { id: 'fn-m-1', exercise_id: 'legPress', model: 'Flat Press' },
+      { id: 'fn-m-1|pulldown', exercise_id: 'pulldown', model: 'Flat Press' },
     ]);
   });
 
@@ -869,7 +871,7 @@ describe('importFitnotes with what the owner said', () => {
     await run({ 1: 'new' }, 'UTC', { own: new Map([[1, OWN]]) });
     expect(await row('exercises', 'fn-ex-1'))
       .toMatchObject({ name: 'My Sled', kind: 'machine', primary_muscles: '["quadriceps"]', everywhere: 0, custom: 1, measure: 'reps', plates: 0 });
-    expect(await rows('machines')).toMatchObject([{ id: 'fn-m-1', exercise_id: 'fn-ex-1', name: 'Flat Press' }]);
+    expect(await rows('machines')).toMatchObject([{ id: 'fn-m-1', exercise_id: 'fn-ex-1', name: null, model: 'Flat Press' }]);
   });
 
   it('puts what was done at home on the list of Home, and leaves its workouts without a gym', async () => {
