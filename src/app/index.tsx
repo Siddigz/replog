@@ -96,14 +96,16 @@ export default function Home() {
           </View>
         </View>
       )}>
-        {/* The places are under the message, and a late tap on its Undo must not choose one. */}
-        <View style={styles.parts} {...underMessage.catcher}>
-          <Chips
-            options={[...gyms.map(({ id, name }) => ({ key: id, text: name })), { key: HOME.id, text: HOME.name, icon: 'house' }]}
-            chosen={gymId} onChoose={choosePlace}
-            start={gyms.length === 0 && <Button kind="pill" icon="plus" text="Add your gym" style={styles.first} onPress={() => setSheet('gym')} />}
-            end={gyms.length > 0 && <IconButton icon="plus" label="Add a gym" onPress={() => setSheet('gym')} />}
-          />
+        <View style={styles.parts}>
+          {/* They are under the message, and a late tap on its Undo must not choose one. */}
+          <View {...underMessage.catcher}>
+            <Chips
+              options={[...gyms.map(({ id, name }) => ({ key: id, text: name })), { key: HOME.id, text: HOME.name, icon: 'house' }]}
+              chosen={gymId} onChoose={choosePlace}
+              start={gyms.length === 0 && <Button kind="pill" icon="plus" text="Add your gym" style={styles.first} onPress={() => setSheet('gym')} />}
+              end={gyms.length > 0 && <IconButton icon="plus" label="Add a gym" onPress={() => setSheet('gym')} />}
+            />
+          </View>
 
           <View style={styles.since}>
             <View accessible accessibilityRole="header" style={styles.sinceText}>
