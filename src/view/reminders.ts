@@ -158,6 +158,12 @@ export async function offerSleepSettings(db: Db, store: Store): Promise<boolean>
   return starts.some(({ id, imported }) => !imported && id !== open?.id);
 }
 
+/** What to turn on in the settings of the phone before a reminder can show. Null when nothing is in the way. */
+export function blockedText(areNotificationsOn: boolean, areRemindersOn: boolean): string | null {
+  if (!areNotificationsOn) return 'Turn on notifications';
+  return areRemindersOn ? null : 'Turn on reminders';
+}
+
 const TOLD_FOR = 14 * 86_400_000;
 
 /** About the last beep or reminder that Android held back, `problems` being newest first. Null when it is long ago. */

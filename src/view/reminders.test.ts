@@ -4,7 +4,7 @@ import { HOME } from '../core/home';
 import { createStore } from '../data/store';
 import { chooseGym } from './gyms';
 import { startWorkout } from './home';
-import { offerSleepSettings, problemText, readOnce, readReminderPlan, setTold, stepMinute, timeText, wasTold } from './reminders';
+import { blockedText, offerSleepSettings, problemText, readOnce, readReminderPlan, setTold, stepMinute, timeText, wasTold } from './reminders';
 import type { PlannedDay } from './reminders';
 import { settings } from './settings';
 import { ZONE, addSet, at, openTestStore, pastWorkout } from './testStore';
@@ -277,6 +277,12 @@ describe('the time of reminders', () => {
 });
 
 describe('letting reminders through', () => {
+  it('names the one thing to turn on first', () => {
+    expect(blockedText(false, false)).toBe('Turn on notifications');
+    expect(blockedText(true, false)).toBe('Turn on reminders');
+    expect(blockedText(true, true)).toBeNull();
+  });
+
   const offer = () => offerSleepSettings(test.db, test.store);
 
   it('is offered after the first workout that is over', async () => {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { notificationsOn, openNotificationSettings, openSleepSettings, phoneProblems, remindersOn } from '../device/notifications';
-import { problemText, stepMinute, timeText } from '../view/reminders';
+import { blockedText, problemText, stepMinute, timeText } from '../view/reminders';
 import { settings } from '../view/settings';
 import type { Settings } from '../view/settings';
 import { useApp } from './app';
@@ -22,8 +22,7 @@ export function ReminderSettings({ onFailed }: { onFailed(): void }) {
   const { get, set } = settings(app.store);
   const { value } = useLive(async () => ({
     saved: { remind: await get('remind'), daysOff: await get('daysOff'), fixedMinute: await get('fixedMinute') },
-    isAllowed: notificationsOn(),
-    isShown: remindersOn(),
+    blocked: blockedText(notificationsOn(), remindersOn()),
     problem: problemText(phoneProblems(), app.now(), app.timeZone),
   }));
   // What was changed here, which can be ahead of what is saved.
@@ -40,19 +39,15 @@ export function ReminderSettings({ onFailed }: { onFailed(): void }) {
   };
   const stepDays = (by: number) => change('daysOff', Math.min(Math.max(daysOff + by, 1), Math.max(daysOff, MOST_DAYS)));
   const time = fixedMinute ?? FIRST_TIME;
+  const { blocked } = value;
   return (
     <>
       <View style={styles.heading}><Heading>Reminders</Heading></View>
       <RowCard>
-        {!value.isAllowed && (
-          <Row title="Turn on notifications" detail="For reminders, and the countdown while locked" onPress={openNotificationSettings} />
-        )}
-        {value.isAllowed && !value.isShown && (
-          <Row title="Turn on reminders" detail="They are off in the settings of your phone" onPress={openNotificationSettings} />
-        )}
         <Row title="Remind me to go" right={<Switch label="Remind me to go" on={remind} onChange={(on) => change('remind', on)} />} />
         {remind && (
           <>
+            {blocked && <Row title={blocked} detail="They are off in the settings of your phone" onPress={openNotificationSettings} />}
             <StepRow
               title="After" value={`${daysOff} ${daysOff === 1 ? 'day' : 'days'} off`}
               onLess={() => stepDays(-1)} onMore={() => stepDays(1)}
