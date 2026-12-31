@@ -27,8 +27,8 @@ const VERSION_1_TABLES: Record<string, string> = {
 export const TABLES: readonly string[] = Object.keys(VERSION_1_TABLES);
 
 // One list of statements for each version. A later change adds a list; it does not edit these.
-// A backup must have exactly the tables and columns of the schema. So a change here also needs a new
-// backup version in transfer.ts and a way to upgrade older backup files, or they would be refused.
+// A backup must have exactly the tables and columns of the schema. So a change here also needs what backupVersions.ts
+// lists, or the files that the owner has kept would be refused.
 const MIGRATIONS: string[][] = [
   [
     // What this device knows about its own backup, and what its last workout added to a gym (`added`).
