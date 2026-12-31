@@ -46,7 +46,8 @@ export function RestProvider({ children }: { children: ReactNode }) {
   useEffect(() => keepReading(app.changes, async () => {
     await new Promise<void>((resolve) => { setTimeout(resolve, NEXT_AFTER_MS); });
     const last = await readRest(app.store);
-    return { setId: last?.setId ?? '', text: last ? await nextText(app.store, last, app.now(), app.timeZone) : '' };
+    // Once it is over, there is nothing left to say on the lock screen.
+    return { setId: last?.setId ?? '', text: last && restLeft(last, app.now()) > 0 ? await nextText(app.store, last, app.now(), app.timeZone) : '' };
   }, { value: setComing, error: () => {} }).stop, [app]);
 
   // Reading again gives the same rest as a new object, which must not start the count again.
