@@ -156,6 +156,16 @@ describe('what Home has', () => {
 });
 
 describe('moving a workout in progress', () => {
+  it('says when one moved, for the message', async () => {
+    const gym = await addGym(test.store, 'Gym A', NOW);
+    expect(await goHome()).toBe(false);
+    await startWorkout(test.store, NOW, ZONE);
+    expect(await goHome()).toBe(false);
+    expect(await chooseGym(test.store, gym, NOW)).toBe(true);
+    // Left open hours ago, it stays where it was.
+    expect(await chooseGym(test.store, HOME.id, NOW + 3 * 3_600_000)).toBe(false);
+  });
+
   it.each([['from a gym to Home', false], ['from Home to a gym', true]])('%s takes along what it added', async (_, fromHome) => {
     const gym = await addGym(test.store, 'Gym A', NOW);
     const [from, to] = fromHome ? [HOME.id, gym] : [gym, HOME.id];

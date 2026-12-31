@@ -67,6 +67,11 @@ export default function Home() {
       return { pathname: '/workout', params: { id } };
     }).then(() => { phone.askOnce().catch(() => {}); }, failed);
   };
+  const choosePlace = (id: string) => {
+    chooseGym(app.store, id, app.now()).then((hasMoved) => {
+      if (hasMoved) setMessage({ text: `Workout moved to ${gyms.find((gym) => gym.id === id)?.name ?? HOME.name}` });
+    }).catch(failed);
+  };
   const failedLate = (what: string) => setMessage({ text: `${what} was not saved. Try again.` });
   const remind = () => {
     phone.remindInOneHour().then((time) => {
@@ -89,7 +94,7 @@ export default function Home() {
         <View style={styles.parts}>
           <Chips
             options={[...gyms.map(({ id, name }) => ({ key: id, text: name })), { key: HOME.id, text: HOME.name, icon: 'house' }]}
-            chosen={gymId} onChoose={(id) => { chooseGym(app.store, id, app.now()).catch(failed); }}
+            chosen={gymId} onChoose={choosePlace}
             start={gyms.length === 0 && <Button kind="pill" icon="plus" text="Add your gym" style={styles.first} onPress={() => setSheet('gym')} />}
             end={gyms.length > 0 && <IconButton icon="plus" label="Add a gym" onPress={() => setSheet('gym')} />}
           />

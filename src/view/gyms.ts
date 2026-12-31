@@ -49,15 +49,17 @@ export async function placeOf(store: Store, gyms: Gym[]): Promise<string | null>
 /** Says where to set the gym when the owner is at none. */
 export const noGymText = (hasGyms: boolean, why: string): string => `${hasGyms ? 'Choose' : 'Add'} your gym on the first screen to ${why}.`;
 
-/** Sets where the owner is, and makes Home the first time. A workout in progress moves along whole: it was started with the wrong gym, or without one. */
-export function chooseGym(store: Store, gymId: string, now: number): Promise<void> {
+/** Sets where the owner is, and makes Home the first time. A workout in progress moves along whole: it was started with the wrong gym, or without one. Gives whether one moved. */
+export function chooseGym(store: Store, gymId: string, now: number): Promise<boolean> {
   return store.transaction(async (inside) => {
     if (isHome(gymId) && !await inside.get('gyms', gymId)) await inside.put('gyms', HOME);
     await settings(inside).set('gymId', gymId);
     // One left open hours ago was at the gym it says.
     await closeStaleWorkouts(inside, now);
     const open = await inside.openWorkout();
-    if (open) await inside.moveWorkout(open.id, gymId);
+    if (!open || open.gym_id === gymId) return false;
+    await inside.moveWorkout(open.id, gymId);
+    return true;
   });
 }
 
