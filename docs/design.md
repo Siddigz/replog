@@ -53,7 +53,11 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Merged machines | One points at the other, and both count as one | Moving the sets: another phone may still be logging on the old machine, and it can't be undone |
 | Reminders | Weekly goal plus days since the last workout, timed from habits | Fixed gym days: they do not fit weeks that differ |
 | Time at the gym | From arrival to End workout, shown live, and the same afterwards in Stats and earlier workouts | Detecting when you leave: needs background tracking |
-| Widget | One on the Android home screen | Several: the lock screen already shows the rest timer |
+| Widget | One on the Android home screen, which can be made large or small | Several: the lock screen already shows the rest timer |
+| What the widget goes by | A small list of dates that the app hands over, so it is right for weeks without the app | Reading the database: its tables and rules would be there twice. Ready texts such as "2 days": wrong after midnight |
+| Drawing the widget | Android's own views, with the words and plates as pictures | Glance: it brings a second way of making screens into the app, and the font needs pictures there too |
+| Start on the widget | Opens the app and does what its own button does. Each tap counts once | Starting in the background: the rules would be written twice. Without counting: opening the app from the recent ones could start a second workout |
+| The bell of the widget | Asks for the reminder without opening the app, then shows its time. With notifications off it opens the app, which asks for them | Always opening the app: one more screen for a small thing |
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
 | Overlapping saves | One at a time, in a queue | Letting them mix: a double tap could make two machines, and a failed sync could undo a logged set |
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
