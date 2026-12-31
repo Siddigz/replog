@@ -1,5 +1,6 @@
 // Reads a backup of the FitNotes app, copies its workouts and body weights into the database, and takes them back.
 import { isLocalDate, toLocal } from '../core/dates';
+import { canHaveHelp } from '../core/help';
 import { HOME } from '../core/home';
 import { likeness, words } from '../core/likeness';
 import type { Candidate } from '../core/next';
@@ -196,6 +197,9 @@ const HINTS: { name: string; ids: string[]; unsure?: true; leftOut?: true }[] = 
 /** An exercise of the library. Without a `measure` it can stand for any. */
 type Named = Pick<Candidate, 'id' | 'name' | 'common'> & { measure?: Measure };
 
+/** Whether the name says that a machine or a band helps. The weight in FitNotes is then that of the help. */
+export const isAssisted = (name: string): boolean => /\bassist(ed)?\b/i.test(name);
+
 export function matchExercises(data: FitnotesData, library: Named[]): Match[] {
   const all = [...library]
     .sort((a, b) => a.common - b.common)
@@ -206,13 +210,13 @@ export function matchExercises(data: FitnotesData, library: Named[]): Match[] {
     const hint = HINTS.find((one) => likeness(own, words(one.name)) === 1);
     if (hint?.leftOut) return { fitnotesId: id, name, exerciseId: null, sure: true, leftOut: true };
     const known = hint?.ids.find((exerciseId) => named.some((one) => one.id === exerciseId));
-    if (known !== undefined) return { fitnotesId: id, name, exerciseId: known, sure: !hint!.unsure && !notKept };
+    if (known !== undefined) return { fitnotesId: id, name, exerciseId: known, sure: !hint!.unsure && !notKept && !isAssisted(name) };
     let best = { exerciseId: null as string | null, score: 0 };
     for (const candidate of named) {
       const score = likeness(own, candidate.words);
       if (score >= 0.5 && score > best.score) best = { exerciseId: candidate.id, score };
     }
-    return { fitnotesId: id, name, exerciseId: best.exerciseId, sure: best.score === 1 && !notKept };
+    return { fitnotesId: id, name, exerciseId: best.exerciseId, sure: best.score === 1 && !notKept && !isAssisted(name) };
   });
 }
 
@@ -295,12 +299,14 @@ export async function importFitnotes(
 
     const names = new Map<number, string>();
     const measures = new Map<number, Measure>();
+    const assisted = new Set<number>();
     for (const { id, name, measure } of data.exercises) {
       names.set(id, fitting(name));
       measures.set(id, measure);
       const choice = choices.get(id);
       if (choice === undefined) throw new ChoiceError(`No choice for "${name}".`);
       if (choice === 'skip' || choice === 'new') continue;
+      if (isAssisted(name) && canHaveHelp(choice)) assisted.add(id);
       if (!await store.get('exercises', choice)) throw new ChoiceError(`No exercise ${choice}, chosen for "${name}". Choose another.`);
     }
 
@@ -375,10 +381,11 @@ export async function importFitnotes(
     // Sets reordered or added by hand since an earlier import may hold the place of a new one.
     const taken = new Map<string, Set<number>>();
     for (const { workout_id: id, position } of oldSets) taken.set(id, (taken.get(id) ?? new Set()).add(position));
+    const weightOf = ({ exerciseId, weightLb }: FitnotesData['sets'][number]): number => (assisted.has(exerciseId) && weightLb > 0 ? -weightLb : weightLb);
     const isSame = (old: Held, set: FitnotesData['sets'][number]): boolean => {
       const choice = choices.get(set.exerciseId)!;
       return old.deleted === 0 && old.exercise_id === (choice === 'new' ? `fn-ex-${set.exerciseId}` : choice)
-        && old.weight === set.weightLb && old.reps === set.reps && old.seconds === set.seconds;
+        && old.weight === weightOf(set) && old.reps === set.reps && old.seconds === set.seconds;
     };
 
     const counts = { leftOut: new Map<number, number>(), there: 0, onDeletedDay: 0, differing: 0 };
@@ -421,7 +428,7 @@ export async function importFitnotes(
         }
         rows.sets.push({
           id, workout_id: workoutId, exercise_id: exerciseId, machine_id: await machineFor(set.exerciseId, exerciseId),
-          position, weight: set.weightLb, unit: 'lb', reps: set.reps, seconds: set.seconds,
+          position, weight: weightOf(set), unit: 'lb', reps: set.reps, seconds: set.seconds,
           suggested_reps: null, logged_at: noon + position,
         });
       }

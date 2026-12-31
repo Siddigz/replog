@@ -55,6 +55,18 @@ describe('the list', () => {
     expect(one(SEATED).text).toMatch(/^Maybe /);
   });
 
+  it('says that the weights of an assisted one are help, and always lets it be checked', () => {
+    const file: FitnotesData = {
+      exercises: ['Assisted Pull Up', 'Assisted Chin Ups', 'Pull Up'].map((name, i) => ({ id: i + 1, name, measure: 'reps', sets: 1 })),
+      sets: [set(1, 1), { ...set(2, 2), weightLb: 0 }, set(3, 3)], bodyWeights: [],
+    };
+    const rows = (answers = nothingYet, of = library) => reviewOf(file, of, answers, TODAY);
+    expect(rows().map(({ help, isOpen }) => [help, isOpen])).toEqual([['Its weights are imported as help, not as added weight', true], [null, true], [null, false]]);
+    // Also when the name is the same in RepLog, or after another answer.
+    expect(rows(nothingYet, [...library, { id: 'x', name: 'Assisted Pull Up', kind: 'machine', measure: 'reps', common: 1 }])[0]).toMatchObject({ isOpen: true, help: null });
+    expect(rows(answersFrom(nothingYet, rows()[0], { becomes: { to: 'skip' } }))[0].help).toBeNull();
+  });
+
   it('does not say machine twice', () => {
     expect(one(WIGGLE, become(WIGGLE, { to: 'library', exerciseId: 'Machine_Hip_Thrust' })).text).toBe('Hip Thrust Machine, gym');
   });
@@ -131,8 +143,8 @@ describe('what the owner reads after', () => {
     expect(foundText(found)).toBe('1 workout, 6,000 sets');
     expect(removalText(found)).toBe('This removes all 6,000 sets from FitNotes. What you logged in RepLog stays.');
     expect(removalText({ ...found, bodyWeights: 2, changed: 5 }))
-      .toBe('This removes all 6,000 sets and 2 body weights from FitNotes, including 5 sets you changed since. What you logged in RepLog stays.');
-    expect(removalText({ ...found, changed: 1, losesChanges: true })).toBe('This removes all 6,000 sets from FitNotes, including 1 set you changed since. '
+      .toBe('This removes all 6,000 sets and 2 body weights from FitNotes, including sets you changed since. What you logged in RepLog stays.');
+    expect(removalText({ ...found, changed: 1, losesChanges: true })).toBe('This removes all 6,000 sets from FitNotes, including sets you changed since. '
       + 'Names, notes and gyms you gave its exercises and machines go too, unless you logged sets on them. What you logged in RepLog stays.');
     expect(removalText({ ...found, sets: 0, bodyWeights: 1 })).toBe('This removes 1 body weight from FitNotes. What you logged in RepLog stays.');
   });

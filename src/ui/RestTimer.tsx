@@ -8,7 +8,7 @@ export function RestTimer() {
   const isOver = left === 0;
   return (
     <View
-      accessible={!isOver} accessibilityRole="timer" accessibilityLabel={`Rest time left, ${left} seconds`}
+      accessible={!isOver} accessibilityRole="timer" accessibilityLabel={`Rest time left, ${left} ${left === 1 ? 'second' : 'seconds'}`}
       importantForAccessibility={isOver ? 'no-hide-descendants' : 'yes'} style={[styles.rest, isOver && styles.over]}
     >
       <Text kind="title" size={32} lines={1}>{left} s</Text>

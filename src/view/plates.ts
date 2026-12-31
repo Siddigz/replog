@@ -15,6 +15,17 @@ export function discSize(days: number | null): number {
   return DISC_SIZES[days ?? DISC_SIZES.length] ?? LARGEST_DISC;
 }
 
+const NAME = 69;
+const BETWEEN = 4;
+
+/**
+ * How much smaller the five plates have to be so that they do not touch: the widest name and four of the largest plates
+ * share the width of the screen, without its edges.
+ */
+export function discRoom(width: number, textSize: number): number {
+  return Math.min(1, (width - 32 - 4 * BETWEEN - NAME * Math.min(textSize, 1.3)) / 4 / LARGEST_DISC);
+}
+
 interface Look { colour: Colour; ink: string; height: number; width: number }
 
 /** One plate, or one drawn for `times` of the same. */

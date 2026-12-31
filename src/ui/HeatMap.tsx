@@ -27,7 +27,7 @@ export function HeatMap({ weeks, onDay }: HeatMapProps) {
         ))}
       </View>
       <Pressable
-        accessibilityLabel={`Trained on ${trained} days in the last ${weeks.length} weeks`} style={styles.weeks} hitSlop={12} disabled={!onDay}
+        accessibilityLabel={`Trained on ${trained} ${trained === 1 ? 'day' : 'days'} in the last ${weeks.length} weeks`} style={styles.weeks} hitSlop={12} disabled={!onDay}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         onPress={({ nativeEvent: { locationX: x, locationY: y } }) => {
           const date = dayAt(weeks, { x, y }, { width, cell: CELL, gap: GAP });

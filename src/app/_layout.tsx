@@ -1,7 +1,7 @@
 import type { ErrorBoundaryProps } from 'expo-router';
 import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StatusBar } from 'react-native';
+import { StatusBar, StyleSheet, View } from 'react-native';
 import { AppContext, startApp } from '../ui/app';
 import type { App } from '../ui/app';
 import { useArrival } from '../ui/arrival';
@@ -9,6 +9,7 @@ import { PhoneProvider } from '../ui/phone';
 import { AppProblem } from '../ui/Problem';
 import { RestProvider } from '../ui/rest';
 import { Failure, Start } from '../ui/Start';
+import { screens } from '../ui/still';
 import { colours } from '../ui/theme';
 import { useWake } from '../ui/wake';
 
@@ -41,7 +42,9 @@ export default function Layout() {
           <AppProblem value={problem}>
             <RestProvider>
               <PhoneProvider>
-                <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colours.background } }} />
+                <View style={styles.all} {...screens.catcher}>
+                  <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colours.background } }} />
+                </View>
               </PhoneProvider>
             </RestProvider>
           </AppProblem>
@@ -50,3 +53,5 @@ export default function Layout() {
     </>
   );
 }
+
+const styles = StyleSheet.create({ all: { flex: 1, backgroundColor: colours.background } });

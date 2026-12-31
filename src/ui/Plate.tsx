@@ -1,13 +1,14 @@
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import type { Group } from '../core/groups';
-import { GROUP_COLOURS, discSize } from '../view/plates';
+import { GROUP_COLOURS, discRoom, discSize } from '../view/plates';
 import { Press } from './Button';
 import { Text } from './Text';
 import { colours } from './theme';
 
 /** A gym plate with the days a group has rested, larger for longer. Null means never trained. Five fill a row. */
 export function Plate({ group, days, onPress }: { group: Group; days: number | null; onPress(): void }) {
-  const size = discSize(days);
+  const { width, fontScale } = useWindowDimensions();
+  const size = Math.floor(discSize(days) * discRoom(width, fontScale));
   const colour = colours[GROUP_COLOURS[group]];
   const rested = days === null ? 'not trained yet' : days === 1 ? '1 day rested' : `${days} days rested`;
   return (
