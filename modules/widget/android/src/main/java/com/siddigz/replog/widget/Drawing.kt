@@ -75,7 +75,7 @@ class Drawing(private val ctx: Context) {
   }
 
   private fun large(state: State, width: Float, height: Float) {
-    val head = head(state, width - 2 * EDGE + 4)
+    val head = head(state, width - EDGE - 14)
     val room = height - EDGE - head.height - HEAD_TO_BAR - ABOVE_BUTTONS
     if (state.count == null) return head.draw(EDGE, (height + EDGE - ABOVE_BUTTONS) / 2)
     if (room < LOWEST_PLATE) return low(state, width, height)
