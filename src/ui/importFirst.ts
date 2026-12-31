@@ -1,6 +1,6 @@
 // All that the online backup has to know about the import from another app.
 import { readImported } from '../data/fitnotes';
-import { hasAnswers } from '../view/review';
+import { hasAnswers, readProgress } from '../view/review';
 import { useApp } from './app';
 import { useLive } from './live';
 
@@ -9,8 +9,9 @@ export function useImportFirst(): string | null {
   const { db } = useApp();
   return useLive(async () => {
     const imported = await readImported(db);
-    if (imported) return imported.isSent ? null : 'Look through your import first. Once the backup is on, it can’t be taken back.';
-    return await hasAnswers(db) ? 'Finish your import first and look through it. Once the backup is on, it can’t be taken back.' : null;
+    if (imported?.isSent) return null;
+    if (imported && !(await readProgress(db))?.left) return 'Look through your import first. Once the backup is on, it can’t be taken back.';
+    return imported || await hasAnswers(db) ? 'Finish your import first and look through it. Once the backup is on, it can’t be taken back.' : null;
   }).value;
 }
 

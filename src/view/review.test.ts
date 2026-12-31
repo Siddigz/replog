@@ -36,7 +36,7 @@ const become = (id: number, becomes: Reviewed['becomes'], answers: Answers = not
 const allAnswered = (): Answers => {
   let answers = become(SEATED, { to: 'library', exerciseId: 'Machine_Seated_Row' });
   answers = become(WIGGLE, { to: 'skip' }, answers);
-  return { ...answers, othersRight: true };
+  return answers;
 };
 
 describe('the list', () => {
@@ -178,7 +178,7 @@ describe('what the owner reads after', () => {
 
 describe('what blocks the import', () => {
   it('an unsure match blocks the import until answered', async () => {
-    const almost = { ...become(WIGGLE, { to: 'skip' }), othersRight: true };
+    const almost = become(WIGGLE, { to: 'skip' });
     expect(blockedBy(review(almost), almost, data)).toBe('1 still to check');
     await expect(importReviewed(test.db, data, library, almost, 'UTC')).rejects.toThrow('1 still to check');
     expect(await test.store.list('sets')).toEqual([]);
@@ -188,16 +188,15 @@ describe('what blocks the import', () => {
     expect((await importReviewed(test.db, data, library, done, 'UTC')).sets).toBe(4);
   });
 
-  it('so does one without a match, and the others until they were looked at', () => {
+  it('so does one without a match', () => {
     expect(blockedBy(review(), nothingYet, data)).toBe('2 still to check');
-    expect(blockedBy(review({ ...allAnswered(), othersRight: false }), { ...allAnswered(), othersRight: false }, data)).toBe('Look through the others and tap “Looks right”');
     expect(blockedBy(review(allAnswered()), allAnswered(), data)).toBeNull();
   });
 
   it('so does a file that does not say what its weights are in, until it is chosen', async () => {
     const strong: FitnotesData = { ...data, from: 'strong', asksUnit: true };
     // Only of FitNotes is it known that this one is to be left out.
-    const answers = { ...allAnswered(), becomes: { ...allAnswered().becomes, ...become(FOREARM, { to: 'skip' }).becomes }, othersRight: true };
+    const answers = { ...allAnswered(), becomes: { ...allAnswered().becomes, ...become(FOREARM, { to: 'skip' }).becomes } };
     expect(blockedBy(reviewOf(strong, library, answers, TODAY), answers, strong)).toBe('Choose lb or kg at the top');
     await expect(importReviewed(test.db, strong, library, answers, 'UTC')).rejects.toThrow('Choose lb or kg');
     const chosen = { ...answers, unit: 'kg' as const };
@@ -233,7 +232,7 @@ describe('importReviewed', () => {
     await store.put('gyms', { id: 'gymA', name: 'Gym A' });
     const pushUps: FitnotesData = { exercises: [data.exercises[4]], sets: [set(6, PUSH)], bodyWeights: [] };
     const now = at('2026-03-05 18:00');
-    const bring = async () => importReviewed(db, pushUps, await readLibrary(store), { ...nothingYet, othersRight: true }, 'UTC');
+    const bring = async () => importReviewed(db, pushUps, await readLibrary(store), nothingYet, 'UTC');
     const suggested = async (gymId: string) => {
       const workoutId = await store.put('workouts', { gym_id: gymId, date: '2026-03-05', started_at: now });
       const { next } = (await readWorkout(store, workoutId, now, ZONE))!;
@@ -298,11 +297,10 @@ describe('the answers', () => {
     expect(await readAnswers(test.db, other)).toEqual(nothingYet);
   });
 
-  it('stay for the exercises that a newer backup still has, whose others have to be looked at again', async () => {
+  it('stay for the exercises that a newer backup still has', async () => {
     await saveAnswers(test.db, data, allAnswered());
     const newer = { ...data, exercises: [...data.exercises, { id: 9, name: 'Crunch', measure: 'reps' as const, sets: 1 }], sets: [...data.sets, set(9, 9)] };
     const answers = await readAnswers(test.db, newer);
-    expect(answers.othersRight).toBe(false);
     expect(reviewOf(newer, library, answers, TODAY).filter(({ isOpen }) => isOpen)).toEqual([]);
   });
 
@@ -317,7 +315,6 @@ describe('the answers', () => {
       home: { '1|Seated Dumbbell Press|reps': true }, othersRight: true, seen: names.map((name, i) => `${i + 1}|${name}|reps`),
     })]);
     const answers = await readAnswers(test.db, file);
-    expect(answers.othersRight).toBe(true);
     expect(reviewOf(file, library, answers, TODAY).map(({ becomes, home, isOpen }) => [becomes?.to === 'library' && becomes.exerciseId, home, isOpen])).toEqual([
       ['Dumbbell_Bench_Press', true, false], ['Machine_Triceps_Extension', false, false], ['Leg_Press', false, false], ['Front_Barbell_Squat', false, true],
     ]);

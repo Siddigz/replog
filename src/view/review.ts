@@ -1,12 +1,12 @@
-// Looking through the exercises of a file of another app before it is imported. Nothing here changes a workout until
-// `importReviewed`.
+// Looking through the exercises of a file of another app, and importing them one at a time or all that are left. Which of
+// them are imported is read from the rows themselves, and those say then what an exercise became.
 import { canHaveHelp } from '../core/help';
 import { likeness, words } from '../core/likeness';
 import { bothNames, byName } from '../core/names';
 import type { Kind, LocalDate, Measure, Unit } from '../core/types';
 import type { Db } from '../data/db';
-import { importFitnotes, isAssisted, matchExercises } from '../data/fitnotes';
-import type { FitnotesData, Found, Imported, ImportResult, NotKept, OwnExercise } from '../data/fitnotes';
+import { WEIGHTS, importFitnotes, isAssisted, matchExercises, readHere, removeFitnotes } from '../data/fitnotes';
+import type { FitnotesData, Found, Here, HereOf, Imported, ImportResult, NotKept, OwnExercise } from '../data/fitnotes';
 import { usesMachines } from '../data/store';
 import { checkClock, inUnit } from '../data/workoutCsv';
 import type { Store } from '../data/store';
@@ -23,21 +23,28 @@ export type Becomes = { to: 'library'; exerciseId: string } | { to: 'own' } & Ow
 export interface Answers {
   becomes: Record<string, Becomes>;
   home: Record<string, boolean>;
-  /** "Looks right", for all that did not have to be checked. */
-  othersRight: boolean;
   /** What the weights are in, for a file that does not say so. */
   unit?: Unit;
 }
-export const nothingYet: Answers = { becomes: {}, home: {}, othersRight: false };
+export const nothingYet: Answers = { becomes: {}, home: {} };
 
-/** One exercise of the file, as it stands now. */
+/** Said of one that becomes nothing. */
+const MISSING = { new: 'Not found in RepLog', some: 'Its exercise was deleted in RepLog', imported: 'Its exercise was deleted in RepLog', nothing: 'Nothing to import' };
+
+/** One exercise of the file, or its body weights, as it stands now. */
 export interface Reviewed {
-  id: number;
+  id: number | typeof WEIGHTS;
   key: string;
   /** In the file. */
   name: string;
   /** What it is called in RepLog, such as "Leg Press", with "Maybe" for a guess. The name in the file when it is nothing there. */
   title: string;
+  /** The same without "Maybe". */
+  called: string;
+  /** With `some`, a newer file has more than was imported. `nothing` is for one without anything that can be imported. */
+  state: 'new' | 'some' | 'imported' | 'nothing';
+  /** The id of the row by which to tell later whether it is imported, or null. */
+  last: string | null;
   /** The name in RepLog that was guessed. The list goes by it, so that no answer moves a row. */
   sortName: string;
   measure: Measure;
@@ -55,7 +62,7 @@ export interface Reviewed {
   help: string | null;
   /** What to show a picture of, or null for nothing. */
   pictured: { exerciseId: string } | { kind: Kind } | null;
-  /** It had to be checked, also after it was. */
+  /** It had to be checked, also after it was answered. Not once it is imported. */
   isUnsure: boolean;
   /** It still has to be answered. */
   isOpen: boolean;
@@ -79,7 +86,18 @@ function notKeptText({ sets, distances }: NotKept, measure: Measure): string {
   return distances > 0 ? `${lost}, nor the distance of ${setsText(distances)}` : lost;
 }
 
-export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers: Answers, today: LocalDate): Reviewed[] {
+const stateOf = (here: Here | undefined): Reviewed['state'] => {
+  if (!here || (here.fresh > 0 && here.there === 0)) return 'new';
+  if (here.fresh > 0) return 'some';
+  return here.there > 0 ? 'imported' : 'nothing';
+};
+
+const isHome = (exercise: FitnotesExercise, answers: Answers): boolean => answers.home[keyOf(exercise)] ?? exercise.home ?? false;
+const homeOf = (data: FitnotesData, answers: Answers): Set<number> =>
+  new Set(data.exercises.filter((exercise) => isHome(exercise, answers)).map(({ id }) => id));
+
+/** The exercises. `here` is what was imported of them. */
+export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers: Answers, today: LocalDate, here?: HereOf): Reviewed[] {
   const byId = new Map(library.map((exercise) => [exercise.id, exercise]));
   const matches = new Map(matchExercises(data, library).map((match) => [match.fitnotesId, match]));
   const last = new Map<number, LocalDate>();
@@ -90,22 +108,27 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
     const key = keyOf(exercise);
     const match = matches.get(exercise.id)!;
     const guess: Becomes | null = match.leftOut ? { to: 'skip' } : match.exerciseId === null ? null : { to: 'library', exerciseId: match.exerciseId };
-    const said = answers.becomes[key] as Becomes | undefined;
+    const own = here?.exercises.get(exercise.id);
+    const state = stateOf(own);
+    const isOver = state === 'imported' || state === 'nothing';
+    // Once some of it is here, that says what it became, unless that exercise was deleted.
+    const onNow: Becomes | null = own?.exerciseId && byId.has(own.exerciseId) ? { to: 'library', exerciseId: own.exerciseId } : null;
+    const said = onNow ?? (isOver ? undefined : answers.becomes[key] as Becomes | undefined);
     // One that was deleted since is no answer any more.
     const isGone = said?.to === 'library' && !byId.has(said.exerciseId);
-    const becomes = said && !isGone ? said : guess;
-    const isUnsure = !match.sure || isGone;
+    const becomes = said && !isGone ? said : isOver ? null : guess;
+    const isUnsure = !isOver && onNow === null && (!match.sure || isGone || state === 'some');
     const kind = becomes?.to === 'library' ? byId.get(becomes.exerciseId)!.kind : becomes?.to === 'own' ? becomes.kind : null;
     const onMachine = kind !== null && usesMachines(kind);
-    const home = answers.home[key] ?? exercise.home ?? false;
+    const home = isHome(exercise, answers);
     const isOpen = isUnsure && (!said || isGone);
     const isHelp = becomes?.to === 'library' && canHaveHelp(becomes.exerciseId) && isAssisted(exercise.name) && weighted.has(exercise.id);
     return {
-      id: exercise.id, key, name: exercise.name, measure: exercise.measure, sets: exercise.sets, becomes,
+      id: exercise.id, key, state, last: own?.last ?? null, name: exercise.name, measure: exercise.measure, sets: exercise.sets, becomes,
       sortName: guess?.to === 'library' ? byId.get(guess.exerciseId)!.name : exercise.name, home, isUnsure, isOpen, onMachine, kind,
       hasSets: exercise.sets > (exercise.notKept?.sets ?? 0), notKept: exercise.notKept ? notKeptText(exercise.notKept, exercise.measure) : null,
       help: isHelp ? 'Its weights are imported as help, not as added weight' : null,
-      detail: `${setsText(exercise.sets)}, last on ${dateText(last.get(exercise.id)!, today)}`,
+      detail: `${setsText(exercise.sets)}${state === 'some' ? `, ${own!.fresh.toLocaleString('en-US')} of them new` : ''}, last on ${dateText(last.get(exercise.id)!, today)}`,
       pictured: becomes?.to === 'library' ? { exerciseId: becomes.exerciseId } : becomes?.to === 'own' ? { kind: becomes.kind } : null,
     };
   });
@@ -114,13 +137,13 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
   const atGym = new Set(all.flatMap(({ becomes, home, hasSets }) => (becomes?.to === 'library' && !home && hasSets ? [becomes.exerciseId] : [])));
   const rows = all.map(({ kind, hasSets, ...row }) => {
     const { becomes, isOpen, onMachine } = row;
-    if (becomes === null || becomes.to === 'skip') return { ...row, title: row.name, text: becomes ? 'Left out' : 'Not found in RepLog' };
+    if (becomes === null || becomes.to === 'skip') return { ...row, title: row.name, called: row.name, text: becomes ? 'Left out' : MISSING[row.state] };
     const called = becomes.to === 'library' ? byId.get(becomes.exerciseId)!.name : becomes.name;
     const kindWord = onMachine ? kindText(kind!).toLowerCase() : '';
     const isAtHome = row.home && !(becomes.to === 'library' && atGym.has(becomes.exerciseId));
     const place = [...(called.toLowerCase().includes(kindWord) ? [] : [kindWord]), isAtHome ? 'home' : 'gym'];
     return {
-      ...row, title: `${isOpen ? 'Maybe ' : ''}${called}`, text: capital([...(becomes.to === 'own' ? ['your own'] : []), ...place].join(', ')),
+      ...row, called, title: `${isOpen ? 'Maybe ' : ''}${called}`, text: capital([...(becomes.to === 'own' ? ['your own'] : []), ...place].join(', ')),
       detail: called === row.name ? row.detail : `${row.name} in your file, ${row.detail}`,
     };
   });
@@ -135,17 +158,48 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
   return rows.map((row) => ({ ...row, sameAs: (same.get(sharedBy(row) ?? '') ?? []).filter((name) => name !== row.name) }));
 }
 
+/** The body weights of the file, like an exercise, or null when it has none that can be imported. */
+function weightsOf({ bodyWeights }: FitnotesData, today: LocalDate, { weights }: HereOf): Reviewed | null {
+  const state = stateOf(weights);
+  if (state === 'nothing') return null;
+  const last = bodyWeights.reduce((latest, { date }) => (date > latest ? date : latest), '');
+  const name = 'Body weights';
+  return {
+    id: WEIGHTS, key: WEIGHTS, state, last: weights.last, name, title: name, called: name, sortName: name, measure: 'reps', sets: 0,
+    detail: `${bodyWeights.length.toLocaleString('en-US')} in your file${state === 'some' ? `, ${weights.fresh.toLocaleString('en-US')} of them new` : ''}, last on ${dateText(last, today)}`,
+    becomes: null, home: false, text: '', notKept: null, help: null, pictured: null, isUnsure: false, isOpen: false, onMachine: false, sameAs: [],
+  };
+}
+
+/** All of a file: its exercises, and its body weights. */
+export function listOf(data: FitnotesData, library: LibraryExercise[], answers: Answers, today: LocalDate, here: HereOf): Reviewed[] {
+  const weights = weightsOf(data, today, here);
+  return [...reviewOf(data, library, answers, today, here), ...(weights ? [weights] : [])];
+}
+
+/** Whether "Import the rest" brings it, once it is answered. */
+export const isLeft = ({ state, becomes }: Pick<Reviewed, 'state' | 'becomes'>): boolean => (state === 'new' || state === 'some') && becomes?.to !== 'skip';
+
+/** Such as "3 of 40 imported". `some` are those of which a newer file has more. */
+export function progressText({ imported, some = 0, total }: { imported: number; some?: number; total: number }): string {
+  if (imported + some === 0) return 'Nothing imported yet';
+  return `${imported} of ${total} imported${some > 0 ? `, ${some} with something new` : ''}`;
+}
+export const progressOf = (rows: Reviewed[]): { imported: number; some: number; total: number } => ({
+  imported: rows.filter(({ state }) => state === 'imported').length, some: rows.filter(({ state }) => state === 'some').length, total: rows.length,
+});
+
 /**
  * Those with the most sets first. Those to check stay in their part when they were answered, so that no row moves under the
  * finger.
  */
 export function partsOf(rows: Reviewed[]): { heading: string; rows: Reviewed[] }[] {
   rows = [...rows].sort((a, b) => b.sets - a.sets || byName(a.sortName, b.sortName));
-  const isOut = ({ becomes }: Reviewed): boolean => becomes?.to === 'skip';
   return [
     { heading: 'Please check', rows: rows.filter(({ isUnsure }) => isUnsure) },
-    { heading: 'These look right', rows: rows.filter((row) => !row.isUnsure && !isOut(row)) },
-    { heading: 'Left out', rows: rows.filter((row) => !row.isUnsure && isOut(row)) },
+    { heading: 'These look right', rows: rows.filter((row) => !row.isUnsure && isLeft(row)) },
+    { heading: 'Left out', rows: rows.filter((row) => !row.isUnsure && !isLeft(row) && row.state !== 'imported') },
+    { heading: 'Imported', rows: rows.filter(({ state }) => state === 'imported') },
   ].filter((part) => part.rows.length > 0);
 }
 
@@ -162,22 +216,32 @@ export const answerRight = (answers: Answers, row: Reviewed): Answers => answers
 export const notKeptOf = ({ from, notRead = [] }: FitnotesData): string | null => (from === undefined ? null
   : `Notes, effort, supersets and times of day are not kept.${notRead.length > 0 ? ` RepLog does not know these columns and leaves them out: ${notRead.join(', ')}.` : ''}`);
 
-/** What has to be done before the import, or null when nothing has. */
-export function blockedBy(rows: Reviewed[], { othersRight, unit }: Pick<Answers, 'othersRight' | 'unit'>, { asksUnit }: Pick<FitnotesData, 'asksUnit'>): string | null {
-  if (asksUnit && !unit) return 'Choose lb or kg at the top';
+/** What has to be chosen before anything is imported, or null. */
+export const unitMissing = ({ unit }: Pick<Answers, 'unit'>, { asksUnit }: Pick<FitnotesData, 'asksUnit'>): string | null =>
+  (asksUnit && !unit ? 'Choose lb or kg at the top' : null);
+
+/** What has to be done before the rest is imported, or null when nothing has. */
+export function blockedBy(rows: Reviewed[], answers: Pick<Answers, 'unit'>, data: Pick<FitnotesData, 'asksUnit'>): string | null {
   const open = rows.filter(({ isOpen }) => isOpen).length;
-  if (open > 0) return `${open} still to check`;
-  return othersRight || rows.every(({ isUnsure }) => isUnsure) ? null : 'Look through the others and tap “Looks right”';
+  return unitMissing(answers, data) ?? (open > 0 ? `${open} still to check` : null);
 }
+
+/** What the weights were taken for in what is imported holds for the others too. */
+export const withUnit = (answers: Answers, { asksUnit }: Pick<FitnotesData, 'asksUnit'>, { unit }: Pick<HereOf, 'unit'>): Answers =>
+  (asksUnit && unit ? { ...answers, unit } : answers);
 
 export interface ReviewResult extends Omit<ImportResult, 'leftOut'> { leftOut: { name: string; sets: number }[] }
 
-/** The first and only step that saves anything. */
-export async function importReviewed(
-  db: Db, data: FitnotesData, library: LibraryExercise[], answers: Answers, timeZone: string, onShare?: (share: number) => void,
-): Promise<ReviewResult> {
-  const rows = reviewOf(data, library, answers, '');
-  const blocked = blockedBy(rows, answers, data);
+/** Imports one, or with null all that are left. */
+async function bring(
+  db: Db, data: FitnotesData, library: LibraryExercise[], said: Answers, timeZone: string, only: Reviewed['id'] | null, onShare?: (share: number) => void,
+): Promise<ImportResult> {
+  const here = await readHere(db, data);
+  const answers = withUnit(said, data, here);
+  const rows = reviewOf(data, library, answers, '', here);
+  const isAsked = (id: Reviewed['id']): boolean => only === null || only === id;
+  const isUnanswered = only !== null && rows.some(({ id, becomes }) => id === only && (becomes === null || becomes.to === 'skip'));
+  const blocked = only === null ? blockedBy(rows, answers, data) : unitMissing(answers, data) ?? (isUnanswered ? 'Choose an exercise for it first' : null);
   if (blocked !== null) throw new Refused(blocked);
 
   // Again, since something can have been restored after the file was opened.
@@ -186,12 +250,42 @@ export async function importReviewed(
   const choices = new Map<number, string>();
   const own = new Map<number, OwnExercise>();
   for (const { id, becomes } of rows) {
+    if (id === WEIGHTS) continue;
     if (becomes?.to === 'own') own.set(id, becomes);
-    choices.set(id, becomes?.to === 'library' ? becomes.exerciseId : becomes?.to === 'own' ? 'new' : 'skip');
+    choices.set(id, !isAsked(id) || !becomes || becomes.to === 'skip' ? 'skip' : becomes.to === 'library' ? becomes.exerciseId : 'new');
   }
-  const home = new Set(rows.filter((row) => row.home).map(({ id }) => id));
-  const { leftOut, ...result } = await importFitnotes(db, data.asksUnit ? inUnit(data, answers.unit!) : data, choices, timeZone, { own, home, onShare });
+  const file = data.asksUnit ? inUnit(data, answers.unit!) : data;
+  return importFitnotes(
+    db, isAsked(WEIGHTS) ? file : { ...file, bodyWeights: [] }, choices, timeZone, { own, home: homeOf(data, answers), onShare });
+}
+
+/** Imports all that are left. */
+export async function importReviewed(
+  db: Db, data: FitnotesData, library: LibraryExercise[], answers: Answers, timeZone: string, onShare?: (share: number) => void,
+): Promise<ReviewResult> {
+  const { leftOut, ...result } = await bring(db, data, library, answers, timeZone, null, onShare);
   return { ...result, leftOut: data.exercises.flatMap(({ id, name }) => (leftOut.has(id) ? [{ name, sets: leftOut.get(id)! }] : [])) };
+}
+
+/** Imports one, as it is answered or guessed. */
+export async function importOne(
+  db: Db, data: FitnotesData, library: LibraryExercise[], answers: Answers, id: Reviewed['id'], timeZone: string,
+): Promise<Imported> {
+  const { workouts, sets, bodyWeights } = await bring(db, data, library, answers, timeZone, id);
+  return { workouts, sets, bodyWeights };
+}
+
+/** Such as "Barbell Bench Press: 60 sets imported". */
+export const importedText = ({ called, id }: Pick<Reviewed, 'called' | 'id'>, { sets, bodyWeights }: Imported): string =>
+  (id === WEIGHTS ? `${count(bodyWeights, 'body weight')} imported` : `${called}: ${setsText(sets)} imported`);
+
+export const takeBack = (db: Db, data: FitnotesData, answers: Answers, id: Reviewed['id']): Promise<void> =>
+  removeFitnotes(db, { data, only: id, home: homeOf(data, answers) });
+
+/** For one that was taken back, so that it is answered anew. */
+export function withoutAnswer(answers: Answers, { key }: Pick<Reviewed, 'key'>): Answers {
+  const without = <T>(of: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(of).filter(([one]) => one !== key));
+  return { ...answers, becomes: without(answers.becomes), home: without(answers.home) };
 }
 
 /** Every set of the file is in one of the numbers. */
@@ -231,12 +325,9 @@ export function removalText({ sets, bodyWeights, changed, losesChanges }: Found)
 // Kept on this phone only, so that they are there again after Android closed the app, or for another import later.
 const KEYS = { fitnotes: 'fitnotes', strong: 'import_strong', hevy: 'import_hevy' };
 const keyFor = ({ from }: Pick<FitnotesData, 'from'>): string => KEYS[from ?? 'fitnotes'];
-interface Saved extends Answers { seen: string[] }
 
-export async function saveAnswers(db: Db, data: FitnotesData, answers: Answers): Promise<void> {
-  const saved: Saved = { ...answers, seen: data.exercises.map(keyOf) };
-  await db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [keyFor(data), JSON.stringify(saved)]);
-}
+export const saveAnswers = (db: Db, data: FitnotesData, answers: Answers): Promise<void> =>
+  db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [keyFor(data), JSON.stringify(answers)]);
 
 export const hasAnswers = async (db: Db): Promise<boolean> =>
   (await db.all('SELECT 1 FROM local WHERE key IN (?, ?, ?)', Object.values(KEYS))).length > 0;
@@ -245,13 +336,65 @@ export async function readAnswers(db: Db, data: FitnotesData): Promise<Answers> 
   const [row] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [keyFor(data)]);
   if (!row) return nothingYet;
   try {
-    const { becomes, home, othersRight, seen, unit } = JSON.parse(row.value) as Saved;
-    const keys = data.exercises.map(keyOf);
-    const own = <T>(of: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(of).filter(([key]) => keys.includes(key)));
-    return { becomes: own(becomes), home: own(home), othersRight: othersRight && keys.every((key) => seen.includes(key)), ...(unit && { unit }) };
+    // Version 3 also kept whether the others were looked through, which nothing asks any more.
+    const { becomes, home, unit } = JSON.parse(row.value) as Answers;
+    const keys = new Set(data.exercises.map(keyOf));
+    const own = <T>(of: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(of).filter(([key]) => keys.has(key)));
+    return { becomes: own(becomes), home: own(home), ...(unit && { unit }) };
   } catch {
     return nothingYet;
   }
+}
+
+// For Settings, which does not have the file: the rows by which to tell what is imported. So it is right also after an import
+// was removed there.
+const PROGRESS = 'import_progress';
+/** `rest` are those that "Import the rest" brings or brought. */
+interface Progress { total: number; rest: string[] }
+
+/** Forgets the answers, and takes back all that came from files of this app. */
+export const startOver = (db: Db, data: FitnotesData): Promise<void> => db.transaction(async (tx) => {
+  await removeFitnotes(tx, { data });
+  await tx.run('DELETE FROM local WHERE key IN (?, ?)', [keyFor(data), PROGRESS]);
+});
+
+export const startOverText = (found: Found | null): string =>
+  `This forgets your answers. ${found ? removalText(found) : 'Nothing is imported yet, so nothing else changes.'}`;
+
+/** Whether anything was answered or imported, so that there is something to start over. */
+export const hasBegun = (rows: Reviewed[], { becomes, home, unit }: Answers): boolean =>
+  unit !== undefined || Object.keys(becomes).length + Object.keys(home).length > 0 || rows.some(({ state }) => state === 'imported' || state === 'some');
+
+/** Once something was begun. Writes only what is new, since every write makes the screens read again. */
+export async function saveProgress(db: Db, data: FitnotesData, library: LibraryExercise[], answers: Answers): Promise<void> {
+  const rows = listOf(data, library, answers, '', await readHere(db, data));
+  if (!hasBegun(rows, answers)) return;
+  const progress: Progress = { total: rows.length, rest: rows.flatMap((row) => (row.last !== null && (isLeft(row) || row.state === 'imported') ? [row.last] : [])) };
+  const value = JSON.stringify(progress);
+  const [held] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [PROGRESS]);
+  if (held?.value !== value) await db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [PROGRESS, value]);
+}
+
+/** How far the last file is, or null when none was begun with this version. */
+export async function readProgress(db: Db): Promise<{ imported: number; total: number; left: number } | null> {
+  const [row] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [PROGRESS]);
+  if (!row) return null;
+  const { total, rest } = JSON.parse(row.value) as Progress;
+  const ids = JSON.stringify(rest);
+  const { length: imported } = await db.all(
+    `SELECT id FROM sets WHERE id IN (SELECT value FROM json_each(?))
+     UNION ALL SELECT id FROM body_weights WHERE id IN (SELECT value FROM json_each(?))`, [ids, ids]);
+  return { imported, total, left: rest.length - imported };
+}
+
+/** What Settings says of an import that is not finished while its file is not open, or null. */
+export async function goOnText(db: Db, isAnyImported: boolean): Promise<string | null> {
+  const progress = await readProgress(db);
+  if (!progress) return !isAnyImported && await hasAnswers(db) ? 'Choose the same file again to go on. Your answers are kept.' : null;
+  if (progress.left === 0) return null;
+  // A newer file can have something new of each. Then some of it is there, though nothing is whole.
+  const far = progress.imported > 0 || !isAnyImported ? `${progressText(progress)}. ` : '';
+  return `${far}Choose the same file again to go on.`;
 }
 
 /** What an exercise can become, those with a name most like its own first. */

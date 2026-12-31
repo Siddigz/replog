@@ -17,7 +17,7 @@ export const SHEETS = [
   'body weight', 'day type', 'delete exercise', 'delete gym', 'delete machine', 'deleted machines', 'earlier weights', 'edit set', 'empty weight',
   'exercise choice', 'exercise kind', 'exercise name', 'exercise settings', 'exercise settings unread', 'export', 'gym place', 'gym settings', 'hide', 'join machine',
   'join machines', 'join unread', 'make key', 'not imported', 'notifications', 'old machine', 'own exercise', 'picture', 'pieces', 'remove import',
-  'remove workout', 'rest', 'restore', 'review', 'same machine', 'updates', 'which machine',
+  'remove workout', 'rest', 'restore', 'review', 'same machine', 'start over', 'updates', 'which machine',
 ] as const;
 export type SheetName = typeof SHEETS[number];
 

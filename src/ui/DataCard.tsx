@@ -9,7 +9,7 @@ import type { Preview } from '../data/transfer';
 import { checkClock, readWorkoutCsv } from '../data/workoutCsv';
 import { readChosen, shareFile, writeExport } from '../device/files';
 import { exportName, lastExportText, noteExport, previewLines } from '../view/files';
-import { foundText, hasAnswers, removalText } from '../view/review';
+import { foundText, goOnText, progressText, readProgress, removalText } from '../view/review';
 import { useApp } from './app';
 import { BackupRow } from './BackupRow';
 import { Button } from './Button';
@@ -33,7 +33,8 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
   const review = useReview();
   const { value: imported } = useLive(() => readImported(app.db));
   const { value: lastExport } = useLive(() => lastExportText(app.db, app.now(), app.timeZone));
-  const { value: isHalfDone } = useLive(async () => !await readImported(app.db) && hasAnswers(app.db));
+  const { value: goOn } = useLive(async () => goOnText(app.db, await readImported(app.db) !== null));
+  const { value: progress } = useLive(() => readProgress(app.db));
   const [sheet, setSheet] = useState<'export' | 'restore' | 'remove' | 'refused' | null>(null);
   // These stay while their sheet closes.
   const [restore, setRestore] = useState<{ text: string; preview: Preview } | null>(null);
@@ -119,10 +120,15 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
         <Row title="Export" detail={lastExport ?? undefined} value={busy === 'export' ? 'Working' : undefined} onPress={() => open('export')} />
         <Row
           title="Import a file" value={busy === 'import' ? 'Reading' : undefined}
-          detail={isHalfDone && !review ? 'Choose the same file again to go on. Your answers are kept.' : 'From RepLog or another workout app'}
+          detail={(!review && goOn) || 'From RepLog or another workout app'}
           onPress={() => { void choose(); }}
         />
-        {review && <Row title={review.result ? 'See what was imported' : 'Go on with the import'} onPress={() => { void go('/import'); }} />}
+        {review && (
+          <Row
+            title={review.result ? 'See what was imported' : 'Go on with the import'}
+            detail={!review.result && progress ? progressText(progress) : undefined} onPress={() => { void go('/import'); }}
+          />
+        )}
         {imported && <Row title="Remove the import" detail={foundText(imported)} onPress={() => open('remove')} />}
         <BackupRow />
       </RowCard>

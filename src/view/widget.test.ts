@@ -229,7 +229,7 @@ it('is sent once for an import, and once when that is removed', async () => {
     sets: ['2026-03-02', '2026-03-04'].map((date, i) => ({ id: i + 1, exerciseId: 1, date, weightLb: 100, reps: 8, seconds: null })),
     bodyWeights: [{ id: 1, date: '2026-03-02', time: '07:15:00', value: 150, unit: 'lb' }],
   };
-  await importReviewed(told, data, await readLibrary(store), { ...nothingYet, othersRight: true }, ZONE);
+  await importReviewed(told, data, await readLibrary(store), nothingYet, ZONE);
   await expect.poll(() => sent.map(({ days }) => days)).toEqual([['2026-03-02', '2026-03-04']]);
   await removeFitnotes(told);
   await expect.poll(() => sent.map(({ days }) => days)).toEqual([['2026-03-02', '2026-03-04'], []]);

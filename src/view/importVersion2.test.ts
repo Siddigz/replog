@@ -34,13 +34,13 @@ it('goes on with the answers', async () => {
       [KEYS[0]]: { to: 'library', exerciseId: 'Leg_Press' }, [KEYS[1]]: { to: 'library', exerciseId: 'Pullups' },
       [KEYS[3]]: { to: 'own', name: 'My Wiggle', kind: 'machine', muscles: ['chest'] },
     },
-    home: {}, othersRight: true,
+    home: {},
   });
   const rows = reviewOf(file, await readLibrary(test.store), read, '2026-12-31');
   expect(rows.map(({ key }) => key)).toEqual(KEYS);
   expect(rows.map(({ title }) => title)).toEqual(['Leg Press', 'Pull-Up', 'Push-Up', 'My Wiggle', 'Forearm Pull-ups']);
   await saveAnswers(test.db, file, read);
-  expect(await saved()).toEqual([{ value: answers }]);
+  expect(await readAnswers(test.db, file)).toEqual(read);
 });
 
 it('knows every row when the same file is imported again', async () => {
@@ -68,7 +68,7 @@ it('is removed whole', async () => {
 
 it('keeps its answers and rows when a file of another app comes too', async () => {
   const strong: FitnotesData = { ...file, from: 'strong', asksUnit: true, bodyWeights: [] };
-  expect(await readAnswers(test.db, strong)).toEqual({ becomes: {}, home: {}, othersRight: false });
+  expect(await readAnswers(test.db, strong)).toEqual({ becomes: {}, home: {} });
   const answered = await readAnswers(test.db, file);
   const chosen = { ...answered, becomes: { ...answered.becomes, [KEYS[4]]: { to: 'skip' as const } }, unit: 'kg' as const };
   await saveAnswers(test.db, strong, chosen);

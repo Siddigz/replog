@@ -1,73 +1,106 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { answerRight, answersFrom, searchLibrary } from '../view/review';
+import { WEIGHTS } from '../data/fitnotes';
+import type { Found } from '../data/fitnotes';
+import { answersFrom, removalText, searchLibrary } from '../view/review';
 import type { Answers, LibraryExercise, Reviewed } from '../view/review';
 import { Button } from './Button';
 import { Choices } from './Choices';
 import { ExerciseRow } from './ExerciseRow';
 import { NewExerciseSheet } from './NewExerciseSheet';
+import { useOnce } from './once';
 import { Search } from './Search';
 import { Sheet } from './Sheet';
 import { useStill } from './still';
 import { Text } from './Text';
 
 interface ReviewSheetProps {
-  /** It stays while the sheet closes. */
   row: Reviewed | null;
+  /** What is imported of it, or null when that is nothing or not known yet. */
+  found: Found | null;
+  /** What has to be done before it can be imported, or null. */
+  blocked: string | null;
+  /** What to say when it cannot be taken back after, or null. */
+  stays: string | null;
   library: LibraryExercise[];
   open: boolean;
   onClose(): void;
   onAnswer(change: (answers: Answers) => Answers): void;
+  /** The sheet stays until these are done, and tells when they fail. */
+  onImport(row: Reviewed): Promise<unknown>;
+  onTakeBack(row: Reviewed): Promise<unknown>;
 }
 
 /** More are found by typing. */
 const SHOWN = 20;
 
-/** What an exercise of the file becomes. */
-export function ReviewSheet({ row, library, open, onClose, onAnswer }: ReviewSheetProps) {
+export const SENT = 'It can be in your online backup already, so it can’t be taken back any more.';
+
+/** What an exercise of the file becomes, with importing it and taking it back. */
+export function ReviewSheet({ row: now, found, blocked, stays, library, open, onClose, onAnswer, onImport, onTakeBack }: ReviewSheetProps) {
+  // It stays as it was while the sheet closes.
+  const held = useRef(now);
+  if (open) held.current = now;
+  const row = held.current;
+  const { failed, refusal, clear, once, isBusy } = useOnce();
   const [step, setStep] = useState<'main' | 'choose' | 'own'>('main');
   const still = useStill();
   const [text, setText] = useState('');
   useEffect(() => {
     if (!open) return;
     still.hold();
+    clear();
     setStep('main');
     setText('');
   }, [open, row?.key]);
-  const found = useMemo(() => (row && step === 'choose' ? searchLibrary(library, row, text) : []), [library, row, step, text]);
+  const results = useMemo(() => (row && step === 'choose' ? searchLibrary(library, row, text) : []), [library, row, step, text]);
   if (!row) return null;
 
-  const { becomes, sameAs } = row;
-  const answer = (change: Parameters<typeof answersFrom>[2]) => onAnswer((answers) => answersFrom(answers, row, change));
-  const end = (change: Parameters<typeof answersFrom>[2]) => {
-    answer(change);
-    onClose();
+  const { becomes, sameAs, state } = row;
+  const answer = (change: Parameters<typeof answersFrom>[2]) => {
+    if (!isBusy()) onAnswer((answers) => answersFrom(answers, row, change));
   };
+  const close = () => { if (!isBusy()) onClose(); };
+  /** What is chosen shows on the first step, with the button that imports it. */
+  const choose = (change: Parameters<typeof answersFrom>[2]) => {
+    answer(change);
+    goTo('main');
+  };
+  const run = (work: (row: Reviewed) => Promise<unknown>) => once(async () => {
+    await work(row);
+    onClose();
+  });
+  const isWeights = row.id === WEIGHTS;
+  // What a newer file has more goes where the rest is.
+  const canChoose = !isWeights && (state === 'new' || (state === 'some' && row.isUnsure));
+  const canImport = (state === 'new' || state === 'some') && (isWeights || (becomes !== null && becomes.to !== 'skip'));
   const own = becomes?.to === 'own' ? becomes : null;
-  const goTo = (next: typeof step) => {
+  function goTo(next: typeof step) {
+    if (isBusy()) return;
+    clear();
     still.hold();
     setStep(next);
-  };
+  }
   return (
     <>
-      <Sheet name="review" title={row.title} subtitle={row.detail} open={open && step !== 'own'} onClose={onClose}>
+      <Sheet name="review" title={row.title} subtitle={row.detail} open={open && step !== 'own'} onClose={close}>
         {step === 'choose' ? (
           <View style={styles.parts} {...still.catcher}>
             <Search value={text} onChange={setText} placeholder="Search exercises" />
-            {found.slice(0, SHOWN).map(({ id, name }) => (
-              <ExerciseRow key={id} exerciseId={id} title={name} lines={[]} onPress={() => end({ becomes: { to: 'library', exerciseId: id } })} />
+            {results.slice(0, SHOWN).map(({ id, name }) => (
+              <ExerciseRow key={id} exerciseId={id} title={name} lines={[]} onPress={() => choose({ becomes: { to: 'library', exerciseId: id } })} />
             ))}
-            {found.length === 0 && <Text colour="quiet">Nothing found. Only exercises measured the same way are listed.</Text>}
-            {found.length > SHOWN && <Text colour="quiet">Type a part of the name to see others.</Text>}
+            {results.length === 0 && <Text colour="quiet">Nothing found. Only exercises measured the same way are listed.</Text>}
+            {results.length > SHOWN && <Text colour="quiet">Type a part of the name to see others.</Text>}
             <Button kind="other" text="Back" onPress={() => goTo('main')} />
           </View>
         ) : (
           <View style={styles.parts} {...still.catcher}>
-            <Text size={19}>{row.text}</Text>
-            {row.help && <Text colour="gold">{row.help}</Text>}
+            {row.text !== '' && <Text size={19}>{row.text}</Text>}
+            {canImport && row.help && <Text colour="gold">{row.help}</Text>}
             {row.notKept && <Text colour="gold">{row.notKept}</Text>}
             {sameAs.length > 0 && <Text colour="quiet">{`One history with ${sameAs.join(', ')} in your file`}</Text>}
-            {becomes?.to !== 'skip' && (
+            {canChoose && becomes?.to !== 'skip' && (
               <View>
                 <Text size={15} colour="quiet" style={styles.label}>Done at</Text>
                 <Choices
@@ -76,25 +109,34 @@ export function ReviewSheet({ row, library, open, onClose, onAnswer }: ReviewShe
                 />
               </View>
             )}
-            {row.isOpen && becomes && (
+            {canImport && (blocked ?? stays) && <Text colour="quiet">{blocked ?? stays}</Text>}
+            {failed && <Text>{refusal ?? 'That did not work. Nothing was changed.'}</Text>}
+            {canImport && <Button kind="main" text="Import" disabled={blocked !== null} onPress={() => run(onImport)} />}
+            {canChoose && <Button kind="other" text={becomes?.to === 'library' ? 'Choose another exercise' : 'Choose an exercise'} onPress={() => goTo('choose')} />}
+            {canChoose && <Button kind="other" text={own ? 'Change your own' : 'Add as my own'} onPress={() => goTo('own')} />}
+            {canChoose && becomes?.to !== 'skip' && (
               <Button
-                kind="main" text="This is right"
+                kind="other" text="Leave it out"
                 onPress={() => {
-                  onAnswer((answers) => answerRight(answers, row));
+                  if (isBusy()) return;
+                  answer({ becomes: { to: 'skip' } });
                   onClose();
                 }}
               />
             )}
-            <Button kind="other" text={becomes?.to === 'library' ? 'Choose another exercise' : 'Choose an exercise'} onPress={() => goTo('choose')} />
-            <Button kind="other" text={own ? 'Change your own' : 'Add as my own'} onPress={() => goTo('own')} />
-            {becomes?.to !== 'skip' && <Button kind="other" text="Leave it out" onPress={() => end({ becomes: { to: 'skip' } })} />}
+            {(state === 'imported' || state === 'some') && (
+              <>
+                {found && <Text colour="quiet">{found.isSent ? SENT : removalText(found)}</Text>}
+                {!found?.isSent && <Button kind="other" text="Take it back" onPress={() => run(onTakeBack)} />}
+              </>
+            )}
           </View>
         )}
       </Sheet>
       <NewExerciseSheet
         start={{ name: own?.name ?? row.name, kind: own?.kind, muscles: own?.muscles ?? [] }} gymId={null}
         open={open && step === 'own'} onClose={() => goTo('main')} onFailedLate={() => {}}
-        onSave={(exercise) => end({ becomes: { to: 'own', ...exercise } })}
+        onSave={(exercise) => choose({ becomes: { to: 'own', ...exercise } })}
       />
     </>
   );

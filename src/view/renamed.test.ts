@@ -199,7 +199,7 @@ describe('an import', () => {
     sets: [set(1, 1), set(2, 2), set(3, 3)], bodyWeights: [],
   };
   const PULLDOWN = 'Wide-Grip_Lat_Pulldown';
-  const answers = { ...nothingYet, othersRight: true };
+  const answers = nothingYet;
   const bring = async () => importReviewed(test.db, data, await readLibrary(test.store), answers, ZONE);
   const becomes = async () => reviewOf(data, await readLibrary(test.store), nothingYet, '2026-03-05').map((row) => [row.becomes, row.isUnsure]);
 
