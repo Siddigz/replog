@@ -48,6 +48,8 @@ export function ExerciseSettingsSheet(
   const app = useApp();
   // What is on screen, which can be ahead of what is saved.
   const [shown, setShown] = useState<ExerciseSettings | null>(null);
+  // Read for this opening. Without it the next one would first show the last one for a moment.
+  const [isRead, setRead] = useState(false);
   const latest = useRef<ExerciseSettings | null>(null);
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
@@ -112,6 +114,8 @@ export function ExerciseSettingsSheet(
     isOpen.current = true;
     return () => {
       isOpen.current = false;
+      setRead(false);
+      setProblem(null);
       leave.current();
     };
   }, [open]);
@@ -120,13 +124,14 @@ export function ExerciseSettingsSheet(
     let current = true;
     machine.current = machineId;
     latest.current = null;
-    setShown(null);
+    setRead(false);
     setPage(onlyOwn ? 'own' : 'all');
     setProblem(null);
     // Something typed the last time can still be on its way.
     saving.current.then(() => readExerciseSettings(app.store, of())).then((settings) => {
       if (!current) return;
       show(settings);
+      setRead(true);
       setName(settings.name ?? '');
       setNote(settings.note);
     }, () => { if (current) setProblem('read'); });
@@ -134,7 +139,7 @@ export function ExerciseSettingsSheet(
     // Not when the machine changes, since that is this sheet adding it.
   }, [open, attempt, app]);
 
-  if (problem === 'read' || !shown) {
+  if (problem === 'read' || !isRead || !shown) {
     return (
       <Sheet name="exercise settings unread" title={title} open={open && problem === 'read'} onClose={onClose}>
         <Text style={styles.space}>The settings could not be read.</Text>
