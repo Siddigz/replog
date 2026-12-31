@@ -124,6 +124,8 @@ describe('what to do next', () => {
     const { next } = await read();
     expect(next.map(({ exerciseId }) => exerciseId)).toEqual(before.map(({ exerciseId }) => exerciseId));
     expect(next.find(({ exerciseId }) => exerciseId === 'fly')?.reason).toBe('Chest, today');
+    // Days rested says the same.
+    expect((await read()).rest.find(({ group }) => group === 'Chest')?.days).toBe(0);
   });
 
   it('offers the machine used last here, with its own name', async () => {
