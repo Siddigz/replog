@@ -3,7 +3,7 @@ import { toLocal } from '../core/dates';
 import { groupRest } from '../core/groups';
 import type { Focus, GroupRest } from '../core/groups';
 import { HOME, isHome } from '../core/home';
-import { suggestNext } from '../core/next';
+import { MAX_PICKS, suggestNext } from '../core/next';
 import type { Candidate, NextPick } from '../core/next';
 import type { Kind, LocalDate } from '../core/types';
 import { usesMachines } from '../data/store';
@@ -62,9 +62,9 @@ export function minutesSince(startedAt: number, now: number): number {
   return Math.max(0, Math.floor((now - startedAt) / 60_000));
 }
 
-/** Null when the workout has ended or was removed. */
+/** Null when the workout has ended or was removed. `most` is how many it gives to do next, of which the first three are shown. */
 export async function readWorkout(
-  store: Store, workoutId: string, now: number, timeZone: string,
+  store: Store, workoutId: string, now: number, timeZone: string, most = MAX_PICKS,
 ): Promise<Workout | null> {
   const workout = await store.get<WorkoutRow>('workouts', workoutId);
   if (!workout || workout.ended_at !== null) return null;
@@ -94,7 +94,7 @@ export async function readWorkout(
   const current = [...new Set(sets.map((set) => set.exercise_id))];
   const picks = suggestNext({
     ...choicesAt(gymId, { all, available, list, home, places }),
-    done: before, current, workouts: starts.filter(({ id }) => id !== workoutId).length, started: workout.date, today, focus, notYet,
+    done: before, current, workouts: starts.filter(({ id }) => id !== workoutId).length, started: workout.date, today, focus, notYet, more: most - MAX_PICKS,
   });
 
   return {

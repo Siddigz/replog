@@ -127,6 +127,15 @@ describe('what to do next', () => {
     expect(await nextIds()).toContain('bench');
   });
 
+  it('gives the next ones too when asked, after the same first three', async () => {
+    await usual();
+    const three = (await read()).next;
+    const more = (await readWorkout(test.store, id, test.clock.now, ZONE, 5))!.next;
+    expect(three).toHaveLength(3);
+    expect(more).toHaveLength(5);
+    expect(more.slice(0, 3)).toEqual(three);
+  });
+
   it('never repeats an exercise of this workout, also after midnight, when its muscles still count as trained today', async () => {
     await usual();
     await setFocus(test.store, id, 'push', NOW);

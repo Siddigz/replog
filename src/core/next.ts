@@ -49,6 +49,8 @@ export interface NextInput {
   today: LocalDate;
   /** What the workout is for, if chosen. */
   focus?: Focus | null;
+  /** How many to give after the usual ones, for when those are swiped away. */
+  more?: number;
 }
 
 interface AreaRule {
@@ -113,7 +115,7 @@ export const FOCUS_AREAS: Record<Focus, readonly Area[]> = {
   full: MAIN_AREAS,
 };
 
-const MAX_PICKS = 3;
+export const MAX_PICKS = 3;
 const EARLY_WORKOUTS = 6;                 // before this many earlier ones, a muscle group never trained can come first
 const MAX_REST_DAYS = 14;                 // longer rest does not raise the score, and an area that rested this long was left out
 const LITTLE_DAYS = 1;                    // trained a little today or yesterday...
@@ -319,9 +321,10 @@ const byNumbers = <T>(numbersOf: (one: T) => number[]) => (a: T, b: T): number =
  * and its exercises take turns. Only what the owner does or added is offered, except that the last one is New while a main area or
  * part is missing, which is one that nothing they do trains. In the first few workouts, for any day, it goes before what was trained
  * yesterday or today when it is for a muscle group never trained. On a first day it is the most common exercises instead.
+ * With `more` the next ones of what they do follow, in the order they would be chosen, and never a second New one.
  */
 export function suggestNext({
-  all, available, unsure, added, fresh, done, away, current, workouts: count, started, today, focus, notYet,
+  all, available, unsure, added, fresh, done, away, current, workouts: count, started, today, focus, notYet, more = 0,
 }: NextInput): NextPick[] {
   const areas = focus ? ALL_AREAS.filter((area) => FOCUS_AREAS[focus].includes(area)) : WHOLE_AREAS;
   const targets = targetsById(all);
@@ -344,11 +347,13 @@ export function suggestNext({
   /** With more history, one who leaves a muscle group out means to. */
   const isEarly = !focus && count < EARLY_WORKOUTS;
   const newPick = isFirst ? null : pickNew();
-  const picks = pickKnown(MAX_PICKS - (newPick ? 1 : 0));
+  const most = MAX_PICKS - (newPick ? 1 : 0);
+  const picks = pickKnown(most, more);
   if (newPick) {
     // At first a muscle group never trained goes before those trained yesterday or today. Anything else new is the last.
-    const place = !isEarly || !areas.some((area) => isUntrained(area, history) && targets.get(newPick.exerciseId)!.has(area)) ? -1 : picks.findIndex(isLately);
-    picks.splice(place < 0 ? picks.length : place, 0, newPick);
+    const usual = picks.slice(0, most);
+    const place = !isEarly || !areas.some((area) => isUntrained(area, history) && targets.get(newPick.exerciseId)!.has(area)) ? -1 : usual.findIndex(isLately);
+    picks.splice(place < 0 ? usual.length : place, 0, newPick);
   }
   return picks.length > 0 ? picks : pickAny();
 
@@ -408,7 +413,8 @@ export function suggestNext({
     return [];
   }
 
-  function pickKnown(most: number): NextPick[] {
+  /** Those after `most` keep the order they were taken in. */
+  function pickKnown(most: number, after = 0): NextPick[] {
     const isUnsure = new Set(unsure.map(({ id }) => id));
     const theirs = [...available, ...unsure].filter(({ id }) => isFirst || before.has(id) || added.has(id));
     const skips = skipsOf(theirs, added, earlier, targets, isUnsure, notYet);
@@ -456,11 +462,12 @@ export function suggestNext({
       const isEnough = nth >= (rowOf(area) === BIG_ROW ? BIG_TIMES : 1);
       return [Number(isWaiting(area)), isEnough || isTried(area) ? SMALL_ROW + 1 : rowOf(area), nth, restPlace(area), Number(!isDue), -score];
     };
-    while (found.length < most) {
+    while (found.length < most + after) {
       const [area] = areas.filter((one) => optionsFor(one).length > 0).sort(byNumbers(orderOf));
       if (!area) break;
       take(area, isForMuscles ? [0] : [Number(isWaiting(area)) * 3 + restPlace(area), rowOf(area), times.get(area)!, -need(area).score]);
     }
+    const rest = found.splice(most).map(({ pick }) => pick);
     const known = found.sort(byNumbers(({ shown }) => shown)).map(({ pick }) => pick);
     // A push day does not open with the rear shoulders while it has another one for the chest or the shoulders.
     const isRear = ({ exerciseId }: NextPick): boolean => targets.get(exerciseId)!.has('rear shoulders');
@@ -468,7 +475,7 @@ export function suggestNext({
       const press = known.findIndex((pick) => !isRear(pick) && (['chest', 'shoulders'] as const).some((area) => targets.get(pick.exerciseId)!.has(area)));
       if (press > 0) known.unshift(...known.splice(press, 1));
     }
-    return known;
+    return [...known, ...rest];
   }
 }
 

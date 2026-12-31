@@ -725,3 +725,40 @@ describe('exercisesFor', () => {
     expect(exercisesFor('chest', [both])).toEqual({ main: [both], little: [] });
   });
 });
+
+describe('more than three', () => {
+  const inputs: Partial<NextInput>[] = [
+    { done: everything() }, { done: everything(), focus: 'push' }, { done: everything(1), focus: 'legs' }, { done: everything(), current: ['curl', 'squat'] },
+    { done: [...everything(), ...did('legCurl', 9), ...did('row', 1)], current: ['curl', 'squat', BENCH, 'pulldown'] },
+    { done: did(BENCH, 1), fresh: list }, { done: [...did('row', 5), ...did('squat', 9), ...did(BENCH, 6)], fresh: list, workouts: 20 },
+    { done: did('row', 1), fresh: list, workouts: 2 }, { fresh: list }, { done: everything(), focus: 'push', current: [RAISE] },
+  ];
+
+  it('leaves the first three as they are, and goes on without repeating one', () => {
+    for (const input of inputs) {
+      const three = run(input);
+      const all = run({ ...input, more: 100 });
+      expect(all.slice(0, three.length)).toEqual(three);
+      expect(new Set(ids(all)).size).toBe(all.length);
+    }
+  });
+
+  it('gives no more than were asked for, and in the end everything they do', () => {
+    const done = everything();
+    expect(run({ done, more: 2 })).toHaveLength(5);
+    expect(run({ done, more: 2 })).toEqual(run({ done, more: 100 }).slice(0, 5));
+    expect(ids(run({ done, more: 100 })).sort()).toEqual([...new Set(done.map(({ exerciseId }) => exerciseId))].sort());
+  });
+
+  it('goes on with another area before a second one for the same, and stays with the focus', () => {
+    const done = [FLAT, BENCH, 'row', 'squat', PRESS, 'curl'].flatMap((id) => did(id, 6));
+    expect(targets(run({ done, more: 3 }))).toEqual(['chest', 'back', 'legs', 'shoulders', 'biceps', 'chest']);
+    expect(ids(run({ done, focus: 'push', more: 100 })).sort()).toEqual([FLAT, BENCH, PRESS].sort());
+  });
+
+  it('has the New one where it was, and no other one after it', () => {
+    const done = ['row', 'squat', 'curl', 'crunch'].flatMap((id) => did(id, 6));
+    const all = run({ done, fresh: list, workouts: 20, more: 100 });
+    expect(all.map(({ isNew }) => isNew)).toEqual([false, false, true, false, false]);
+  });
+});
