@@ -1,7 +1,6 @@
 package com.siddigz.trace
 
 import android.app.ActivityManager
-import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.os.Handler
@@ -18,6 +17,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private const val KEEP = 400
+private const val MOST_ENDS = 16
 private const val EVERY = 1000L
 private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
 
@@ -37,7 +37,7 @@ object Trace {
       lines = Lines(File(ctx.filesDir, "trace.txt"), KEEP)
       val back = if (Settings.Secure.getInt(ctx.contentResolver, "navigation_mode", 0) == 2) "swipe" else "button"
       val version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode
-      lastEnd(ctx)?.let { write(it, System.currentTimeMillis()) }
+      runCatching { writeEnds(ctx) }
       write("started, version $version, Android ${Build.VERSION.RELEASE}, back by $back", System.currentTimeMillis())
     }
   }
@@ -48,9 +48,10 @@ object Trace {
   }
 
   fun show(inFront: Boolean) {
-    note(if (inFront) "to the front" else "away")
+    val at = System.currentTimeMillis()
     quietly {
-      watch.show(inFront, SystemClock.uptimeMillis())
+      watch.show(inFront, SystemClock.uptimeMillis()).forEach { write(it, at) }
+      write(if (inFront) "to the front" else "away", at)
       own.removeCallbacks(look)
       if (inFront) own.postDelayed(look, EVERY)
     }
@@ -87,24 +88,20 @@ object Trace {
 
   /** Only on the own thread. */
   private fun write(line: String, at: Long) {
-    lines?.add("${TIME.format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))} $line")
+    lines?.add("${timeOf(at)} $line")
   }
 
   private fun quietly(work: () -> Unit) {
     own.post { runCatching(work) }
   }
 
-  /** How Android says that the app ended the last time. */
-  private fun lastEnd(ctx: Context): String? {
-    val end = ctx.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 1).firstOrNull() ?: return null
-    val why = when (end.reason) {
-      ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> "it crashed"
-      ApplicationExitInfo.REASON_ANR -> "it did not answer"
-      ApplicationExitInfo.REASON_LOW_MEMORY -> "the phone needed memory"
-      ApplicationExitInfo.REASON_USER_REQUESTED -> "closed by the owner"
-      ApplicationExitInfo.REASON_PACKAGE_UPDATED -> "it was updated"
-      else -> "reason ${end.reason}"
-    }
-    return "ended before this at ${TIME.format(Instant.ofEpochMilli(end.timestamp).atZone(ZoneId.systemDefault()))}: $why"
+  private fun writeEnds(ctx: Context) {
+    val prefs = ctx.getSharedPreferences("trace", Context.MODE_PRIVATE)
+    val ends = ctx.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, MOST_ENDS)
+      .map { End(it.timestamp, it.reason, it.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) }
+    endsSince(ends, prefs.getLong("start", 0)).forEach { write("ended before this at ${timeOf(it.at)}: ${it.text()}", System.currentTimeMillis()) }
+    prefs.edit().putLong("start", System.currentTimeMillis()).apply()
   }
+
+  private fun timeOf(at: Long): String = TIME.format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
 }

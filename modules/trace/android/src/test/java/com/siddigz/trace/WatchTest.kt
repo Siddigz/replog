@@ -29,9 +29,9 @@ class WatchTest {
 
   @Test fun `says that of the script, once it has started`() {
     watch.show(true, 0)
-    assertEquals(emptyList<String>(), run(1..20, script = false))
-    run(21..22)
-    assertEquals(listOf("25 JavaScript stands still"), run(23..40, script = false))
+    assertEquals(emptyList<String>(), run(1..9, script = false))
+    run(10..11)
+    assertEquals(listOf("14 JavaScript stands still"), run(12..40, script = false))
   }
 
   @Test fun `says that a window stays without its sheet`() {
@@ -52,6 +52,24 @@ class WatchTest {
     // The sheet that opened just before is not counted yet.
     assertEquals(listOf("8 JavaScript stands still"), run(6..12, script = false, windows = 1))
     assertEquals(listOf("13 JavaScript moves again after 8 s"), run(13..20, windows = 1, sheets = 1))
+  }
+
+  @Test fun `says when it was left in the middle of it`() {
+    watch.show(true, 0)
+    run(1..5)
+    run(6..12, script = false)
+    assertEquals(listOf("JavaScript stands still, and the app was left after 8 s"), watch.show(false, 13_500))
+    watch.show(true, 20_000)
+    assertEquals(emptyList<String>(), run(21..30))
+    // Too short to have been noted.
+    run(31..32, script = false)
+    assertEquals(emptyList<String>(), watch.show(false, 33_000))
+  }
+
+  @Test fun `says that the script never started`() {
+    watch.show(true, 0)
+    assertEquals(listOf("10 JavaScript has not started"), run(1..15, script = false))
+    assertEquals(listOf("16 JavaScript starts after 16 s"), run(16..20))
   }
 
   @Test fun `waits while the app is away, however long`() {
