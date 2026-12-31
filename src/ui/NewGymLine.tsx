@@ -12,7 +12,7 @@ import type { Message } from './Toast';
 /** Asks once for each place whether a workout was started at a gym that is not saved, when the location happened to be read there. */
 export function NewGymLine({ workoutId, onMessage }: { workoutId: string; onMessage(message: Message): void }) {
   const app = useApp();
-  const { value: isNew } = useLive(() => isNewPlace(app.store, workoutId, app.unknown?.at ?? null), workoutId);
+  const { value: isNew } = useLive(() => isNewPlace(app.store, workoutId, app.unknown), workoutId);
   const [isOpen, setOpen] = useState(false);
   const answered = () => {
     app.unknown = null;
