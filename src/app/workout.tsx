@@ -125,7 +125,7 @@ export default function WorkoutScreen() {
               <Button kind="main" text="Choose what you do at home" onPress={() => { void go({ pathname: '/gym/[id]', params: { id: HOME.id } }); }} />
             )}
             {gymId === null && <Text colour="quiet">{noGymText(hasGyms, 'get its machines here too')}</Text>}
-            <Button kind="tool" icon="search" text="Find another exercise" onPress={() => { void go('/find'); }} />
+            <Button kind="tool" icon="search" text="Find another exercise" onPress={() => { void go({ pathname: '/find', params: { workoutId: id } }); }} />
           </View>
         </View>
 
