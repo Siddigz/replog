@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { readBadging, readSigner, refusal, versionsOf } from './releaseRules';
+import { readBadging, readSigner, refusal, signerRefusal, versionsOf } from './releaseRules';
 
 const fine = { notes: 'Rest timer is louder.', uncommitted: '', isPushed: true, version: 4, released: [1, 3], hasLatest: true, hasKey: true };
 
@@ -20,6 +22,20 @@ describe('what stops a release', () => {
     ['no signing key', { hasKey: false }, /keys/],
   ])('refuses %s', (_, change, text) => {
     expect(refusal({ ...fine, ...change })).toMatch(text);
+  });
+});
+
+describe('the key that signs', () => {
+  const owner = readFileSync(join(import.meta.dirname, 'signer.sha256'), 'utf8');
+
+  it('is written down as apksigner prints it', () => {
+    expect(owner).toMatch(/^[0-9a-f]{64}\n$/);
+  });
+
+  it('is the only one that is let through', () => {
+    expect(signerRefusal(owner.trim(), owner)).toBeNull();
+    expect(signerRefusal('ab'.repeat(32), owner)).toMatch(/another key/);
+    expect(signerRefusal('', owner)).not.toBeNull();
   });
 });
 

@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readBadging, readSigner, refusal, versionsOf } from './releaseRules.ts';
+import { readBadging, readSigner, refusal, signerRefusal, versionsOf } from './releaseRules.ts';
 
 const REPO = 'Siddigz/replog';
 const APK = 'RepLog.apk';
@@ -56,6 +56,9 @@ run('scripts/build-apk.sh');
 
 const built = readBadging(read(`${TOOLS}/aapt2`, 'dump', 'badging', APK));
 if (built.app !== app || built.version !== version) stop(`The APK is version ${built.version} of ${built.app}.`);
+
+const wrongKey = signerRefusal(signer(APK), readFileSync('scripts/signer.sha256', 'utf8'));
+if (wrongKey) stop(wrongKey);
 
 const folder = mkdtempSync(join(tmpdir(), 'replog-release-'));
 // Also after `stop`, which a `finally` would miss.

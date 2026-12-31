@@ -42,6 +42,12 @@ export function readSigner(text: string): string {
   return found;
 }
 
+/** Why no phone could install this over what it has, or null. `owner` is the certificate in signer.sha256. */
+export function signerRefusal(signer: string, owner: string): string | null {
+  return signer === owner.trim() ? null
+    : `The APK is signed with another key (${signer.slice(0, 8)}…) than the one in scripts/signer.sha256, so no phone could install the update.`;
+}
+
 /** What the APK says it is, from `aapt2 dump badging`. */
 export function readBadging(text: string): { app: string; version: number } {
   const [, app, version] = /^package: name='([^']+)' versionCode='(\d+)'/m.exec(text) ?? [];
