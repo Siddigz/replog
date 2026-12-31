@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Animated, Dimensions, Easing, PanResponder, StyleSheet, View } from 'react-native';
-import { isGoing, isSwipe } from '../view/swipes';
+import { isGoing, sideways } from '../view/swipes';
 
 /** The space below each row, which closes with it. */
 export const ROW_GAP = 8;
@@ -30,7 +30,7 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
   /** From 0, closed, to 1. */
   const [open] = useState(() => new Animated.Value(isEntering ? 0 : 1));
   const [height] = useState(() => new Animated.Value(0));
-  const finger = useRef({ x: 0, downAt: 0, isHeld: false, movedAt: 0, speed: 0, side: 1 });
+  const finger = useRef({ x: 0, downAt: 0, isHeld: false, isIgnored: false, movedAt: 0, speed: 0, side: 1 });
   const latest = useRef({ isStill, onSwipe, onClosed });
   useEffect(() => { latest.current = { isStill, onSwipe, onClosed }; });
 
@@ -44,8 +44,12 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
         if (numberActiveTouches <= 1) Object.assign(finger.current, { x: nativeEvent.pageX, downAt: Date.now(), isHeld: false });
         return false;
       },
-      onMoveShouldSetPanResponder: (_, { dx, dy, numberActiveTouches }) => !finger.current.isHeld
-        && isSwipe({ x: finger.current.x, screen: Dimensions.get('window').width, dx, dy, touches: numberActiveTouches }),
+      onMoveShouldSetPanResponder: (_, { dx, dy, numberActiveTouches }) => {
+        if (finger.current.isHeld) return false;
+        const kind = sideways({ x: finger.current.x, screen: Dimensions.get('window').width, dx, dy, touches: numberActiveTouches });
+        finger.current.isIgnored = kind === 'edge';
+        return kind !== null;
+      },
       // The list does not scroll with the same finger.
       onPanResponderTerminationRequest: () => false,
       // A very quick one can be over after this, with no move to go by.
@@ -55,10 +59,12 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
         Object.assign(finger.current, { movedAt: now, speed: (nativeEvent.pageX - from) / Math.max(1, now - downAt) });
       },
       onPanResponderMove: (_, { dx, vx }) => {
+        if (finger.current.isIgnored) return;
         Object.assign(finger.current, { movedAt: Date.now(), speed: vx });
         x.setValue(dx);
       },
       onPanResponderRelease: ({ nativeEvent }) => {
+        if (finger.current.isIgnored) return;
         // From where the finger went down, which is a little before the card began to follow it.
         const dx = nativeEvent.pageX - finger.current.x;
         const speed = Date.now() - finger.current.movedAt > RESTED_MS ? 0 : finger.current.speed;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asked, closed, isGoing, isSwipe, NONE_SWIPED, nextRows, swipe } from './swipes';
+import { asked, closed, isGoing, NONE_SWIPED, sideways, nextRows, swipe } from './swipes';
 import type { Swipes } from './swipes';
 
 const list = (ids: string) => [...ids].map((exerciseId) => ({ exerciseId }));
@@ -32,7 +32,9 @@ describe('what is swiped away', () => {
   it('counts once, also when told twice', () => {
     const once = swipe(NONE_SWIPED, 'a');
     expect(swipe(once, 'a')).toBe(once);
-    expect(closed(swiped('a'), 'a')).toEqual(swiped('a'));
+    const gone = swiped('a');
+    expect(closed(gone, 'a')).toBe(gone);
+    expect(closed(NONE_SWIPED, 'a')).toBe(NONE_SWIPED);
   });
 
   it('goes with what is suggested when that changes', () => {
@@ -52,18 +54,23 @@ describe('a swipe', () => {
   const start = { x: 200, screen: 360, dx: 12, dy: 2, touches: 1 };
 
   it('goes sideways, either way', () => {
-    expect(isSwipe(start)).toBe(true);
-    expect(isSwipe({ ...start, dx: -12 })).toBe(true);
-    expect(isSwipe({ ...start, dx: 6 })).toBe(false);
-    expect(isSwipe({ ...start, dx: 12, dy: 10 })).toBe(false);
-    expect(isSwipe({ ...start, dx: 3, dy: -30 })).toBe(false);
+    expect(sideways(start)).toBe('swipe');
+    expect(sideways({ ...start, dx: -12 })).toBe('swipe');
+    expect(sideways({ ...start, dx: 6 })).toBeNull();
+    expect(sideways({ ...start, dx: 12, dy: 10 })).toBeNull();
+    expect(sideways({ ...start, dx: 3, dy: -30 })).toBeNull();
   });
 
-  it('has one finger, and begins away from the edges, which are for going back', () => {
-    expect(isSwipe({ ...start, touches: 2 })).toBe(false);
-    expect(isSwipe({ ...start, x: 25 })).toBe(false);
-    expect(isSwipe({ ...start, x: 335, dx: -12 })).toBe(false);
-    expect(isSwipe({ ...start, x: 60 })).toBe(true);
+  it('has one finger', () => {
+    expect(sideways({ ...start, touches: 2 })).toBeNull();
+  });
+
+  it('close to an edge, where going back begins, leaves the card alone and is no tap either', () => {
+    expect(sideways({ ...start, x: 25 })).toBe('edge');
+    expect(sideways({ ...start, x: 335, dx: -12 })).toBe('edge');
+    expect(sideways({ ...start, x: 60 })).toBe('swipe');
+    expect(sideways({ ...start, x: 25, dx: 6 })).toBeNull();
+    expect(sideways({ ...start, x: 25, dx: 12, dy: 30 })).toBeNull();
   });
 
   it('takes the card away when it went far or was quick, and not when it turned back', () => {

@@ -37,9 +37,14 @@ const FAR = 0.35;
 const QUICK = 0.5;
 const LEAST_QUICK = 24;
 
-/** Whether a finger that went down at `x` is swiping a card, and not scrolling or going back. */
-export const isSwipe = ({ x, screen, dx, dy, touches }: { x: number; screen: number; dx: number; dy: number; touches: number }): boolean =>
-  touches === 1 && x >= BACK_EDGE && x <= screen - BACK_EDGE && Math.abs(dx) >= LEAST_MOVE && Math.abs(dx) > 1.5 * Math.abs(dy);
+/**
+ * What a finger that went down at `x` does to a card: null while it can still be a tap or scroll the page. Close to an edge it is
+ * taken too, so that it does not end as a tap, but the card stays where it is.
+ */
+export function sideways({ x, screen, dx, dy, touches }: { x: number; screen: number; dx: number; dy: number; touches: number }): 'swipe' | 'edge' | null {
+  if (touches !== 1 || Math.abs(dx) < LEAST_MOVE || Math.abs(dx) <= 1.5 * Math.abs(dy)) return null;
+  return x >= BACK_EDGE && x <= screen - BACK_EDGE ? 'swipe' : 'edge';
+}
 
 /** Whether a card that is let go there goes away. Otherwise it comes back. */
 export function isGoing({ dx, speed, width }: { dx: number; speed: number; width: number }): boolean {
