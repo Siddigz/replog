@@ -71,8 +71,8 @@ pictures is made up.
 </table>
 
 **Everything is on the phone and works offline.** Each set is saved the moment it is logged. The app goes online only to look for a new
-version of itself, and sends nothing about you or your workouts. The location is read only while the app is open, and only once you have saved where a
-gym is. Everything can be exported to a file and restored from it.
+version of itself, and sends nothing about you or your workouts. The location is read when you save where a gym is, and
+after that only while the app is open, to choose the gym. Everything can be exported to a file and restored from it.
 
 **Not there yet:** the online backup is written and tested, but it is not online and the app does not use it. A widget for the home screen
 is planned.
@@ -124,7 +124,8 @@ flowchart TD
 ```
 
 - **Rules apart from screens.** `src/core` and `src/view` use no React and no Expo, so they are tested in Node, with a real SQLite database.
-- **Simulated training.** Tests play through eight weeks at the gym, take the suggestions, and check that every main muscle has its turn.
+- **Simulated training.** Tests play through eight weeks at the gym and take the first suggestion each time. Without a focus,
+  chest, back, legs and shoulders must all have their turn at least once a week.
 - **Random walks.** Made-up phones change things in random order, lose requests and replies, and sync with the real server code. In the end they
   must all be equal.
 - **Licences are checked in the build.** It stops when the app contains a library that is not in its list of licences.

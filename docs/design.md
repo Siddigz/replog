@@ -22,8 +22,8 @@ what was chosen and why. The numbers are judgement calls, not measured.
 - In an area, the muscle that rested longest comes first, and its exercises of the last 60 days take turns.
 - When nothing they have done or added trains a main muscle, the last of the three is a common exercise for it, marked "New".
 
-**Arriving.** When the app opens it reads the location once and chooses the saved gym within 200 m. It never does so in the background. The
-time at the gym runs from then. A workout that is never ended closes 2 hours after its last set.
+**Arriving.** Once a gym's place is saved, the app reads the location when it opens, comes back to the front or a workout starts, and
+chooses the saved gym within 200 m. It never does so in the background. The time at the gym runs from the arrival. A workout that is never ended closes 2 hours after its last set.
 
 **Reminders.** One a day at most: after 3 days without a workout, or when the weekly goal needs every day that is left. It comes 2 hours
 before the usual time, or the evening before when that is in the morning or not known yet. After 3 in a row without a workout it
@@ -39,7 +39,7 @@ comes once a week.
 | iPhone | Web app for now; the same code can become an iPhone app later | iPhone app now: free installs expire after 7 days, and the paid account is US$99 a year |
 | Suggested weights | Only the heaviest set goes up; lighter after a long break | Raising every set: lighter sets are mostly warm-up. A learned model: simple rules are enough and can be explained |
 | Pull-ups with a belt or on the assisted machine | One history, with help saved as a weight below 0 and written as "Help 50 lb" | Two exercises: the way from help to added weight would be cut in two. A column of its own: everything that compares weights would need both. An app from before this refuses a backup that holds help, so every device needs an update first |
-| Which gym | Checks location once when the app opens | Tracking in the background: more battery and permissions for little gain |
+| Which gym | Checks the location when the app opens, comes back to the front or a workout starts | Tracking in the background: more battery and permissions for little gain |
 | Asking for the location | When a gym's place is saved | When the app opens: a question before it is clear what it is for |
 | Reading the location | Android's own service, once | Google's: not needed for one reading |
 | A gym or Home chosen by hand | Stays until the next arrival | The location always wins: it would undo a choice at every opening |
@@ -54,11 +54,14 @@ comes once a week.
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
 | Overlapping saves | One at a time, in a queue | Letting them mix: a double tap could make two machines, and a failed sync could undo a logged set |
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
+| Files exported by older versions | Can always be restored, brought up to date one version at a time | Only files of the same version: an old export would be worth nothing |
+| Reminding of an export | Settings says when the last one was | A card on the first screen: one more thing there |
 | Android's own backup | Off | On: the data would also go to a Google account, outside the app's own store |
 | Updates of the app | It installs new versions itself, from its releases on GitHub | A server of its own: one more thing to run. Expo's updates: they cannot change the native parts, and need a server or an account. An app store: this is for one person |
 | When an update is installed | Only after a tap on "Close and update", and never during a workout | By itself: Android closes the app for it |
 | Checking for updates | Once a day on Wi-Fi, and at once with a button | On mobile data too: a download is about 40 MB, so there it needs a tap |
 | Trust in a download | Must match the release's checksum, app and version, and Android refuses another signing key | Trusting the address alone: a download that was cut off or mixed up would only fail at the end |
+| Signing key of a release | Compared with a certificate kept in the code, also for the first one | Only with the last release: a first one with the wrong key could never be updated |
 | Version numbers | One whole number, in `app.json` | A name such as 1.2.0 beside it: two numbers to keep in step |
 | Records | Separate for each machine | One for all: a big number on an easy machine hides progress on a harder one |
 | Pictures | Everkinetic's free drawings (CC BY-SA 4.0), recoloured with the main muscle in red | Photos: they may not match the look. Other sites' drawings: not free to use. Videos: large |
@@ -81,6 +84,7 @@ comes once a week.
 | History without a gym, or at another one | Suggested at every gym, with "If your gym has it" | Only what the gym is known to have: after an import, or at a new gym, almost nothing was left |
 | Suggestions they ignore | Step back after three workouts, worked out from the history | Saving what was on screen: more to keep and sync for a rough rule |
 | Ranking the suggestions | Fixed rules | A learned model: too little history yet. A small one may replace the ranking later, only if it does better than these rules |
+| End workout | At once, with Undo on the first screen | A question first: one more tap every time. Nothing: a slip would cut the workout in two |
 | Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |
 | Training at home | A place beside the gyms that starts empty and has only what is added there | A gym with every free weight on: it would suggest a barbell at home. No place at all: the same |
 | What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |
