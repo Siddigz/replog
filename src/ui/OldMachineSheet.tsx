@@ -70,7 +70,9 @@ export function OldMachineSheet({ exerciseId, setId, machines, open, onJoined, o
         {single && <Button kind="main" text="Yes" onPress={() => attach(first.id)} />}
         <Button kind="other" text={single ? 'No' : 'None of these'} onPress={close} />
       </View>
-      <Text colour="quiet">Your set is saved. Yes adds it to your old sets on that machine.</Text>
+      <Text colour="quiet">
+        {single ? 'Your set is saved. Yes adds it to your old sets on that machine.' : 'Your set is saved. Tap a machine to add it to your old sets there.'}
+      </Text>
     </Sheet>
   );
 }
