@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { barChart, bubbleAt, firstLabel, lastDateAt, lineChart, nearest } from '../view/charts';
+import { barChart, bubbleAt, firstLabel, lastDateAt, lineChart, nearest, shownNames } from '../view/charts';
 import type { Measured, Point } from '../view/charts';
 import { formatNumber } from '../view/numbers';
 import { Press } from './Button';
@@ -202,6 +202,7 @@ export function BarChart({ bars, goal, label }: BarChartProps) {
     <Plot height={axis + 4 + 18 * scale} label={label} places={(width) => place(width).bars.map((bar) => bar.x + bar.width / 2)}>
       {(width, chosen) => {
         const { bars: places, goalY } = place(width);
+        const names = shownNames(bars.map(({ name }) => name ?? ''), { column: width / bars.length, size: 13 * scale });
         return (
           <>
             <Svg width={width} height={axis + 1} style={StyleSheet.absoluteFill}>
@@ -212,10 +213,10 @@ export function BarChart({ bars, goal, label }: BarChartProps) {
               <View key={i} style={[styles.bar, { left: x, top: y, width: wide, height, opacity: chosen === null || chosen === i ? 1 : 0.55 }]} />
             ))}
             {places.map(({ x, y, width: wide }, i) => {
-              const { value, name, marked } = bars[i];
+              const { value, marked } = bars[i];
               return [
                 marked && <Label key={`value ${i}`} x={x + wide / 2} y={y - 18 * scale}><Text size={14} kind="strong">{formatNumber(value)}</Text></Label>,
-                name && <Label key={`name ${i}`} x={x + wide / 2} y={axis + 4}><Text size={13} colour="quiet">{name}</Text></Label>,
+                names[i] !== '' && <Label key={`name ${i}`} x={x + wide / 2} y={axis + 4}><Text size={13} colour="quiet">{names[i]}</Text></Label>,
               ];
             })}
             {chosen !== null && places[chosen] && (

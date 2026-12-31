@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barChart, bubbleAt, firstLabel, lastDateAt, lineChart, monthLabels, nearest } from './charts';
+import { barChart, bubbleAt, firstLabel, lastDateAt, lineChart, monthLabels, nearest, shownNames } from './charts';
 
 describe('lineChart', () => {
   const size = { width: 320, height: 100, right: 60 };
@@ -158,5 +158,28 @@ describe('monthLabels', () => {
   it('leaves out a first month that would run into the next', () => {
     expect(monthLabels(['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28', '2027-01-04']))
       .toEqual(['', 'Dec', '', '', '', 'Jan']);
+  });
+});
+
+describe('the names under the bars', () => {
+  const HOURS = ['12 am', '3 am', '6 am', '9 am', 'noon', '3 pm', '6 pm', '9 pm'];
+  const shown = (names: string[], width: number, scale: number) => shownNames(names, { column: width / names.length, size: 13 * scale }).filter(Boolean);
+
+  it('are all there with room for them', () => {
+    expect(shown(HOURS, 314, 1)).toEqual(HOURS);
+    expect(shown(HOURS, 290, 1)).toEqual(HOURS);
+    expect(shown(HOURS.slice(2), 290, 1.3)).toEqual(HOURS.slice(2));
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    expect(shown(days, 290, 1.3)).toEqual(days);
+  });
+
+  it('are every second one when they would run together', () => {
+    expect(shownNames(HOURS, { column: 290 / 8, size: 13 * 1.3 })).toEqual(['12 am', '', '6 am', '', 'noon', '', '6 pm', '']);
+    expect(shown(HOURS, 314, 1.3)).toEqual(['12 am', '6 am', 'noon', '6 pm']);
+  });
+
+  it('stay when the bars between have none, as with months', () => {
+    const months = ['Jan', '', '', '', 'Feb', '', '', '', 'Mar', '', '', ''];
+    expect(shownNames(months, { column: 290 / 12, size: 13 * 1.3 })).toEqual(months);
   });
 });
