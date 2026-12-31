@@ -25,8 +25,9 @@ what was chosen and why. The numbers are judgement calls, not measured.
   After those, New is always the last.
 
 **Arriving.** Once a gym's place is saved, the app reads the location when it opens, comes back to the front or a workout starts, and
-chooses the saved gym within 200 m. It never does so in the background. The time at the gym runs from the arrival. A workout that is
-never ended closes 2 hours after its last set.
+chooses the saved gym within 200 m. It never does so in the background. Start does not wait for it: a workout without a set goes to
+the gym that is found, unless its place was chosen by hand, from 5 minutes before Start on. One with a set never moves by itself.
+The time at the gym runs from the arrival. A workout that is never ended closes 2 hours after its last set.
 
 **Reminders.** One a day at most: after 3 days without a workout, or when the weekly goal needs every day that is left. It comes 2 hours
 before the usual time, or the evening before when that is in the morning or not known yet. After 3 in a row without a workout it
@@ -46,6 +47,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Asking for the location | When a gym's place is saved | When the app opens: a question before it is clear what it is for |
 | Reading the location | Android's own service, once | Google's: not needed for one reading |
 | A gym or Home chosen by hand | Stays until the next arrival | The location always wins: it would undo a choice at every opening |
+| Start before the location is known | Starts at once at the gym used last, and goes along when another is found before the first set. A message says so, with an Undo | Waiting for the location: up to 20 seconds at every Start. Moving sets by itself: a wrong location would change what was logged |
 | Another gym chosen mid-workout | The whole workout moves, and what it added to the first gym is taken back. The message has an Undo | Moving only what comes next: one machine's history would be split between two gyms |
 | Hidden or taken back at a gym, but used there on another phone | A set logged after that brings it back | The last change always wins: the other phone's set would be out of sight |
 | Machines | Each model has its own history | Merging similar machines: the same weight feels different on each |
@@ -53,7 +55,11 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Merged machines | One points at the other, and both count as one | Moving the sets: another phone may still be logging on the old machine, and it can't be undone |
 | Reminders | Weekly goal plus days since the last workout, timed from habits | Fixed gym days: they do not fit weeks that differ |
 | Time at the gym | From arrival to End workout, shown live, and the same afterwards in Stats and earlier workouts | Detecting when you leave: needs background tracking |
-| Widget | One on the Android home screen | Several: the lock screen already shows the rest timer |
+| Widget | One on the Android home screen, which can be made large or small | Several: the lock screen already shows the rest timer |
+| What the widget goes by | A small list of dates that the app hands over, without a widget only when it is left, so it is right for weeks without the app | Reading the database: its tables and rules would be there twice. Ready texts such as "2 days": wrong after midnight |
+| Drawing the widget | Android's own views, with the words and plates as pictures | Glance: it brings a second way of making screens into the app, and the font needs pictures there too |
+| Start on the widget | Opens the app and does what its own button does. Each tap counts once, and only from the widget itself. During an import or while something is saved it says why nothing started | Starting in the background: the rules would be written twice. Without counting: opening the app from the recent ones could start a second workout |
+| The bell of the widget | Asks for the reminder without opening the app, then shows its time. With notifications off it opens the app, which asks for them | Always opening the app: one more screen for a small thing |
 | Storage | Saved on the phone first, then backed up online | Online only: gyms have bad signal |
 | Overlapping saves | One at a time, in a queue | Letting them mix: a double tap could make two machines, and a failed sync could undo a logged set |
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
@@ -111,15 +117,16 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Deleting a machine | Offers joining it first, and it can come back later | Deleting for good: its history would be lost |
 | Deleting a gym | Its workouts and machines are kept | Deleting them too: the history is worth more than the gym |
 | Deleting the gym of an open workout | Refused until the workout is over or moved. If another phone deletes it, the workout has no gym | Allowing it: sets and questions would point at a gym that is gone |
-| Changing an exercise's name or muscles | Only for exercises added in the app | The library's too: its pictures and suggestions go by them |
+| Changing an exercise's name | Any exercise. One that came with RepLog is still found by RepLog's name, an import goes by that name, and an empty name brings it back | Only for those added in the app: the owner's own words would not fit. A name beside the first one: a change of the tables for little |
+| Changing an exercise's muscles | Only for exercises added in the app | The library's too: its pictures and suggestions go by them |
 | Corrections of the bundled exercises | Reach an exercise that was never changed on the phone. One that was stays as it is | Always: they would undo the owner's changes. Column by column: more to keep for something rare |
-| Old FitNotes machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
+| Imported machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
 | Weight and reps | Always at the same place, right above Log set; only the sets above them scroll | Scrolling with the rest: after many sets they would be out of sight |
 | Weight of a machine without plates | When older sets did not include it, it is added to those sets once, with Undo | Adding it each time they are read: it went wrong when machines were joined or a workout moved, and was missing from exports |
 | Weight of a bar | Always 45 lb (20 kg). Only an EZ bar has a setting, 20 lb at first, since those weigh 14 to 31 lb | A setting for each: other bars do not differ, and it was one more line to read |
 | A suggested weight that the bar cannot make | The nearest one it can, such as 47 or 52 lb with a bar of 22 | The weight as it is: the plates would make something else |
-| Settings entered before the first set | The machine from FitNotes is still offered after that set, and gets those settings | Making no offer: the old sets would stay apart |
+| Settings entered before the first set | The imported machine is still offered after that set, and gets those settings | Making no offer: the old sets would stay apart |
 | Searching at a gym | What other gyms have comes last, under its own heading | Hiding it: a machine that is new at this gym would seem to be missing |
 | Several muscles chosen in Find | Exercises that work all of them, mostly or a little. If none do, those that work some | Any of them at once: a longer list than for one muscle |
 | Muscle buttons | Six groups, the most used first. One opens at a time, right under its row on the same background as its button | All 17 in sight: too much at once. One row to scroll: most went unnoticed. A small point at the button: easy to miss |
@@ -141,11 +148,17 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Tapping a small day | Opens the closest workout within a fingertip | Only an exact hit: the squares are smaller than a fingertip. Larger squares: another look |
 | Correcting an earlier workout | In the same way as today's, and it keeps its times | Opening it again: the timer and the length would be wrong |
 | Trophies on earlier workouts | What was a record at the time | What still is one: they would disappear as you get stronger |
-| Importing from FitNotes | Every exercise is looked through first, and the whole import can be taken back | Importing at once and correcting later: wrong matches would hide among the right ones |
+| Importing from another app | Every exercise is looked through first, and the whole import can be taken back | Importing at once and correcting later: wrong matches would hide among the right ones |
+| Names in an import | The name in RepLog on top, the one in the file under it | The file's name on top: people give those in passing, and they are gone after the import |
+| Names of imported machines | What the exercise is called now, until the machine gets a name of its own. The name in the file is kept in the unused column `model`, and shown where two share a name | RepLog's name saved as text: it would stay behind when the exercise is renamed. The name in the file as the title: see above |
+| Files of Strong and Hevy | Read into the same form as a FitNotes backup, with ids made from the start of the workout, the exercise and the number of the set | An import for each app: three sets of rules. Random ids: a later file would bring every set again |
+| A CSV file whose workouts all began at another time than here | Refused when most of the days here that it spans fit only with the clock moved, with how to take it in: neither app says in which time zone it writes the start. A trip whose moved starts fall on other real workouts is not noticed, and removing the import is the way back | Taking it: every set would come in twice after a trip. Moving it back by a guess. Refusing for one workout that fits: a corrected start would block every later file |
+| What a CSV file leaves unclear | Asked, named as left out, or the file is refused | A guess: pounds taken for kilograms would spoil every suggestion |
 | What an import lacks, such as the gym and the time | Left empty | A likely one: it would look like something that was recorded |
 | Taking an import back | Its rows are deleted for good, told by their ids, and only before the online backup is turned on | Marking them deleted: the marks would get in the way of importing again, or of a restore. Keeping what was changed since: an empty weight entered once would keep half of it |
 | Deleted here, still in a restored file | Stays deleted, and the app says how many | Bringing it back: a restore would undo what was deleted on purpose |
 | Asking about a new gym | Only when the location is surely at none of the others, and never again after a no | Asking at any place without a gym near: a poor reading at a known gym would ask too |
 | Permissions in Settings | Says what is allowed, and opens Android's own page. For the battery it opens Android's question, until it is allowed | Asking for all of them there: each is asked for when it is needed |
+| Finding out why the app froze or failed | A log of the last few hundred things on the phone: times, and names of screens and sheets. The owner sends it with a row in Settings | A service that collects crashes: it would send data by itself. Names of exercises or the texts of errors in it: they can be personal |
 | Licences of the libraries | Listed from what a release build really contains. The build stops when the list is out of date | A list by hand only: it would miss what a library brings along. A package that collects them: it sees only npm or only Android |
 | Left out | | Calories, social features, badges, ready-made programs, supersets and monthly recaps: not needed, and they make the app busier |

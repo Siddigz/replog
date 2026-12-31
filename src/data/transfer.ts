@@ -20,7 +20,8 @@ interface Counts { added: number; updated: number }
 const APP = 'replog';
 const BATCH = 500;                               // ids in one query, well within SQLite's parameter limit
 
-const NOT_BACKUP = 'This file is not a RepLog backup.';
+/** For a file that is none of those the app takes. */
+export const NOT_KNOWN = 'RepLog does not know this file. It takes its own exports, FitNotes backups, and the CSV files of Strong and Hevy.';
 const NEWER = 'This backup was made by a newer version of RepLog. Update the app to import it.';
 /** `what` is for whoever looks into it. The owner reads the message. */
 const damaged = (what: string): BadBackupError => new BadBackupError('This backup is damaged.', { cause: what });
@@ -146,9 +147,9 @@ function readTables(text: string): Record<string, unknown> {
     // Some editors put a byte-order mark at the start of a file.
     file = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
-    throw new BadBackupError(NOT_BACKUP);
+    throw new BadBackupError(NOT_KNOWN);
   }
-  if (!isObject(file) || file.app !== APP) throw new BadBackupError(NOT_BACKUP);
+  if (!isObject(file) || file.app !== APP) throw new BadBackupError(NOT_KNOWN);
   const { version, tables } = file;
   if (!Number.isInteger(version) || (version as number) < 1) throw damaged('it has no valid version');
   // Before the tables are looked at, since a newer version may have other ones.

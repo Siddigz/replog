@@ -1,7 +1,7 @@
 // Finding an exercise by its name, by the name on a machine, or by a muscle.
 import { daysBetween, toLocal } from '../core/dates';
 import { isHome } from '../core/home';
-import { byName } from '../core/names';
+import { bothNames, byName } from '../core/names';
 import type { Kind, LocalDate, Muscle } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { Store } from '../data/store';
@@ -9,7 +9,7 @@ import { listGyms, placeOf, withoutHome } from './gyms';
 import type { Gym } from './gyms';
 import { musclesOf } from './muscleGroups';
 import type { Area } from './muscleGroups';
-import { capital, kindText, listText, machineNamer, musclesText } from './names';
+import { capital, inFileText, kindText, listText, machineNamer, musclesText } from './names';
 
 export interface Query {
   text: string;
@@ -95,17 +95,21 @@ export async function find(
     const isMainly = mainly === chosen.length;
 
     const add = (machineId: string | null, here: boolean) => {
-      if (!matches(name) && !(machineId !== null && matches(names.get(machineId)?.name))) return;
+      const machine = machineId === null ? undefined : names.get(machineId);
+      const isInFile = !bothNames({ id: exerciseId, name }).some(matches) && !matches(machine?.name);
+      if (isInFile && !matches(machine?.inFile)) return;
       const isElsewhere = onlyHere && gymId !== null && !isHomeEmpty && !here;
       if (isElsewhere && !wanted) return;
       const { title, type } = nameOf(name, machineId);
-      const what = type ?? (chosen.length === 0 ? musclesText({ primary, secondary: [] }) : kindText(kind));
+      const kindOf = type ?? (chosen.length === 0 ? musclesText({ primary, secondary: [] }) : kindText(kind));
+      // Found by nothing else, so it is said, unless it is there already.
+      const inFile = inFileText(isInFile ? machine : undefined).filter((one) => !kindOf.includes(one));
       const last = lastDone.get(machineId ?? exerciseId);
       rows.push({
         found: {
           exerciseId, machineId, title,
           // Of a group it is not known yet which muscle.
-          detail: isMainly && !hasGroup ? what : capital([...(type ? [type] : []), `mostly ${listText(primary)}`].join(', ')),
+          detail: isMainly && !hasGroup ? [kindOf, ...inFile].filter(Boolean).join(', ') : capital([...(type ? [type] : []), `mostly ${listText(primary)}`, ...inFile].join(', ')),
           // Travelling west can leave a workout dated after today, which counts as today.
           daysAgo: last === undefined ? null : Math.max(0, daysBetween(last, today)),
         },

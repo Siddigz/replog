@@ -713,7 +713,7 @@ describe('machines', () => {
     await press('press');
     expect(await press('press')).toMatchObject({ old: [] });
     // It can still be picked.
-    expect((await read('press')).machines.map(({ id: key, detail }) => [key, detail])).toContainEqual(['fn-m-1', 'From FitNotes']);
+    expect((await read('press')).machines.map(({ id: key, detail }) => [key, detail])).toContainEqual(['fn-m-1', 'Imported']);
   });
 
   it('tells machines of one name apart in the list to pick from', async () => {
@@ -725,7 +725,7 @@ describe('machines', () => {
     await machine('fn-m-1', 'Red Press', null);
     await earlier('2026-03-01', 'press', [[100, 10]], { machineId: 'n' });
     expect((await read('press')).machines.map(({ id: key, detail }) => [key, detail])).toEqual([
-      ['o', null], ['n', 'At Gym B, last time 100 lb, 10 reps'], ['m', 'No sets yet'], ['fn-m-1', 'From FitNotes, no sets yet'],
+      ['o', null], ['n', 'At Gym B, last time 100 lb, 10 reps'], ['m', 'No sets yet'], ['fn-m-1', 'Imported, no sets yet'],
       [UNNAMED, 'Not added yet'],
     ]);
   });

@@ -3,8 +3,11 @@ import type { ReactNode } from 'react';
 import type { ScrollViewInstance } from 'react-native';
 import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { note } from '../device/trace';
 import { createSheets } from '../view/sheets';
+import type { SheetName } from '../view/trace';
 import { IconButton } from './Button';
+import { useLostTaps } from './lostTaps';
 import { useNavigationBar } from './navigationBar';
 import { screens, useStill } from './still';
 import { Text } from './Text';
@@ -14,18 +17,21 @@ import { EDGE, SHADE, colours } from './theme';
 export const sheets = createSheets();
 
 interface SheetProps {
+  /** For the log of what happened last, which must not have the title: that can be the name of an exercise. */
+  name: SheetName;
   title: string; subtitle?: string; open: boolean; onClose(): void; children: ReactNode;
   /** Scrolls down when it becomes true, for when only the button at the end is left to press. */
   atEnd?: boolean;
 }
 
 /** Comes up over a screen. It closes with X, the back button and a tap outside. */
-export function Sheet({ title, subtitle, open, onClose, children, atEnd = false }: SheetProps) {
+export function Sheet({ name, title, subtitle, open, onClose, children, atEnd = false }: SheetProps) {
   const { top, bottom } = useSafeAreaInsets();
   const { buttons, space } = useNavigationBar();
   const [below] = useState(() => new Animated.Value(0));
   // The second tap of a double one must not close the sheet that the first one opened, or answer it.
   const still = useStill();
+  const taps = useLostTaps();
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
 
@@ -36,6 +42,16 @@ export function Sheet({ title, subtitle, open, onClose, children, atEnd = false 
     const timer = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 300);
     return () => clearTimeout(timer);
   }, [atEnd]);
+
+  useEffect(() => {
+    if (!open) return;
+    note({ what: 'sheet', name, step: 'opens' });
+    return () => note({ what: 'sheet', name, step: 'closed' });
+  }, [open, name]);
+  const closeBy = (step: 'closing by back' | 'closing by its button' | 'closing by a tap outside') => () => {
+    note({ what: 'sheet', name, step });
+    onClose();
+  };
 
   useEffect(() => (open ? sheets.add(() => close.current()) : undefined), [open]);
 
@@ -48,17 +64,22 @@ export function Sheet({ title, subtitle, open, onClose, children, atEnd = false 
   }, [open, below, still]);
 
   return (
-    <Modal visible={open} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-bottom} style={[styles.shade, { paddingTop: top + 24 }]} {...still.catcher}>
+    <Modal
+      visible={open} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent
+      onShow={() => note({ what: 'sheet', name, step: 'on screen' })} onRequestClose={closeBy('closing by back')}
+    >
+      <KeyboardAvoidingView
+        behavior="padding" keyboardVerticalOffset={-bottom} style={[styles.shade, { paddingTop: top + 24 }]} {...still.catcher} {...taps}
+      >
         {/* TalkBack has the X for this. */}
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} importantForAccessibility="no" />
+        <Pressable style={StyleSheet.absoluteFill} onPress={closeBy('closing by a tap outside')} importantForAccessibility="no" />
         <Animated.View style={[styles.sheet, { transform: [{ translateY: below }] }]}>
           <View style={styles.top}>
             <View style={styles.names}>
               <View accessible accessibilityRole="header"><Text kind="title" size={32} lines={3}>{title}</Text></View>
-              {subtitle && <Text colour="quiet" lines={2}>{subtitle}</Text>}
+              {subtitle && <Text colour="quiet" lines={3}>{subtitle}</Text>}
             </View>
-            <IconButton icon="close" label="Close" colour="button" onPress={onClose} />
+            <IconButton icon="close" label="Close" colour="button" onPress={closeBy('closing by its button')} />
           </View>
           <ScrollView
             ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}

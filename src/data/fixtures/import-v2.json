@@ -1,0 +1,396 @@
+{
+ "file": {
+  "exercises": [
+   {
+    "id": 1,
+    "name": "Red Press",
+    "measure": "reps",
+    "sets": 2
+   },
+   {
+    "id": 2,
+    "name": "Assisted Pull Up",
+    "measure": "reps",
+    "sets": 1
+   },
+   {
+    "id": 3,
+    "name": "Push Ups",
+    "measure": "reps",
+    "sets": 1,
+    "home": true
+   },
+   {
+    "id": 4,
+    "name": "Wiggle",
+    "measure": "reps",
+    "sets": 1
+   },
+   {
+    "id": 5,
+    "name": "Forearm Pull-ups",
+    "measure": "reps",
+    "sets": 1
+   }
+  ],
+  "sets": [
+   {
+    "id": 1,
+    "exerciseId": 1,
+    "date": "2026-03-02",
+    "weightLb": 100,
+    "reps": 10,
+    "seconds": null
+   },
+   {
+    "id": 2,
+    "exerciseId": 1,
+    "date": "2026-03-04",
+    "weightLb": 110,
+    "reps": 10,
+    "seconds": null
+   },
+   {
+    "id": 3,
+    "exerciseId": 2,
+    "date": "2026-03-02",
+    "weightLb": 40,
+    "reps": 10,
+    "seconds": null
+   },
+   {
+    "id": 4,
+    "exerciseId": 3,
+    "date": "2026-03-04",
+    "weightLb": 0,
+    "reps": 10,
+    "seconds": null
+   },
+   {
+    "id": 5,
+    "exerciseId": 4,
+    "date": "2026-03-04",
+    "weightLb": 15,
+    "reps": 10,
+    "seconds": null
+   },
+   {
+    "id": 6,
+    "exerciseId": 5,
+    "date": "2026-03-04",
+    "weightLb": 0,
+    "reps": 10,
+    "seconds": null
+   }
+  ],
+  "bodyWeights": [
+   {
+    "id": 1,
+    "date": "2026-03-02",
+    "time": "07:15:00",
+    "value": 150.5,
+    "unit": "lb"
+   }
+  ]
+ },
+ "result": {
+  "there": 0,
+  "onDeletedDay": 0,
+  "differing": 0,
+  "workouts": 2,
+  "sets": 5,
+  "bodyWeights": 1,
+  "leftOut": [
+   {
+    "name": "Forearm Pull-ups",
+    "sets": 1
+   }
+  ]
+ },
+ "answers": "{\"becomes\":{\"1|Red Press|reps\":{\"to\":\"library\",\"exerciseId\":\"Leg_Press\"},\"2|Assisted Pull Up|reps\":{\"to\":\"library\",\"exerciseId\":\"Pullups\"},\"4|Wiggle|reps\":{\"to\":\"own\",\"name\":\"My Wiggle\",\"kind\":\"machine\",\"muscles\":[\"chest\"]}},\"home\":{},\"othersRight\":true,\"seen\":[\"1|Red Press|reps\",\"2|Assisted Pull Up|reps\",\"3|Push Ups|reps\",\"4|Wiggle|reps\",\"5|Forearm Pull-ups|reps\"]}",
+ "export": {
+  "app": "replog",
+  "version": 1,
+  "tables": {
+   "gyms": [],
+   "exercises": [
+    {
+     "id": "Leg_Press",
+     "updated_at": 1798718400000,
+     "deleted": 0,
+     "name": "Leg Press",
+     "kind": "machine",
+     "measure": "reps",
+     "primary_muscles": "[\"quadriceps\"]",
+     "secondary_muscles": "[]",
+     "everywhere": 0,
+     "common": 1000,
+     "rep_min": 8,
+     "rep_max": 12,
+     "step": null,
+     "step_unit": null,
+     "plates": 0,
+     "bar_weight": null,
+     "bar_unit": null,
+     "rest_seconds": 90,
+     "note": null,
+     "image": null,
+     "custom": 0
+    },
+    {
+     "id": "Pullups",
+     "updated_at": 1798718400000,
+     "deleted": 0,
+     "name": "Pull-Up",
+     "kind": "bodyweight",
+     "measure": "reps",
+     "primary_muscles": "[\"lats\"]",
+     "secondary_muscles": "[]",
+     "everywhere": 1,
+     "common": 1000,
+     "rep_min": 8,
+     "rep_max": 12,
+     "step": null,
+     "step_unit": null,
+     "plates": 0,
+     "bar_weight": null,
+     "bar_unit": null,
+     "rest_seconds": 90,
+     "note": null,
+     "image": null,
+     "custom": 0
+    },
+    {
+     "id": "Pushups",
+     "updated_at": 1798718400000,
+     "deleted": 0,
+     "name": "Push-Up",
+     "kind": "bodyweight",
+     "measure": "reps",
+     "primary_muscles": "[\"chest\"]",
+     "secondary_muscles": "[]",
+     "everywhere": 1,
+     "common": 1000,
+     "rep_min": 8,
+     "rep_max": 12,
+     "step": null,
+     "step_unit": null,
+     "plates": 0,
+     "bar_weight": null,
+     "bar_unit": null,
+     "rest_seconds": 90,
+     "note": null,
+     "image": null,
+     "custom": 0
+    },
+    {
+     "id": "bench",
+     "updated_at": 1798718400000,
+     "deleted": 0,
+     "name": "Bench",
+     "kind": "barbell",
+     "measure": "reps",
+     "primary_muscles": "[]",
+     "secondary_muscles": "[]",
+     "everywhere": 1,
+     "common": 1000,
+     "rep_min": 8,
+     "rep_max": 12,
+     "step": null,
+     "step_unit": null,
+     "plates": 1,
+     "bar_weight": null,
+     "bar_unit": null,
+     "rest_seconds": 90,
+     "note": null,
+     "image": null,
+     "custom": 0
+    },
+    {
+     "id": "fn-ex-4",
+     "updated_at": 0,
+     "deleted": 0,
+     "name": "My Wiggle",
+     "kind": "machine",
+     "measure": "reps",
+     "primary_muscles": "[\"chest\"]",
+     "secondary_muscles": "[]",
+     "everywhere": 0,
+     "common": 1000,
+     "rep_min": 8,
+     "rep_max": 12,
+     "step": null,
+     "step_unit": null,
+     "plates": 0,
+     "bar_weight": null,
+     "bar_unit": null,
+     "rest_seconds": 90,
+     "note": null,
+     "image": null,
+     "custom": 1
+    }
+   ],
+   "machines": [
+    {
+     "id": "fn-m-1",
+     "updated_at": 0,
+     "deleted": 0,
+     "exercise_id": "Leg_Press",
+     "name": "Red Press",
+     "brand": null,
+     "model": null,
+     "unit": null,
+     "step": null,
+     "step_unit": null,
+     "plates": null,
+     "empty_weight": null,
+     "empty_unit": null,
+     "note": null,
+     "link_group": null,
+     "merged_into": null
+    },
+    {
+     "id": "fn-m-4",
+     "updated_at": 0,
+     "deleted": 0,
+     "exercise_id": "fn-ex-4",
+     "name": "Wiggle",
+     "brand": null,
+     "model": null,
+     "unit": null,
+     "step": null,
+     "step_unit": null,
+     "plates": null,
+     "empty_weight": null,
+     "empty_unit": null,
+     "note": null,
+     "link_group": null,
+     "merged_into": null
+    }
+   ],
+   "machine_gyms": [],
+   "exercise_gyms": [
+    {
+     "id": "eg|Pushups|home",
+     "updated_at": 0,
+     "deleted": 0,
+     "exercise_id": "Pushups",
+     "gym_id": "home",
+     "available": 1
+    }
+   ],
+   "workouts": [
+    {
+     "id": "fn-w-2026-03-02",
+     "updated_at": 0,
+     "deleted": 0,
+     "gym_id": null,
+     "date": "2026-03-02",
+     "started_at": 1772452800000,
+     "ended_at": 1772452800001,
+     "focus": null
+    },
+    {
+     "id": "fn-w-2026-03-04",
+     "updated_at": 0,
+     "deleted": 0,
+     "gym_id": null,
+     "date": "2026-03-04",
+     "started_at": 1772625600000,
+     "ended_at": 1772625600003,
+     "focus": null
+    }
+   ],
+   "sets": [
+    {
+     "id": "fn-set-1",
+     "updated_at": 0,
+     "deleted": 0,
+     "workout_id": "fn-w-2026-03-02",
+     "exercise_id": "Leg_Press",
+     "machine_id": "fn-m-1",
+     "position": 0,
+     "weight": 100,
+     "unit": "lb",
+     "reps": 10,
+     "seconds": null,
+     "suggested_reps": null,
+     "logged_at": 1772452800000
+    },
+    {
+     "id": "fn-set-2",
+     "updated_at": 0,
+     "deleted": 0,
+     "workout_id": "fn-w-2026-03-04",
+     "exercise_id": "Leg_Press",
+     "machine_id": "fn-m-1",
+     "position": 0,
+     "weight": 110,
+     "unit": "lb",
+     "reps": 10,
+     "seconds": null,
+     "suggested_reps": null,
+     "logged_at": 1772625600000
+    },
+    {
+     "id": "fn-set-3",
+     "updated_at": 0,
+     "deleted": 0,
+     "workout_id": "fn-w-2026-03-02",
+     "exercise_id": "Pullups",
+     "machine_id": null,
+     "position": 1,
+     "weight": -40,
+     "unit": "lb",
+     "reps": 10,
+     "seconds": null,
+     "suggested_reps": null,
+     "logged_at": 1772452800001
+    },
+    {
+     "id": "fn-set-4",
+     "updated_at": 0,
+     "deleted": 0,
+     "workout_id": "fn-w-2026-03-04",
+     "exercise_id": "Pushups",
+     "machine_id": null,
+     "position": 1,
+     "weight": 0,
+     "unit": "lb",
+     "reps": 10,
+     "seconds": null,
+     "suggested_reps": null,
+     "logged_at": 1772625600001
+    },
+    {
+     "id": "fn-set-5",
+     "updated_at": 0,
+     "deleted": 0,
+     "workout_id": "fn-w-2026-03-04",
+     "exercise_id": "fn-ex-4",
+     "machine_id": "fn-m-4",
+     "position": 2,
+     "weight": 15,
+     "unit": "lb",
+     "reps": 10,
+     "seconds": null,
+     "suggested_reps": null,
+     "logged_at": 1772625600002
+    }
+   ],
+   "visits": [],
+   "body_weights": [
+    {
+     "id": "fn-bw-1",
+     "updated_at": 0,
+     "deleted": 0,
+     "date": "2026-03-02",
+     "measured_at": 1772435700000,
+     "value": 150.5,
+     "unit": "lb"
+    }
+   ],
+   "settings": []
+  }
+ }
+}

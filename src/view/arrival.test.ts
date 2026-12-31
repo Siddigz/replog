@@ -3,7 +3,7 @@ import { HOME } from '../core/home';
 import { exportJson } from '../data/transfer';
 import { arrive, createLookout, forgetPlace, hasPlace, hasPlaces, isNewPlace, noteUnknown, saveNoGym, savePlace } from './arrival';
 import type { Reading, Unknown } from './arrival';
-import { addGym, chooseGym, deleteGym } from './gyms';
+import { addGym, chooseGym, deleteGym, undoMove } from './gyms';
 import { readHome, startWorkout } from './home';
 import { readDay, readPast } from './past';
 import { readStats } from './stats';
@@ -137,7 +137,7 @@ describe('a place that no gym is at', () => {
     await saveNoGym(test.db, C);
     expect(await exportJson(test.db)).not.toContain('10.02');
     const gymC = await addGym(test.store, 'Gym C', goTo(NOW));
-    expect(await savePlace(test.store, gymC, reading(C), NOW, NOW)).toBe(true);
+    expect(await savePlace(test.store, gymC, reading(C), NOW, NOW)).not.toBeNull();
     expect(await comeTo(C, NOW + MINUTE)).toMatchObject({ gymId: gymC });
   });
 });
@@ -188,7 +188,7 @@ describe('arrive', () => {
     expect(await chosen()).toBe(gymB);
   });
 
-  it('an open workout stays at its gym', async () => {
+  it('a workout stays at the gym that was picked by hand for it', async () => {
     await pick(gymB, NOW);
     const id = await startWorkout(test.store, NOW, ZONE);
     await comeTo(A, NOW + MINUTE);
@@ -255,9 +255,10 @@ describe('arrive', () => {
     expect(await chosen()).toBe(gymA);
   });
 
-  it('a workout at Home stays there', async () => {
+  it('a workout at Home with a set stays there', async () => {
     await pick(HOME.id, NOW - HOUR);
     const id = await startWorkout(test.store, goTo(NOW), ZONE);
+    await addSet(test.store, id, NOW);
     await comeTo(A, NOW + MINUTE);
     expect(await test.store.get('workouts', id)).toMatchObject({ gym_id: HOME.id });
     expect(await chosen()).toBe(HOME.id);
@@ -292,13 +293,149 @@ describe('arrive', () => {
   });
 });
 
+describe('a workout without a set', () => {
+  const start = (time = NOW) => startWorkout(test.store, goTo(time), ZONE);
+  /** The location that was asked for at Start, a little later. */
+  const found = (place: { lat: number; lon: number }, later = 5000, more: Partial<Reading> = {}) => {
+    goTo(NOW + later);
+    return arrive(test.store, reading(place, more), NOW, test.clock.now);
+  };
+  const gymOf = async (id: string) => (await readWorkout(test.store, id, test.clock.now, ZONE))?.gymId;
+
+  it.each(['another gym', 'Home', 'no gym'])('goes from %s to the one the location shows', async (from) => {
+    if (from === 'Home') await pick(HOME.id, NOW - HOUR);
+    const id = await start();
+    if (from === 'no gym') await test.store.put('workouts', { id, gym_id: null });
+    await found(A);
+    expect(await gymOf(id)).toBe(gymA);
+    expect(await chosen()).toBe(gymA);
+    expect(await test.store.atGymSince(id)).toBe(NOW);
+  });
+
+  it('gets the exercises of that gym', async () => {
+    await test.store.put('exercises', { id: 'row', name: 'Row', kind: 'machine', everywhere: 0 });
+    await test.store.addAt('row', gymA);
+    const id = await start();
+    const here = async () => (await test.store.availableAt(await test.store.gymOf(id))).map((one) => one.id);
+    expect(await here()).not.toContain('row');
+    await found(A);
+    expect(await here()).toContain('row');
+  });
+
+  it('stays where no gym is saved, and without a good location', async () => {
+    const id = await start();
+    await found({ lat: 11, lon: 20 });
+    await found(A, 5000, { accuracy: 201 });
+    await found(A, 3 * MINUTE, { at: NOW });
+    expect(await gymOf(id)).toBe(gymB);
+    expect(await chosen()).toBe(gymB);
+  });
+
+  it('goes with a location that comes late, or only when the app is opened again', async () => {
+    const id = await start();
+    await found(A, 25_000);
+    expect(await gymOf(id)).toBe(gymA);
+    await comeTo(B, NOW + 20 * MINUTE);
+    expect(await gymOf(id)).toBe(gymB);
+  });
+
+  it('stays once it has a set, and goes when that was deleted', async () => {
+    const id = await start();
+    const set = await addSet(test.store, id, NOW + 2000);
+    await found(A);
+    expect(await gymOf(id)).toBe(gymB);
+    expect(await chosen()).toBe(gymB);
+    await test.store.remove('sets', set);
+    await comeTo(A, NOW + 5 * MINUTE);
+    expect(await gymOf(id)).toBe(gymA);
+  });
+
+  it.each([['just before Start', -4 * MINUTE], ['while the location was read', 2000]])('stays at a gym picked by hand %s', async (_, when) => {
+    let id = '';
+    if (when > 0) id = await start();
+    await pick(gymB, NOW + when);
+    if (when < 0) id = await start();
+    await found(A);
+    expect(await gymOf(id)).toBe(gymB);
+    // Also at a later arrival, as long as it goes on.
+    await comeTo(A, NOW + 30 * MINUTE);
+    expect(await gymOf(id)).toBe(gymB);
+  });
+
+  it('stays at Home picked by hand during it', async () => {
+    const id = await start();
+    await pick(HOME.id, NOW + 2000);
+    await comeTo(A, NOW + 10 * MINUTE);
+    expect(await gymOf(id)).toBe(HOME.id);
+  });
+
+  it('stays after Undo of a move by hand', async () => {
+    const id = await start();
+    const moved = await pick(gymA, NOW + 1000);
+    goTo(NOW + 2000);
+    await undoMove(test.store, moved!, test.clock.now);
+    await comeTo(A, NOW + 10 * MINUTE);
+    expect(await gymOf(id)).toBe(gymB);
+  });
+
+  it('goes by what was chosen last, by hand or by a location', async () => {
+    await pick(gymB, NOW - 3 * MINUTE);
+    await comeTo(A, NOW - 2 * MINUTE);
+    const id = await start();
+    await found(B);
+    expect(await gymOf(id)).toBe(gymB);
+  });
+
+  it('stays at a gym picked by hand in the same moment as a location found it', async () => {
+    await comeTo(A, NOW - MINUTE);
+    await pick(gymA, NOW - MINUTE);
+    const id = await start();
+    await found(B);
+    expect(await gymOf(id)).toBe(gymA);
+  });
+
+  it('says what moved, only when something did', async () => {
+    await start();
+    expect(await found(A)).toMatchObject({ gymId: gymA, moved: { from: gymB, to: gymA } });
+    expect((await comeTo(A, NOW + MINUTE))?.moved).toBeUndefined();
+  });
+
+  it('goes back with Undo, and stays there', async () => {
+    const id = await start();
+    const { moved } = (await found(A))!;
+    goTo(NOW + 8000);
+    await undoMove(test.store, moved!, test.clock.now);
+    expect(await gymOf(id)).toBe(gymB);
+    expect(await chosen()).toBe(gymB);
+    await comeTo(A, NOW + 10 * MINUTE);
+    await comeTo(B, NOW + 20 * MINUTE);
+    await comeTo(A, NOW + 30 * MINUTE);
+    expect(await gymOf(id)).toBe(gymB);
+  });
+
+  it('goes from a gym that a location chose just before Start', async () => {
+    await comeTo(A, NOW - MINUTE);
+    const id = await start();
+    await found(B);
+    expect(await gymOf(id)).toBe(gymB);
+  });
+
+  it('stays at that gym once it was picked by hand too', async () => {
+    await comeTo(A, NOW - 2 * MINUTE);
+    await pick(gymA, NOW - MINUTE);
+    const id = await start();
+    await found(B);
+    expect(await gymOf(id)).toBe(gymA);
+  });
+});
+
 describe('saving where a gym is', () => {
   beforeEach(async () => { await forgetPlace(test.store, gymA); });
 
   it('saves it, and counts as arriving there', async () => {
     goTo(NOW);
     expect(await hasPlace(test.store, gymA)).toBe(false);
-    expect(await savePlace(test.store, gymA, reading(A), NOW, NOW)).toBe(true);
+    expect(await savePlace(test.store, gymA, reading(A), NOW, NOW)).not.toBeNull();
     expect(await hasPlace(test.store, gymA)).toBe(true);
     expect(await chosen()).toBe(gymA);
     await pick(gymB, NOW + MINUTE);
@@ -313,7 +450,7 @@ describe('saving where a gym is', () => {
     ['old', { at: NOW - 2 * MINUTE - 1 }],
   ])('refuses a reading that is %s', async (_, more) => {
     goTo(NOW);
-    expect(await savePlace(test.store, gymA, reading(A, more), NOW, NOW)).toBe(false);
+    expect(await savePlace(test.store, gymA, reading(A, more), NOW, NOW)).toBeNull();
     expect(await hasPlace(test.store, gymA)).toBe(false);
     expect(await visits()).toEqual([]);
   });
@@ -322,6 +459,13 @@ describe('saving where a gym is', () => {
     await deleteGym(test.store, gymA, goTo(NOW));
     await expect(savePlace(test.store, gymA, reading(A), NOW, NOW)).rejects.toThrow('deleted');
     expect(await test.store.get('gyms', gymA)).toBeNull();
+  });
+
+  it('counts as chosen by hand, so that a gym close by does not take the workout', async () => {
+    await savePlace(test.store, gymA, reading(A, { at: goTo(NOW - MINUTE) }), NOW - MINUTE, NOW - MINUTE);
+    const id = await startWorkout(test.store, goTo(NOW), ZONE);
+    await comeTo(B, NOW + MINUTE);
+    expect(await test.store.gymOf(id)).toBe(gymA);
   });
 
   it('refuses Home', async () => {
@@ -410,7 +554,7 @@ describe('the length of an earlier workout', () => {
     ]);
     expect(all.rows.map(({ place }) => place)).toEqual(sessions.rows.map(({ place }) => place));
     const minutes = day.workouts.map((workout) => workout.minutes);
-    expect(all.rows.reverse().map(({ place }) => place.split(', ')[1])).toEqual(minutes.map((one) => (one === null ? undefined : `${one} min`)));
+    expect(all.rows.reverse().map(({ place }) => /, \d+ min$/.exec(place)?.[0])).toEqual(minutes.map((one) => (one === null ? undefined : `, ${one} min`)));
     return minutes;
   }
   const stats = () => readStats(test.store, { exercise: null }, goTo(NOW + 10 * HOUR), ZONE);

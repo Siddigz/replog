@@ -18,7 +18,7 @@ interface SameMachineSheetProps {
 /** For a machine that so far is at another gym only, or one that is added with the name of another. */
 export function SameMachineSheet({ exerciseId, question, open, failed, onAnswer, onClose }: SameMachineSheetProps) {
   return (
-    <Sheet title={sameTitle(question)} open={open} onClose={onClose}>
+    <Sheet name="same machine" title={sameTitle(question)} open={open} onClose={onClose}>
       <MachineCard exerciseId={exerciseId} name={question.name} lines={question.last} />
       {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
       <View style={styles.answers}>

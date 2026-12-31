@@ -8,6 +8,8 @@ interface FieldProps {
   label: string;
   value: string;
   onChange(text: string): void;
+  /** In grey while it is empty. */
+  placeholder?: string;
   /** Grows with the text, for a note. */
   multiline?: boolean;
   /** Opens the keyboard, on a sheet with nothing else to do first. */
@@ -21,7 +23,7 @@ interface FieldProps {
 }
 
 /** A box to type in, on a sheet. */
-export function Field({ label, value, onChange, multiline, focus, code, onDone, onLeave }: FieldProps) {
+export function Field({ label, value, onChange, placeholder, multiline, focus, code, onDone, onLeave }: FieldProps) {
   const input = useRef<TextInputInstance>(null);
   // Android shows no keyboard for a field that gets the focus before its sheet has it.
   useEffect(() => {
@@ -37,7 +39,7 @@ export function Field({ label, value, onChange, multiline, focus, code, onDone, 
         ref={input} value={value} onChangeText={onChange} accessibilityLabel={label} multiline={multiline}
         maxLength={multiline ? 2000 : 200} onSubmitEditing={onDone} onBlur={onLeave}
         {...code && { autoCapitalize: 'none', autoCorrect: false, spellCheck: false, autoComplete: 'off', keyboardType: 'url' }}
-        selectionColor={SELECTION} cursorColor={colours.text}
+        placeholder={placeholder} placeholderTextColor={colours.quiet} selectionColor={SELECTION} cursorColor={colours.text}
         maxFontSizeMultiplier={MAX_SCALE} style={styles.input}
       />
     </View>

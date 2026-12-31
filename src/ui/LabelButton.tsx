@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
-import { readLabel } from '../core/labels';
 import type { MachineLabel } from '../core/labels';
 import { photographLabel } from '../device/labels';
+import { readLabelFor } from '../view/gymList';
 import type { MachineType } from '../view/gymList';
 import { Button } from './Button';
 import { Text } from './Text';
@@ -32,7 +32,7 @@ export function LabelButton({ types, open, onRead }: LabelButtonProps) {
     setState('busy');
     photographLabel().then((lines) => {
       if (photo !== current.current) return;
-      const label = lines && readLabel(lines, types);
+      const label = lines && readLabelFor(lines, types);
       if (label) onRead(label);
       finish(lines && !label ? 'nothing' : 'ready');
     }).catch(() => finish('failed'));

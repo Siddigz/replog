@@ -1,6 +1,6 @@
-// The review of a FitNotes backup, held for the whole app, so that it is still there after leaving its screen.
+// The review of a file of another app, held for the whole app, so that it is still there after leaving its screen.
 import { useSyncExternalStore } from 'react';
-import { ChoiceError } from '../data/fitnotes';
+import { ChoiceError, NotFitnotesError } from '../data/fitnotes';
 import type { FitnotesData } from '../data/fitnotes';
 import { Refused } from '../view/refused';
 import { importReviewed, readAnswers, readLibrary, saveAnswers } from '../view/review';
@@ -32,6 +32,12 @@ function subscribe(listener: () => void): () => void {
 
 export const useReview = (): Review | null => useSyncExternalStore(subscribe, () => review);
 
+/** Its screen must not be left for these, or what came of it would not be seen. Leaving it with a result forgets that. */
+export function importStep(): 'importing' | 'done' | null {
+  if (review?.result) return 'done';
+  return review !== null && review.share !== null ? 'importing' : null;
+}
+
 export async function openReview(app: App, data: FitnotesData): Promise<void> {
   set({ data, answers: await readAnswers(app.db, data), share: null, problem: null, result: null });
 }
@@ -55,7 +61,7 @@ export async function runImport(app: App): Promise<void> {
     const result = await app.backup.alone(() => importReviewed(app.db, own.data, library, own.answers, app.timeZone, onShare));
     set({ ...own, share: null, result });
   } catch (error) {
-    const why = error instanceof ChoiceError || error instanceof Refused ? error.message : 'That did not work.';
+    const why = error instanceof ChoiceError || error instanceof NotFitnotesError || error instanceof Refused ? error.message : 'That did not work.';
     set({ ...own, share: null, problem: `${why.replace(/\.$/, '')}. Nothing was imported.` });
   }
 }

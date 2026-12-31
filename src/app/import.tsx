@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { toLocal } from '../core/dates';
 import { useApp } from '../ui/app';
 import { Button } from '../ui/Button';
+import { Choices } from '../ui/Choices';
 import { Header } from '../ui/Header';
 import { Icon } from '../ui/Icon';
 import { useImportStays } from '../ui/importFirst';
@@ -18,10 +19,10 @@ import { Failure, Start } from '../ui/Start';
 import { useStill } from '../ui/still';
 import { Heading, Text } from '../ui/Text';
 import { colours } from '../ui/theme';
-import { blockedBy, partsOf, readLibrary, resultText, resultTitle, reviewOf, setsText } from '../view/review';
+import { blockedBy, notKeptOf, partsOf, readLibrary, resultText, resultTitle, reviewOf, setsText } from '../view/review';
 import type { LibraryExercise, Reviewed } from '../view/review';
 
-/** Looking through a FitNotes backup, importing it, and what came of it. */
+/** Looking through a file of another app, importing it, and what came of it. */
 export default function Import() {
   const app = useApp();
   const router = useRouter();
@@ -62,7 +63,7 @@ function Reviewing({ review, library, problem }: { review: Review; library: Libr
     still.hold();
     answer(app, (before) => ({ ...before, othersRight: true }));
   };
-  const blocked = blockedBy(rows, answers);
+  const blocked = blockedBy(rows, answers, data);
   const isImporting = share !== null;
   // What comes of it is always seen.
   usePreventRemove(isImporting, () => {});
@@ -93,8 +94,18 @@ function Reviewing({ review, library, problem }: { review: Review; library: Libr
           ),
         }}
       >
-        <Header title="FitNotes import" onBack={() => { if (!isImporting) router.back(); }} />
+        <Header title="Import" onBack={() => { if (!isImporting) router.back(); }} />
         <Text colour="quiet" style={styles.explain}>Nothing is saved before you tap Import. Tap an exercise to change what it becomes.</Text>
+        {notKeptOf(data) && <Text colour="quiet" style={styles.explain}>{notKeptOf(data)}</Text>}
+        {data.asksUnit && (
+          <View style={styles.unit}>
+            <Text>The file does not say what its weights are in</Text>
+            <Choices
+              options={[{ key: 'lb', text: 'lb' }, { key: 'kg', text: 'kg' }]} chosen={answers.unit ? [answers.unit] : []}
+              onChoose={(unit) => answer(app, (before) => ({ ...before, unit }))}
+            />
+          </View>
+        )}
       </Screen>
       <ReviewSheet
         row={rows.find(({ id }) => id === chosen) ?? null} library={library} open={isOpen && !isImporting} onClose={close}
@@ -146,6 +157,7 @@ function Result({ review: { result } }: { review: Review }) {
 const styles = StyleSheet.create({
   all: { flex: 1 },
   explain: { marginTop: 10 },
+  unit: { marginTop: 18, gap: 8 },
   heading: { marginTop: 24, marginBottom: 12 },
   end: { gap: 12, marginTop: 16 },
   looked: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },

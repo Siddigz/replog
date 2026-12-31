@@ -12,6 +12,7 @@ import { useLive } from '../ui/live';
 import { NewGymSheet } from '../ui/NewGymSheet';
 import { PermissionsCard } from '../ui/PermissionsCard';
 import { readProblem } from '../ui/Problem';
+import { ReportRow } from '../ui/ReportRow';
 import { ReminderSettings } from '../ui/ReminderSettings';
 import { Screen } from '../ui/Screen';
 import { Failure, Start } from '../ui/Start';
@@ -57,6 +58,7 @@ export default function Settings() {
           <RowCard>
             <UpdateRow />
             <Row title="Credits" onPress={() => { void go('/credits'); }} />
+            <ReportRow onFailed={() => setMessage({ text: 'That did not work. Try again.' })} />
           </RowCard>
         </View>
       </Screen>

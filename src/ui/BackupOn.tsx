@@ -110,7 +110,7 @@ export function BackupOn({ state, onMessage, onSheet }: { state: BackupState; on
         <Row title="Turn off on this phone" onPress={() => open('off')} />
       </RowCard>
 
-      <Sheet title={copy ? `Bring back ${dayOf(copy).day}?` : 'Weekly copies'} open={sheet === 'copies'} onClose={close}>
+      <Sheet name="backup copies" title={copy ? `Bring back ${dayOf(copy).day}?` : 'Weekly copies'} open={sheet === 'copies'} onClose={close}>
         <View style={styles.answers} {...still.catcher}>
           {problem && <Text>{problem}</Text>}
           {copy ? (
@@ -145,7 +145,7 @@ export function BackupOn({ state, onMessage, onSheet }: { state: BackupState; on
           ) : !problem && <Text colour="quiet">Looking for them</Text>}
         </View>
       </Sheet>
-      <Sheet title="Add another phone" open={sheet === 'key'} onClose={close}>
+      <Sheet name="backup key" title="Add another phone" open={sheet === 'key'} onClose={close}>
         <View style={styles.answers} {...still.catcher}>
           <Text>On the other phone, open Settings, Online backup, “I have a key already”. Enter the address and the key of this phone.</Text>
           <Text colour="quiet">Who has the key can read and change your workouts. If you keep it, then only in a password manager. A lost key loses nothing: a new one can take its place.</Text>
@@ -158,7 +158,7 @@ export function BackupOn({ state, onMessage, onSheet }: { state: BackupState; on
           ) : <Button kind="other" text="Show the key" onPress={() => setKeyShown(true)} />}
         </View>
       </Sheet>
-      <Sheet title="Enter the new key" open={sheet === 'newKey'} onClose={close}>
+      <Sheet name="backup new key" title="Enter the new key" open={sheet === 'newKey'} onClose={close}>
         <View style={styles.answers} {...still.catcher}>
           <Text>Your other phone shows it under Settings, Online backup, “Add another phone”.</Text>
           <Field label="Key" value={typed} onChange={(text) => { setProblem(null); setTyped(text); }} code focus />
@@ -166,7 +166,7 @@ export function BackupOn({ state, onMessage, onSheet }: { state: BackupState; on
           <Button kind="main" text={isWorking ? 'Checking' : 'Check and go on'} disabled={isWorking} onPress={enterKey} />
         </View>
       </Sheet>
-      <Sheet title="Turn off on this phone?" open={sheet === 'off'} onClose={close}>
+      <Sheet name="backup off" title="Turn off on this phone?" open={sheet === 'off'} onClose={close}>
         <View style={styles.answers} {...still.catcher}>
           <Text>What you log from now on is only on this phone. What is online stays there, and you can turn it on again.</Text>
           {failed && <Text>That did not work. It is still on.</Text>}

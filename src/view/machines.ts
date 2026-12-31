@@ -5,7 +5,7 @@ import type { Machine } from '../data/machines';
 import { isMadeByUse } from '../data/store';
 import type { LoggedSet, MachineChoice, MachineName, Store } from '../data/store';
 import { shown } from './amounts';
-import { capital, dateText, listText, plain } from './names';
+import { capital, dateText, inFileText, listText, plain } from './names';
 import { formatNumber } from './numbers';
 
 /** Given as a machine: the one here without a name, which the first set logged on it makes. */
@@ -27,7 +27,7 @@ export interface SameQuestion {
   isHere?: true;
 }
 
-/** A machine from FitNotes that is in no gym yet. */
+/** A machine from an import that is in no gym yet. */
 export interface OldMachine { id: string; name: string; last: string[] }
 
 // Made from the machine and the gym, so that one answer given twice, or on two phones, makes one machine.
@@ -88,9 +88,9 @@ export async function readMachines(
   const twins = sameNames([...here, ...old].map(({ name }) => name ?? ''));
   const options = await Promise.all([...here, ...old].map(async (machine): Promise<MachineOption> => {
     const { id, name } = machine;
-    const parts = old.includes(machine) ? ['from FitNotes'] : [];
+    const parts = old.includes(machine) ? ['imported'] : [];
     if (twins.has(plain(name ?? ''))) {
-      parts.push(await apartText(store, { exerciseId, machineId: id }, names.get(id)!.gyms.filter((other) => !gym || other !== gymName(gym)), unit));
+      parts.push(await apartText(store, { exerciseId, machineId: id }, names.get(id)!.gyms.filter((other) => !gym || other !== gymName(gym)), unit, names.get(id)));
     }
     return { id, name: name ?? 'Without a name', detail: capital(parts.join(', ')) || null };
   }));
@@ -115,10 +115,10 @@ export function sameNames(all: string[]): Set<string> {
   return new Set(names.filter((name, i) => names.indexOf(name) !== i));
 }
 
-/** What tells a machine from another one with its name: its other gyms, and what was done on it last. */
-export async function apartText(store: Store, of: Of, gyms: string[], unit: Unit): Promise<string> {
+/** What tells a machine from another one with its name: its name in an imported file, its other gyms, and what was done on it last. */
+export async function apartText(store: Store, of: Of, gyms: string[], unit: Unit, machine?: MachineName): Promise<string> {
   const last = await lastOn(store, of, unit);
-  return [...(gyms.length > 0 ? [`at ${listText(gyms)}`] : []), last ? `last time ${last.text}` : 'no sets yet'].join(', ');
+  return [...inFileText(machine), ...(gyms.length > 0 ? [`at ${listText(gyms)}`] : []), last ? `last time ${last.text}` : 'no sets yet'].join(', ');
 }
 
 export async function askAbout(
@@ -130,7 +130,7 @@ export async function askAbout(
   const place = gym ? `at ${gym}` : '';
   return {
     machineId, name: name ?? 'Without a name', gym,
-    last: last ? [`Last time ${place}`.trim(), last.text] : place ? [capital(place)] : [],
+    last: [...inFileText(names.get(machineId)), ...(last ? [`Last time ${place}`.trim(), last.text] : place ? [capital(place)] : [])],
   };
 }
 
@@ -146,7 +146,7 @@ export async function askSame(
 export function sameTitle({ machineId, name, gym, isHere }: SameQuestion): string {
   if (isHere) return `Is this the ${name} that is here already?`;
   if (gym) return `Same machine as at ${gym}?`;
-  return isOld({ id: machineId }) ? `Is this your ${name} from FitNotes?` : `Is this the ${name} you had before?`;
+  return isOld({ id: machineId }) ? `Is this your imported ${name}?` : `Is this the ${name} you had before?`;
 }
 
 /** Puts a machine in a gym, or an exercise when there is no machine to name. */
@@ -221,8 +221,9 @@ export async function canBeOld(
 
 export async function oldMachines(store: Store, exerciseId: string, unit: Unit, today: LocalDate): Promise<OldMachine[]> {
   const old = (await store.machinesAt(exerciseId, null)).filter(isOld);
+  const names = await store.machineNames();
   return Promise.all(old.map(async ({ id, name }) => {
     const last = await lastOn(store, { exerciseId, machineId: id }, unit);
-    return { id, name: capital(name ?? 'Without a name'), last: last ? [`Last time ${dateText(last.date, today)}`, last.text] : [] };
+    return { id, name: capital(name ?? 'Without a name'), last: [...inFileText(names.get(id)), ...(last ? [`Last time ${dateText(last.date, today)}`, last.text] : [])] };
   }));
 }

@@ -172,11 +172,11 @@ export default function WorkoutScreen() {
         }}
       />
       <RestSheet rest={rest.find((one) => one.group === group) ?? null} open={sheet === 'rest'} onClose={close} />
-      <Sheet title={held?.title ?? ''} subtitle={held?.type ?? undefined} open={sheet === 'hide'} onClose={close}>
+      <Sheet name="hide" title={held?.title ?? ''} subtitle={held?.type ?? undefined} open={sheet === 'hide'} onClose={close}>
         <Button kind="other" text={wordsAt(gymId).notHere} onPress={hide} />
         <Text colour="quiet" style={styles.explain}>Stops suggesting it here. Logging it brings it back.</Text>
       </Sheet>
-      <Sheet title="Nothing logged. Remove this workout?" open={sheet === 'empty'} onClose={close}>
+      <Sheet name="remove workout" title="Nothing logged. Remove this workout?" open={sheet === 'empty'} onClose={close}>
         <View style={styles.list}>
           <Button kind="main" text="Remove" onPress={end} />
           <Button kind="other" text="Keep going" onPress={close} />

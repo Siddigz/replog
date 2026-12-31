@@ -68,7 +68,7 @@ function UpdateSheet({ open, onClose }: { open: boolean; onClose(): void }) {
     cancel: updater.cancel,
   };
   return (
-    <Sheet title="Updates" subtitle={`Version ${installed} is installed`} open={open} onClose={close}>
+    <Sheet name="updates" title="Updates" subtitle={`Version ${installed} is installed`} open={open} onClose={close}>
       <View style={styles.parts}>
         {(text || problem) && (
           <View accessibilityLiveRegion="polite" style={styles.texts}>

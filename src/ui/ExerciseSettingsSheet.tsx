@@ -136,7 +136,7 @@ export function ExerciseSettingsSheet(
 
   if (problem === 'read' || !shown) {
     return (
-      <Sheet title={title} open={open && problem === 'read'} onClose={onClose}>
+      <Sheet name="exercise settings unread" title={title} open={open && problem === 'read'} onClose={onClose}>
         <Text style={styles.space}>The settings could not be read.</Text>
         <Button kind="main" text="Try again" onPress={() => setAttempt(attempt + 1)} />
       </Sheet>
@@ -149,7 +149,7 @@ export function ExerciseSettingsSheet(
 
   if (page === 'kind') {
     return (
-      <Sheet title="Kind of exercise" subtitle={title} open={open} onClose={onClose}>
+      <Sheet name="exercise kind" title="Kind of exercise" subtitle={title} open={open} onClose={onClose}>
         <Choices
           options={KINDS} chosen={[shown.kind]}
           onChoose={(kind) => {
@@ -176,7 +176,7 @@ export function ExerciseSettingsSheet(
   if (page === 'own') {
     return (
       <OwnExerciseSheet
-        exerciseId={exerciseId} start={{ name: shown.exerciseName, muscles: shown.muscles }} sets={shown.sets} open={open}
+        exerciseId={exerciseId} start={{ name: shown.exerciseName, muscles: shown.muscles }} own={shown.own} sets={shown.sets} open={open}
         onClose={onClose} onSaved={onClose}
         onDeleted={() => onDone({ text: `${shown.exerciseName} deleted`, undo: () => bringBackExercise(app.store, exerciseId) }, true)}
       />
@@ -215,6 +215,7 @@ export function ExerciseSettingsSheet(
   const place = [shown.name && shown.name !== shown.exerciseName ? shown.exerciseName : '', gymName ? `at ${gymName}` : ''];
   return (
     <Sheet
+      name="exercise settings"
       title={title} subtitle={hasMachine ? capital(place.filter(Boolean).join(' ')) || undefined : undefined} open={open} onClose={onClose}
     >
       {hasMachine && <Field label="Name on the machine" value={name} onChange={setName} onLeave={keepTyped} />}
@@ -261,7 +262,7 @@ export function ExerciseSettingsSheet(
           <Row title="Delete this machine" onPress={() => openPage('delete')} />
         </>
       )}
-      {shown.own && <Row title="Exercise" value={shown.exerciseName} onPress={() => openPage('own')} />}
+      <Row title={shown.own ? 'Exercise' : 'Name of the exercise'} value={shown.exerciseName} onPress={() => openPage('own')} />
     </Sheet>
   );
 }

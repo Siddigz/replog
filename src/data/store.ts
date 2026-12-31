@@ -31,7 +31,7 @@ type LibraryExercise = (typeof library)[number] & { revised?: number };
 
 export interface OpenWorkout { id: string; gym_id: string | null; started_at: number; last_set_at: number | null }
 
-export type MachineChoice = Omit<Machine, 'exercise_id' | 'merged_into' | 'deleted'>;
+export type MachineChoice = Omit<Machine, 'exercise_id' | 'model' | 'merged_into' | 'deleted'>;
 
 /** A set, as it was logged. */
 export interface LoggedSet {
@@ -46,7 +46,8 @@ export interface LoggedSet {
 }
 
 /** What a machine is called and where it is. Merged machines share one, with the id of the one they count as. */
-export interface MachineName { id: string; name: string | null; gyms: string[]; deleted: boolean }
+/** `inFile` is what an imported one was called in the file, where that is another name. */
+export interface MachineName { id: string; name: string | null; gyms: string[]; deleted: boolean; inFile?: string }
 
 /** A row that "Not at this gym" changed. */
 export interface HiddenRow {
@@ -486,7 +487,7 @@ function createSteps(db: Db, deps: Deps): Steps {
     };
     return [...new Set(groups.values())]
       .filter((group) => !group.end.deleted && isHere(group))
-      .map(({ end: { exercise_id, merged_into, deleted, ...choice } }) => choice)
+      .map(({ end: { exercise_id, merged_into, deleted, model, ...choice } }) => choice)
       .sort((a, b) => Number(a.name !== null) - Number(b.name !== null)
         || byName(a.name ?? '', b.name ?? '')
         || (a.id < b.id ? -1 : 1));
@@ -694,7 +695,9 @@ function createSteps(db: Db, deps: Deps): Steps {
       for (const { end, machines } of new Set((await machineGroups(db)).values())) {
         const ids = machines.map(({ id }) => id);
         const gyms = [...new Set(links.filter((link) => ids.includes(link.machine_id)).map(gymName))];
-        for (const id of ids) names.set(id, { id: end.id, name: end.name, gyms, deleted: end.deleted === 1 });
+        // One said to be different from an imported one was copied from it, but is not in the file.
+        const inFile = end.id.startsWith('fn-m-') && end.model?.trim().toLowerCase() !== end.name?.trim().toLowerCase() ? end.model : null;
+        for (const id of ids) names.set(id, { id: end.id, name: end.name, gyms, deleted: end.deleted === 1, ...(inFile && { inFile }) });
       }
       return names;
     },

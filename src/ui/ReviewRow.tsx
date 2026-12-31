@@ -9,17 +9,17 @@ import { colours } from './theme';
 
 const SIZE = { width: 58, height: 50 };
 
-/** An exercise of FitNotes, with what it becomes. */
+/** An exercise of the file, with what it becomes. */
 export const ReviewRow = memo(function ReviewRow({ row, onPress }: { row: Reviewed; onPress(row: Reviewed): void }) {
-  const { name, text, detail, notKept, help, pictured, isUnsure, isOpen } = row;
+  const { title, text, detail, notKept, help, pictured, isUnsure, isOpen } = row;
   return (
     <Press onPress={() => onPress(row)} style={styles.row}>
       {pictured === null ? <View style={[SIZE, styles.none]} />
         : 'kind' in pictured ? <KindThumb kind={pictured.kind} {...SIZE} /> : <Thumb exerciseId={pictured.exerciseId} {...SIZE} />}
       <View style={styles.names}>
-        <Text kind="strong" size={17} lines={2}>{name}</Text>
+        <Text kind="strong" size={17} lines={2}>{title}</Text>
         <Text size={15} lines={2}>{text}</Text>
-        <Text size={14} colour="quiet" lines={2}>{detail}</Text>
+        <Text size={14} colour="quiet" lines={4}>{detail}</Text>
         {help && <Text size={14} colour="gold" lines={4}>{help}</Text>}
         {notKept && <Text size={14} colour="gold" lines={3}>{notKept}</Text>}
       </View>

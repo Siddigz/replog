@@ -4,7 +4,7 @@ import { removeFitnotes } from '../data/fitnotes';
 import type { FitnotesData } from '../data/fitnotes';
 import { exportCsv } from '../data/transfer';
 import { saveExerciseSettings } from './exerciseSettings';
-import { answerRight, answersFrom, blockedBy, foundText, hasAnswers, importReviewed, nothingYet, partsOf, readAnswers, readLibrary, removalText, resultText, resultTitle, reviewOf, saveAnswers, searchLibrary } from './review';
+import { answerRight, answersFrom, blockedBy, notKeptOf, foundText, hasAnswers, importReviewed, nothingYet, partsOf, readAnswers, readLibrary, removalText, resultText, resultTitle, reviewOf, saveAnswers, searchLibrary } from './review';
 import type { Answers, LibraryExercise, Reviewed, ReviewResult } from './review';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
@@ -48,13 +48,14 @@ describe('the list', () => {
   });
 
   it('goes by the number of sets in each part, then by name, and stays when some are answered', () => {
-    const counts = { 'Wiggle': 3, 'Machine Seated': 1, 'Abacus': 1, 'Push Ups': 4, 'Leg Press': 12, 'Barbell Curl': 4, 'Crunch': 1 };
+    const counts = { 'Wiggle': 3, 'Machine Seated': 1, 'Abacus': 1, 'Push Ups': 4, 'Leg Press': 12, 'Barbell Curl': 4, 'Good Morning': 4, 'Lateral Dumbbell Raise': 4, 'Crunch': 1 };
     const file: FitnotesData = {
       exercises: Object.entries(counts).map(([name, sets], i) => ({ id: i + 1, name, measure: 'reps', sets })),
       sets: Object.keys(counts).map((_, i) => set(i + 1, i + 1)), bodyWeights: [],
     };
     const names = (answers: Answers) => partsOf(reviewOf(file, library, answers, TODAY)).map(({ rows }) => rows.map(({ name }) => name));
-    const order = [['Wiggle', 'Abacus', 'Machine Seated'], ['Leg Press', 'Barbell Curl', 'Push Ups', 'Crunch']];
+    // Equal numbers go by the name on top, such as Dumbbell Lateral Raise.
+    const order = [['Wiggle', 'Abacus', 'Machine Seated'], ['Leg Press', 'Barbell Curl', 'Lateral Dumbbell Raise', 'Good Morning', 'Push Ups', 'Crunch']];
     expect(names(nothingYet)).toEqual(order);
     let answers = nothingYet;
     for (const row of reviewOf(file, library, nothingYet, TODAY)) {
@@ -64,11 +65,14 @@ describe('the list', () => {
   });
 
   it('says how many sets, when the last was, and what each becomes', () => {
-    expect(one(PRESS)).toMatchObject({ detail: '2 sets, last on Mar 2', text: 'Leg Press, machine, gym', pictured: { exerciseId: 'Leg_Press' } });
-    expect(one(PUSH)).toMatchObject({ detail: '1 set, last on Mar 2', text: 'Push-Up, home' });
-    expect(one(WIGGLE)).toMatchObject({ text: 'Not found in RepLog', pictured: null });
-    expect(one(FOREARM)).toMatchObject({ text: 'Left out', pictured: null });
-    expect(one(SEATED).text).toMatch(/^Maybe /);
+    expect(one(PRESS)).toMatchObject({ title: 'Leg Press', detail: '2 sets, last on Mar 2', text: 'Machine, gym', pictured: { exerciseId: 'Leg_Press' } });
+    // RepLog's name is on top, and the one of the file under it when it is another.
+    expect(one(PUSH)).toMatchObject({ title: 'Push-Up', detail: 'Push Ups in your file, 1 set, last on Mar 2', text: 'Home' });
+    expect(one(WIGGLE)).toMatchObject({ title: 'Wiggle', detail: '1 set, last on Mar 2', text: 'Not found in RepLog', pictured: null });
+    expect(one(FOREARM)).toMatchObject({ title: 'Forearm Pull-ups', detail: '1 set, last on Mar 2', text: 'Left out', pictured: null });
+    expect(one(SEATED).title).toMatch(/^Maybe /);
+    expect(one(SEATED).detail).toBe('Machine Seated in your file, 1 set, last on Mar 2');
+    expect(one(SEATED, become(SEATED, one(SEATED).becomes)).title).not.toMatch(/^Maybe /);
   });
 
   it('says that the weights of an assisted one are help, and always lets it be checked', () => {
@@ -84,13 +88,13 @@ describe('the list', () => {
   });
 
   it('does not say machine twice', () => {
-    expect(one(WIGGLE, become(WIGGLE, { to: 'library', exerciseId: 'Machine_Hip_Thrust' })).text).toBe('Hip Thrust Machine, gym');
+    expect(one(WIGGLE, become(WIGGLE, { to: 'library', exerciseId: 'Machine_Hip_Thrust' }))).toMatchObject({ title: 'Hip Thrust Machine', text: 'Gym' });
   });
 
   it('says cable for a cable, and the kind and the name of an own one', () => {
-    expect(one(WIGGLE, become(WIGGLE, { to: 'library', exerciseId: 'Face_Pull' })).text).toBe('Face Pull, cable, gym');
-    const own = become(WIGGLE, { to: 'own', name: 'Wiggle', kind: 'machine', muscles: ['chest'] });
-    expect(one(WIGGLE, own)).toMatchObject({ text: 'Your own, machine, gym', pictured: { kind: 'machine' } });
+    expect(one(WIGGLE, become(WIGGLE, { to: 'library', exerciseId: 'Face_Pull' }))).toMatchObject({ title: 'Face Pull', text: 'Cable, gym' });
+    const own = become(WIGGLE, { to: 'own', name: 'Wobble', kind: 'machine', muscles: ['chest'] });
+    expect(one(WIGGLE, own)).toMatchObject({ title: 'Wobble', detail: 'Wiggle in your file, 1 set, last on Mar 2', text: 'Your own, machine, gym', pictured: { kind: 'machine' } });
   });
 
   it('keeps an answered one in its place, and moves one that is now left out to the end', () => {
@@ -116,6 +120,12 @@ describe('a set that RepLog has no place for', () => {
     expect(row({ sets: 1, distances: 0 })).toMatchObject({ isOpen: true, notKept: '1 set without reps is not kept' });
     expect(row({ sets: 2, distances: 0 }).notKept).toBe('2 sets without reps are not kept');
     expect(row({ sets: 0, distances: 1 }).notKept).toBe('The distance of 1 set is not kept');
+    const hang = { id: 9, name: 'Hang', measure: 'time' as const, sets: 1, notKept: { sets: 1, distances: 0 } };
+    expect(reviewOf({ ...data, exercises: [hang], sets: [set(1, 9)] }, library, nothingYet, TODAY)[0].notKept)
+      .toBe('1 set without a time is not kept');
+    expect(notKeptOf(data)).toBeNull();
+    expect(notKeptOf({ ...data, from: 'hevy' })).toBe('Notes, effort, supersets and times of day are not kept.');
+    expect(notKeptOf({ ...data, from: 'hevy', notRead: ['tempo'] })).toMatch(/ RepLog does not know these columns and leaves them out: tempo\.$/);
     expect(row({ sets: 1, distances: 2 }).notKept).toBe('1 set without reps is not kept, nor the distance of 2 sets');
   });
 });
@@ -123,14 +133,14 @@ describe('a set that RepLog has no place for', () => {
 describe('the word home', () => {
   it('is only there when the exercise goes on the list of Home', () => {
     const shared = become(WIGGLE, { to: 'library', exerciseId: 'Pushups' });
-    expect(one(PUSH, shared).text).toBe('Push-Up, gym');
-    expect(one(PUSH, answersFrom(shared, one(WIGGLE, shared), { home: true })).text).toBe('Push-Up, home');
+    expect(one(PUSH, shared).text).toBe('Gym');
+    expect(one(PUSH, answersFrom(shared, one(WIGGLE, shared), { home: true })).text).toBe('Home');
   });
 
   it('is there when what is done at a gym has no set to keep', () => {
     const shared = become(WIGGLE, { to: 'library', exerciseId: 'Pushups' });
     const lost = { ...data, exercises: data.exercises.map((exercise) => (exercise.id === WIGGLE ? { ...exercise, notKept: { sets: 1, distances: 0 } } : exercise)) };
-    expect(reviewOf(lost, library, shared, TODAY).find(({ id }) => id === PUSH)!.text).toBe('Push-Up, home');
+    expect(reviewOf(lost, library, shared, TODAY).find(({ id }) => id === PUSH)!.text).toBe('Home');
   });
 });
 
@@ -157,31 +167,43 @@ describe('what the owner reads after', () => {
   it('says what there is, and what removing it takes', () => {
     const found = { workouts: 1, sets: 6000, bodyWeights: 0, changed: 0, losesChanges: false, isSent: false };
     expect(foundText(found)).toBe('1 workout, 6,000 sets');
-    expect(removalText(found)).toBe('This removes all 6,000 sets from FitNotes. What you logged in RepLog stays.');
+    expect(removalText(found)).toBe('This removes all 6,000 sets that were imported. What you logged in RepLog stays.');
     expect(removalText({ ...found, bodyWeights: 2, changed: 5 }))
-      .toBe('This removes all 6,000 sets and 2 body weights from FitNotes, including sets you changed since. What you logged in RepLog stays.');
-    expect(removalText({ ...found, changed: 1, losesChanges: true })).toBe('This removes all 6,000 sets from FitNotes, including sets you changed since. '
+      .toBe('This removes all 6,000 sets and 2 body weights that were imported, including sets you changed since. What you logged in RepLog stays.');
+    expect(removalText({ ...found, changed: 1, losesChanges: true })).toBe('This removes all 6,000 sets that were imported, including sets you changed since. '
       + 'Names, notes and gyms you gave its exercises and machines go too, unless you logged sets on them. What you logged in RepLog stays.');
-    expect(removalText({ ...found, sets: 0, bodyWeights: 1 })).toBe('This removes 1 body weight from FitNotes. What you logged in RepLog stays.');
+    expect(removalText({ ...found, sets: 0, bodyWeights: 1 })).toBe('This removes 1 body weight that was imported. What you logged in RepLog stays.');
   });
 });
 
 describe('what blocks the import', () => {
   it('an unsure match blocks the import until answered', async () => {
     const almost = { ...become(WIGGLE, { to: 'skip' }), othersRight: true };
-    expect(blockedBy(review(almost), almost)).toBe('1 still to check');
+    expect(blockedBy(review(almost), almost, data)).toBe('1 still to check');
     await expect(importReviewed(test.db, data, library, almost, 'UTC')).rejects.toThrow('1 still to check');
     expect(await test.store.list('sets')).toEqual([]);
 
     const done = answerRight(almost, one(SEATED, almost));
-    expect(blockedBy(review(done), done)).toBeNull();
+    expect(blockedBy(review(done), done, data)).toBeNull();
     expect((await importReviewed(test.db, data, library, done, 'UTC')).sets).toBe(4);
   });
 
   it('so does one without a match, and the others until they were looked at', () => {
-    expect(blockedBy(review(), nothingYet)).toBe('2 still to check');
-    expect(blockedBy(review({ ...allAnswered(), othersRight: false }), { ...allAnswered(), othersRight: false })).toBe('Look through the others and tap “Looks right”');
-    expect(blockedBy(review(allAnswered()), allAnswered())).toBeNull();
+    expect(blockedBy(review(), nothingYet, data)).toBe('2 still to check');
+    expect(blockedBy(review({ ...allAnswered(), othersRight: false }), { ...allAnswered(), othersRight: false }, data)).toBe('Look through the others and tap “Looks right”');
+    expect(blockedBy(review(allAnswered()), allAnswered(), data)).toBeNull();
+  });
+
+  it('so does a file that does not say what its weights are in, until it is chosen', async () => {
+    const strong: FitnotesData = { ...data, from: 'strong', asksUnit: true };
+    // Only of FitNotes is it known that this one is to be left out.
+    const answers = { ...allAnswered(), becomes: { ...allAnswered().becomes, ...become(FOREARM, { to: 'skip' }).becomes }, othersRight: true };
+    expect(blockedBy(reviewOf(strong, library, answers, TODAY), answers, strong)).toBe('Choose lb or kg at the top');
+    await expect(importReviewed(test.db, strong, library, answers, 'UTC')).rejects.toThrow('Choose lb or kg');
+    const chosen = { ...answers, unit: 'kg' as const };
+    expect(blockedBy(reviewOf(strong, library, chosen, TODAY), chosen, strong)).toBeNull();
+    await importReviewed(test.db, strong, library, chosen, 'UTC');
+    expect(await test.db.all('SELECT DISTINCT unit FROM sets')).toEqual([{ unit: 'kg' }]);
   });
 
   it('choosing gym or home is no answer to what it is', () => {

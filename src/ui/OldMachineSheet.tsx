@@ -23,7 +23,7 @@ interface OldMachineSheetProps {
   onClose(): void;
 }
 
-/** After the first set on a machine: whether it is one from FitNotes. The set is saved already. */
+/** After the first set on a machine: whether it is one that was imported. The set is saved already. */
 export function OldMachineSheet({ exerciseId, setId, machines, open, onJoined, onClose }: OldMachineSheetProps) {
   const app = useApp();
   const { failed, isBusy, clear, once } = useOnce();
@@ -55,7 +55,8 @@ export function OldMachineSheet({ exerciseId, setId, machines, open, onJoined, o
   const single = machines.length === 1;
   return (
     <Sheet
-      title={single ? `Is this your ${first.name} from FitNotes?` : 'Is this one of your machines from FitNotes?'}
+      name="old machine"
+      title={single ? `Is this your imported ${first.name}?` : 'Is this one of your imported machines?'}
       open={open} onClose={close}
     >
       {single ? <MachineCard exerciseId={exerciseId} name={first.name} lines={first.last} /> : (
@@ -70,7 +71,9 @@ export function OldMachineSheet({ exerciseId, setId, machines, open, onJoined, o
         {single && <Button kind="main" text="Yes" onPress={() => attach(first.id)} />}
         <Button kind="other" text={single ? 'No' : 'None of these'} onPress={close} />
       </View>
-      <Text colour="quiet">Your set is saved. Yes adds it to your old sets on that machine.</Text>
+      <Text colour="quiet">
+        {single ? 'Your set is saved. Yes adds it to your old sets on that machine.' : 'Your set is saved. Tap a machine to add it to your old sets there.'}
+      </Text>
     </Sheet>
   );
 }

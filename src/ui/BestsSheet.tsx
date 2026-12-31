@@ -27,7 +27,7 @@ export function BestsSheet({ bests, unit, name, reps, open, onClose }: BestsShee
   // No line touches the one that stands out.
   const line = (i: number) => [styles.row, i > 0 && i !== marked && i - 1 !== marked && styles.line, i === marked && styles.marked];
   return (
-    <Sheet title={TITLES[bests.kind]} subtitle={name} open={open} onClose={onClose}>
+    <Sheet name="bests" title={TITLES[bests.kind]} subtitle={name} open={open} onClose={onClose}>
       <View style={styles.rows}>
         {bests.kind === 'weight' ? bests.rows.map((row, i) => (
           <View key={row.reps} accessible style={line(i)}>

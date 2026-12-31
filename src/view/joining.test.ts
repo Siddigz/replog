@@ -120,7 +120,7 @@ describe('joining', () => {
     await sets('b', [90]);
     expect(await joinable(test.store, 'a')).toEqual([
       { id: 'c', name: 'first', detail: null },
-      { id: 'fn-m-1', name: 'Old', detail: 'From FitNotes' },
+      { id: 'fn-m-1', name: 'Old', detail: 'Imported' },
       { id: 'b', name: 'Second', detail: 'At Gym B, last time 90 lb, 10 reps' },
     ]);
   });
@@ -220,7 +220,7 @@ describe('joining when only one has a weight with no plates on', () => {
     expect(await history('b')).toEqual([110, 115]);
   });
 
-  it('attaching one from FitNotes asks about its sets, and is undone whole', async () => {
+  it('attaching an imported one asks about its sets, and is undone whole', async () => {
     await machine('fn-m-1', 'Old', null);
     await sets('fn-m-1', [70]);
     await machine('um|press|x', null, gymA, { empty_weight: 20, empty_unit: 'lb' });

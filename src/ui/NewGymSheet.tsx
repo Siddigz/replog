@@ -61,7 +61,7 @@ export function NewGymSheet({ open, isHere = false, onClose, onFailedLate, onPla
   const close = () => { if (!isLocating) onClose(); };
 
   return (
-    <Sheet title="Add a gym" open={open} onClose={close}>
+    <Sheet name="add gym" title="Add a gym" open={open} onClose={close}>
       <Field label="Name" value={name} onChange={setName} focus onDone={press} />
       <Row
         title="I’m there now" detail="Saves where it is, to choose it when you arrive"

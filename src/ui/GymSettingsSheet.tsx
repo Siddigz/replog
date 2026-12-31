@@ -96,7 +96,7 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
 
   if (page === 'place') {
     return (
-      <Sheet title={`Where ${saved} is`} open={open} onClose={close}>
+      <Sheet name="gym place" title={`Where ${saved} is`} open={open} onClose={close}>
         <Text>
           {isPlaced ? 'Saved. RepLog chooses this gym when you open the app there.' : 'Save it while you’re there. RepLog then chooses this gym when you open the app there.'}
         </Text>
@@ -126,7 +126,7 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
   }
   if (page === 'deleted') {
     return (
-      <Sheet title="Deleted machines" open={open} onClose={close}>
+      <Sheet name="deleted machines" title="Deleted machines" open={open} onClose={close}>
         {notDone}
         {gone?.map(({ id, name: title, detail }) => (
           <Row
@@ -149,7 +149,7 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
   }
   if (page === 'delete') {
     return (
-      <Sheet title={`Delete ${saved}?`} open={open} onClose={close}>
+      <Sheet name="delete gym" title={`Delete ${saved}?`} open={open} onClose={close}>
         <Text>Your workouts there and the sets on its machines are kept.</Text>
         <View style={styles.answers}>
           {notDone}
@@ -173,7 +173,7 @@ export function GymSettingsSheet({ gymId, name: saved, open, onClose, onDeleted,
     );
   }
   return (
-    <Sheet title={saved} open={open} onClose={close}>
+    <Sheet name="gym settings" title={saved} open={open} onClose={close}>
       {!isHome(gymId) && (
         <>
           <Field label="Name" value={name} onChange={setName} onLeave={keepName} />

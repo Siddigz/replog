@@ -7,6 +7,8 @@ export interface Machine extends MachineSetup {
   id: string;
   exercise_id: string;
   name: string | null;
+  /** For one that an import made: its name in the file. With this and no name of its own, it is called what its exercise is. */
+  model: string | null;
   note: string | null;
   merged_into: string | null;
   deleted: number;
@@ -29,10 +31,14 @@ function endOf(machine: Machine, byId: Map<string, Machine>): Machine {
   }
 }
 
-/** The group of each machine by its id, for one exercise or all. Machines are in order of id. */
+/**
+ * The group of each machine by its id, for one exercise or all. Machines are in order of id. An imported one that the owner
+ * did not name has the name of its exercise here. Its row has none, so what shows a name takes it from here.
+ */
 export async function machineGroups(db: Db, exerciseId: string | null = null): Promise<Map<string, MachineGroup>> {
   const machines = await db.all<Machine>(
-    `SELECT id, exercise_id, name, unit, step, step_unit, plates, empty_weight, empty_unit, note, merged_into, deleted
+    `SELECT id, exercise_id, model, unit, step, step_unit, plates, empty_weight, empty_unit, note, merged_into, deleted,
+       CASE WHEN name IS NULL AND model IS NOT NULL THEN (SELECT e.name FROM exercises e WHERE e.id = machines.exercise_id) ELSE name END AS name
      FROM machines
      WHERE ? IS NULL OR exercise_id = ? ORDER BY id`,
     [exerciseId, exerciseId]);

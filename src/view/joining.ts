@@ -7,7 +7,7 @@ import type { MachineName, Store } from '../data/store';
 import { addToSets, loadedSets, takeOffSets } from './emptyWeight';
 import type { AddedWeight } from './emptyWeight';
 import { allSetsOn, isOld, lastOn, placeAt } from './machines';
-import { capital, listText, plain } from './names';
+import { capital, inFileText, listText, plain } from './names';
 import { settings } from './settings';
 
 const WITHOUT_NAME = 'Without a name';
@@ -65,12 +65,14 @@ async function join(store: Store, { from, into, earlierIncluded, keepsNew }: Joi
     sets: earlierIncluded === false ? await addToSets(store, loaded, weight, unit) : [],
   };
   await store.mergeMachines(from, into);
-  const changed = SETTINGS.filter(([column]) => has(first, column) && (keepsNew || !has(second, column))).map((columns) => {
+  // An imported one can be called what its exercise is without a name in its row. That counts, and no other name replaces it.
+  const isCalled = names.get(into)?.name != null;
+  const changed = SETTINGS.filter(([column]) => has(first, column) && (keepsNew || !(has(second, column) || (column === 'name' && isCalled)))).map((columns) => {
     const pick = (machine: Machine): Partial<Machine> => Object.fromEntries(columns.map((column) => [column, machine[column]]));
     return { before: pick(second), after: pick(first) };
   });
   for (const { after } of changed) await store.put('machines', { ...after, id: into });
-  const { name } = (await store.get<Machine>('machines', into))!;
+  const name = (await store.machineNames()).get(into)?.name;
   return { machineId: into, name: name ?? WITHOUT_NAME, undo: { from, changed, added } };
 }
 
@@ -140,8 +142,8 @@ export async function joinable(store: Store, machineId: string): Promise<JoinOpt
   others.sort((a, b) => Number(isAlike(b)) - Number(isAlike(a)) || byName(a.name ?? '', b.name ?? ''));
   return Promise.all(others.map(async ({ id, name, gyms }) => {
     const last = await lastOn(store, { exerciseId, machineId: id }, unit);
-    const place = gyms.length > 0 ? [`at ${listText(gyms)}`] : isOld({ id }) ? ['from FitNotes'] : [];
-    return { id, name: name ?? WITHOUT_NAME, detail: capital([...place, ...(last ? [`last time ${last.text}`] : [])].join(', ')) || null };
+    const place = gyms.length > 0 ? [`at ${listText(gyms)}`] : isOld({ id }) ? ['imported'] : [];
+    return { id, name: name ?? WITHOUT_NAME, detail: capital([...inFileText(names.get(id)), ...place, ...(last ? [`last time ${last.text}`] : [])].join(', ')) || null };
   }));
 }
 
@@ -198,6 +200,6 @@ export async function deletedMachines(store: Store): Promise<JoinOption[]> {
     const exercise = exercises.find((one) => one.id === exercise_id);
     // One joined into another comes back with that one. One without a name or sets was only made by a mistake.
     if (!deleted || end !== id || !exercise || !usesMachines(exercise.kind) || (name === null && !used.has(id))) return [];
-    return [{ id, name: name ?? WITHOUT_NAME, detail: capital([exercise.name, ...(gyms.length > 0 ? [`at ${listText(gyms)}`] : [])].join(', ')) }];
+    return [{ id, name: name ?? WITHOUT_NAME, detail: capital([exercise.name, ...inFileText(names.get(id)), ...(gyms.length > 0 ? [`at ${listText(gyms)}`] : [])].join(', ')) }];
   }).sort((a, b) => byName(a.name, b.name));
 }

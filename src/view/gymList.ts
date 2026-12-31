@@ -1,7 +1,9 @@
 // What a gym has: a list to tick, and adding a machine to it.
 import { isHome } from '../core/home';
+import { readLabel } from '../core/labels';
+import type { LabelLine, MachineLabel } from '../core/labels';
 import { likeness, words } from '../core/likeness';
-import { byName } from '../core/names';
+import { bothNames, byName, repLogName } from '../core/names';
 import type { Kind, Muscle } from '../core/types';
 import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
@@ -12,7 +14,7 @@ import {
   answerSame, apartText, askAbout, askSame, differentAt, differentId, isOld, placeAt, sameNames, settingsOf,
 } from './machines';
 import type { Of, SameQuestion } from './machines';
-import { capital, kindText, listText, plain } from './names';
+import { capital, inFileText, kindText, listText, plain } from './names';
 import { Refused } from './refused';
 import { settings } from './settings';
 
@@ -54,8 +56,8 @@ export type RowOrder = readonly string[];
 export const rowKey = ({ exerciseId, machineId }: Of): string => machineId ?? exerciseId;
 
 /** What stands under the title. */
-export function rowText({ type, on, elsewhere, isOld: fromFitNotes, apart }: GymRow): string {
-  const place = !on && fromFitNotes ? 'from FitNotes' : on || apart || elsewhere.length === 0 ? '' : `at ${listText(elsewhere)}`;
+export function rowText({ type, on, elsewhere, isOld: isImported, apart }: GymRow): string {
+  const place = !on && isImported ? 'imported' : on || apart || elsewhere.length === 0 ? '' : `at ${listText(elsewhere)}`;
   return [type, place, apart].filter(Boolean).join(', ');
 }
 
@@ -112,9 +114,12 @@ export async function readGym(
   const muscles: readonly Muscle[] | null = group && PART_MUSCLES[group];
   const yours: GymRow[] = [];
   const others: GymRow[] = [];
+  /** Machines that only their name in an imported file brings up. Their row says so. */
+  const byFile = new Set<string>();
   for (const { id: exerciseId, name, kind, custom, primary_muscles } of exercises.sort((a, b) => a.common - b.common || byName(a.name, b.name))) {
     const primary = JSON.parse(primary_muscles) as Muscle[];
     if (muscles && !primary.some((muscle) => muscles.includes(muscle))) continue;
+    const isNamed = bothNames({ id: exerciseId, name }).some(matches);
     const row = (machineId: string | null, more: Partial<GymRow>): GymRow => ({
       exerciseId, machineId, title: name, type: capital(listText(primary)), on: isShown.has(exerciseId), elsewhere: [], isOld: false, apart: null,
       own: custom === 1, ...more,
@@ -122,7 +127,9 @@ export async function readGym(
     const own = usesMachines(kind) ? [...machinesOf.get(exerciseId) ?? []].filter(isKnown) : [];
     for (const id of own) {
       const title = names.get(id)!.name;
-      if (!matches(title) && !matches(name)) continue;
+      const isInFile = !matches(title) && !isNamed;
+      if (isInFile && !matches(names.get(id)!.inFile ?? null)) continue;
+      if (isInFile) byFile.add(id);
       const elsewhere = gyms.filter((other) => other.id !== gymId && at.get(other.id)?.has(id)).map((other) => other.name);
       yours.push(row(id, {
         on: here.has(id) && isShown.has(exerciseId), elsewhere, isOld: isOld({ id }) && elsewhere.length === 0,
@@ -132,7 +139,7 @@ export async function readGym(
     // It can be marked as here before any of its machines is.
     const isMarked = isShown.has(exerciseId) && !own.some((id) => here.has(id));
     const isType = own.length === 0 || isMarked;
-    if (matches(name) && (usesMachines(kind) || atHome ? isType : wanted)) (atHome ? yours : others).push(row(null, {}));
+    if (isNamed && (usesMachines(kind) || atHome ? isType : wanted)) (atHome ? yours : others).push(row(null, {}));
   }
   const kinds = new Map(exercises.map(({ id, kind }) => [id, kind]));
   // At Home what needs the least comes first, and stays in the order of how common it is.
@@ -145,7 +152,10 @@ export async function readGym(
   const unit = await settings(store).get('unit');
   for (const one of yours.filter(({ title }) => twins.has(plain(title)))) {
     // Without a machine it is an exercise at Home, and another one with its name is of another kind.
-    one.apart = one.machineId === null ? kindText(kinds.get(one.exerciseId)!).toLowerCase() : await apartText(store, one, one.elsewhere, unit);
+    one.apart = one.machineId === null ? kindText(kinds.get(one.exerciseId)!).toLowerCase() : await apartText(store, one, one.elsewhere, unit, names.get(one.machineId));
+  }
+  for (const one of yours) {
+    if (one.machineId !== null && byFile.has(one.machineId) && !twins.has(plain(one.title))) one.type = [one.type, ...inFileText(names.get(one.machineId))].filter(Boolean).join(', ');
   }
   return { name: gym.name, yours, others };
 }
@@ -237,16 +247,20 @@ export function addMachine(
     const names = await inside.machineNames();
     const all = await inside.list<Parameters<typeof settingsOf>[0]>('machines');
     const here = (await inside.machinesAt(exerciseId, gymId)).map(({ id }) => id);
-    const named = all.filter(({ id, exercise_id }) => exercise_id === exerciseId && names.get(id)!.id === id && names.get(id)!.name !== null);
-    const alike = named.filter(({ name: other }) => plain(other!) === plain(wanted));
+    const nameOf = (id: string) => names.get(id)!.name;
+    const named = all.filter(({ id, exercise_id }) => exercise_id === exerciseId && names.get(id)!.id === id && nameOf(id) !== null);
+    const called = named.filter(({ id }) => plain(nameOf(id)!) === plain(wanted));
+    // An imported one is also asked about by its name in the file, which is what the owner knew it by.
+    const alike = [...called, ...named.filter((one) => !called.includes(one) && plain(names.get(one.id)!.inFile ?? '') === plain(wanted))];
     const alikeHere = alike.filter(({ id }) => here.includes(id));
-    if (renamed && alikeHere.length > 0) throw new Refused(`There is already one called ${wanted} here`);
+    const isTaken = called.some(({ id }) => here.includes(id));
+    if (renamed && isTaken) throw new Refused(`There is already one called ${wanted} here`);
     const next = [...alikeHere, ...alike].find(({ id }) => !different.includes(id));
     if (next) {
       const ask = await askAbout(inside, { exerciseId, machineId: next.id }, names, await settings(inside).get('unit'));
       return { ask: alikeHere.includes(next) ? { ...ask, isHere: true } : ask };
     }
-    if (alikeHere.length > 0) return { rename: freeName(wanted, new Set(named.map(({ name: other }) => plain(other!)))) };
+    if (isTaken) return { rename: freeName(wanted, new Set(named.map(({ id }) => plain(nameOf(id)!)))) };
     // One at another gym is the one to note as different.
     const first = all.find(({ id }) => different.includes(id) && !here.includes(id)) ?? all.find(({ id }) => id === different[0]);
     const known = first && names.get(differentId(first.id, gymId));
@@ -273,7 +287,13 @@ export async function machineTypes(store: Store): Promise<MachineType[]> {
 /** Those that a search finds, with the ones closest to the name on the machine first. */
 export function closestTypes(types: MachineType[], name: string, text: string): MachineType[] {
   const own = words(name);
-  return types.filter((type) => searchKey(type.name).includes(searchKey(text)))
-    .map((type) => ({ type, score: likeness(own, words(type.name)) }))
+  return types.filter((type) => bothNames(type).some((one) => searchKey(one).includes(searchKey(text))))
+    .map((type) => ({ type, score: Math.max(...bothNames(type).map((one) => likeness(own, words(one)))) }))
     .sort((a, b) => b.score - a.score).map(({ type }) => type);
+}
+
+/** As `readLabel`, going by what RepLog calls the types. A name that the owner gave one need not be like that on a label. */
+export function readLabelFor(lines: LabelLine[], types: MachineType[]): MachineLabel<MachineType> | null {
+  const label = readLabel(lines, types.map((type) => ({ type, name: repLogName(type.id) ?? type.name })));
+  return label && { ...label, types: label.types.map(({ type }) => type) };
 }

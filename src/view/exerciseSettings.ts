@@ -1,6 +1,7 @@
 // The settings of an exercise and of a machine, and adding an exercise.
 import { HOME, gymName, isHome } from '../core/home';
 import { canHaveHelp } from '../core/help';
+import { repLogName } from '../core/names';
 import { STEPS, canSetBar, setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
 import type { Kind, Measure, Muscle, Unit } from '../core/types';
@@ -10,6 +11,7 @@ import type { LoggedSet, Store } from '../data/store';
 import { addToSets, loadedSets } from './emptyWeight';
 import type { AddedWeight } from './emptyWeight';
 import { UNNAMED, allSetsOn, chooseMachine, setsOn } from './machines';
+import { cleanName, plain } from './names';
 import { ownRest, setOwnRest } from './rest';
 import { settings } from './settings';
 
@@ -41,7 +43,7 @@ export interface ExerciseSettings {
   asksEarlier: boolean;
   kind: Kind;
   canChangeKind: boolean;
-  /** Added by the owner, who can rename and delete it. One of the library stays as it is. */
+  /** Added by the owner, who can change its muscles and delete it. One of the library can only be renamed. */
   own: boolean;
   muscles: Muscle[];
   /** How many there are, on any machine and on this one. */
@@ -104,7 +106,7 @@ async function readCurrent(store: Store, { exerciseId, machineId: given, gymId }
   return {
     exercise, machine, loaded,
     view: {
-      exerciseName: exercise.name, gymName: gym && gymName(gym), onMachine, name: machine?.name ?? null, note: machine?.note ?? exercise.note ?? '', measure,
+      exerciseName: exercise.name, gymName: gym && gymName(gym), onMachine, name: (machine && names.get(machine.id)?.name) ?? null, note: machine?.note ?? exercise.note ?? '', measure,
       rest: await ownRest(store, exerciseId) ?? usualRest, usualRest, reps: { min: exercise.rep_min, max: exercise.rep_max },
       unit: setup.unit, step: setup.step, plates: (machine?.plates ?? exercise.plates) === 1, emptyWeight: setup.emptyWeight ?? 0,
       canSetBar: canSetBar(exercise),
@@ -197,11 +199,12 @@ export function addExercise(
   store: Store, { name, kind, muscles }: { name: string; kind: Kind; muscles: Muscle[] }, gymId: string | null,
 ): Promise<string> {
   return store.transaction(async (inside) => {
-    const wanted = name.trim();
+    const wanted = cleanName(name);
     if (!wanted) throw new Error('An exercise needs a name');
     if (muscles.length === 0) throw new Error('An exercise needs a main muscle');
-    const same = (await inside.list<{ id: string; name: string; kind: Kind }>('exercises'))
-      .find((one) => one.kind === kind && one.name.toLowerCase() === wanted.toLowerCase());
+    const alike = (await inside.list<{ id: string; name: string; kind: Kind }>('exercises')).filter((one) => one.kind === kind);
+    // One that was renamed is still the one RepLog calls that, unless another has the name now.
+    const same = alike.find(({ name: other }) => plain(other) === plain(wanted)) ?? alike.find(({ id }) => plain(repLogName(id) ?? '') === plain(wanted));
     const id = same?.id ?? await inside.put('exercises', {
       name: wanted, kind, primary_muscles: JSON.stringify(muscles), custom: 1, everywhere: usesMachines(kind) ? 0 : 1,
     });

@@ -74,7 +74,7 @@ describe('a day', () => {
     await past('fn-w-2025-11-06', '2025-11-06 12:00', [{}], { gym_id: null, minutes: 1 });
     const { title, workouts } = await day('2025-11-06');
     expect(title).toBe('Thu, Nov 6, 2025');
-    expect(workouts).toMatchObject([{ place: 'Workout from FitNotes', minutes: null }]);
+    expect(workouts).toMatchObject([{ place: 'Workout, imported', minutes: null }]);
   });
 
   it('marks what was a record then, not what would be one now', async () => {
@@ -224,7 +224,7 @@ describe('the list', () => {
       rows: [
         { workoutId: 'evening', date: '2026-03-02', title: 'Mon, Mar 2', place: 'Workout at Gym B, 60 min', what: 'Bench' },
         { workoutId: 'morning', date: '2026-03-02', title: 'Mon, Mar 2', place: 'Leg day at Gym A, 41 min', what: 'squat, Bench' },
-        { workoutId: 'fn-w-2025-11-06', date: '2025-11-06', title: 'Thu, Nov 6, 2025', place: 'Workout from FitNotes', what: 'Bench' },
+        { workoutId: 'fn-w-2025-11-06', date: '2025-11-06', title: 'Thu, Nov 6, 2025', place: 'Workout, imported', what: 'Bench' },
       ],
     });
   });
@@ -277,8 +277,8 @@ describe('the name of a workout without a type', () => {
     const { rows } = await list();
     const sessions = await readPast(test.store, { limit: 30, of: { exerciseId: 'overhead', machineId: null } }, NOW, ZONE);
     const names = [
-      (await day(date, id)).workouts[0].place, rows.find(({ workoutId }) => workoutId === id)!.place.split(',')[0],
-      sessions.rows.find(({ workoutId }) => workoutId === id)!.place.split(',')[0],
+      (await day(date, id)).workouts[0].place, rows.find(({ workoutId }) => workoutId === id)!.place.replace(/, \d+ min$/, ''),
+      sessions.rows.find(({ workoutId }) => workoutId === id)!.place.replace(/, \d+ min$/, ''),
     ];
     expect(new Set(names).size).toBe(1);
     return names[0];
@@ -300,9 +300,9 @@ describe('the name of a workout without a type', () => {
     expect(await place('mixed')).toBe('Workout at Gym A');
   });
 
-  it('also for one from FitNotes', async () => {
+  it('also for an imported one', async () => {
     await past('fn-w-2025-11-06', '2025-11-06 12:00', PUSH, { gym_id: null });
-    expect(await place('fn-w-2025-11-06')).toBe('Push day from FitNotes');
+    expect(await place('fn-w-2025-11-06')).toBe('Push day, imported');
   });
 
   it('is the type that was chosen, whatever was done', async () => {

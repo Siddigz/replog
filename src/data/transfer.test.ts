@@ -309,7 +309,7 @@ describe('importJson', () => {
   });
 
   it('drops only one byte-order mark', async () => {
-    await refuses(await spoiled(() => {}).then((text) => `\uFEFF\uFEFF${text}`), /not a RepLog backup/);
+    await refuses(await spoiled(() => {}).then((text) => `\uFEFF\uFEFF${text}`), /does not know this file/);
   });
 
   it('does not undo a newer edit with an older file', async () => {
@@ -416,16 +416,16 @@ describe('importJson', () => {
 
   it('refuses text that is not JSON', async () => {
     await fill(store);
-    await refuses('not a backup {', /not a RepLog backup/);
+    await refuses('not a backup {', /does not know this file/);
   });
 
   it.each(['{}', 'null', '[]', '"replog"'])('refuses %s', async (text) => {
     await fill(store);
-    await refuses(text, /not a RepLog backup/);
+    await refuses(text, /does not know this file/);
   });
 
   it('refuses the file of another app', async () => {
-    await refuses(await spoiled((b) => { b.app = 'other'; }), /not a RepLog backup/);
+    await refuses(await spoiled((b) => { b.app = 'other'; }), /does not know this file/);
   });
 
   it('asks for an app update for a higher version', async () => {

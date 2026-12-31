@@ -5,7 +5,7 @@ interface PictureSheetProps { exerciseId: string; title: string; muscles: string
 
 export function PictureSheet({ exerciseId, title, muscles, open, onClose }: PictureSheetProps) {
   return (
-    <Sheet title={title} subtitle={muscles || undefined} open={open} onClose={onClose}>
+    <Sheet name="picture" title={title} subtitle={muscles || undefined} open={open} onClose={onClose}>
       <Picture exerciseId={exerciseId} />
     </Sheet>
   );

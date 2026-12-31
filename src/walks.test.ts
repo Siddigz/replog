@@ -584,7 +584,7 @@ describe('a FitNotes import, then new workouts', () => {
     expect(unnamed).not.toBe(imported.id);
     await phone.store.mergeMachines(unnamed, imported.id);
     expect(await phone.store.machinesAt(PRESS, null)).toEqual([]);
-    expect(await phone.store.machinesAt(PRESS, 'gymA')).toMatchObject([{ id: imported.id, name: 'Seated Press' }]);
+    expect(await phone.store.machinesAt(PRESS, 'gymA')).toMatchObject([{ id: imported.id, name: 'Leg Press' }]);
     const what = { exerciseId: PRESS, machineId: imported.id };
     expect(await plan(w, '2026-03-05', what)).toMatchObject({ sets: [{ weight: 180, reps: 11 }] });
 
@@ -600,7 +600,7 @@ describe('a FitNotes import, then new workouts', () => {
 });
 
 describe('a FitNotes import of two machines of one exercise', () => {
-  it('keeps them apart, by the names the owner gave them there', async () => {
+  it('keeps them apart, under one name', async () => {
     const press = (id: number, exerciseId: number, date: LocalDate, weightLb: number) =>
       ({ id, exerciseId, date, weightLb, reps: 10, seconds: null });
     const backup: FitnotesData = {
@@ -614,7 +614,7 @@ describe('a FitNotes import of two machines of one exercise', () => {
     const choices = new Map([[7, PRESS], [8, PRESS]]);
     await importFitnotes(phone.db, backup, choices, 'UTC');
     const [blue, red] = await phone.store.machinesAt(PRESS, null);
-    expect([blue.name, red.name]).toEqual(['Leg Press Blue', 'Leg Press Red']);
+    expect([blue.name, red.name]).toEqual(['Leg Press', 'Leg Press']);
 
     // Each goes on from its own last time, and is at a gym once used there.
     const w = await start('2026-03-09');
@@ -628,7 +628,7 @@ describe('a FitNotes import of two machines of one exercise', () => {
     // The owner used the other without picking it, then joins the two. The name stays.
     const unnamed = await machineOf(await log(w, [[255, 8]], { exerciseId: PRESS }));
     await phone.store.mergeMachines(unnamed, red.id);
-    expect((await phone.store.machinesAt(PRESS, 'gymA')).map((m) => m.name)).toEqual(['Leg Press Blue', 'Leg Press Red']);
+    expect((await phone.store.machinesAt(PRESS, 'gymA')).map((m) => m.name)).toEqual(['Leg Press', 'Leg Press']);
 
     // A later backup adds to each, and changes no name.
     await phone.store.put('machines', { id: blue.id, name: 'Blue' });
@@ -638,7 +638,7 @@ describe('a FitNotes import of two machines of one exercise', () => {
       .map((session) => session.sets.map((set) => set.weight));
     expect(await weights(blue.id)).toEqual([[180], [185], [185], [190]]);
     expect(await weights(red.id)).toEqual([[250], [255], [260]]);
-    expect((await phone.store.machinesAt(PRESS, 'gymA')).map((m) => m.name)).toEqual(['Blue', 'Leg Press Red']);
+    expect((await phone.store.machinesAt(PRESS, 'gymA')).map((m) => m.name)).toEqual(['Blue', 'Leg Press']);
 
     const restored = await newPhone('two');
     await importJson(restored.db, await exportJson(phone.db));
