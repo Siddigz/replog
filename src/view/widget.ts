@@ -37,9 +37,12 @@ const SOON_MS = 300;
 /**
  * Calls `send` soon after opening and after the last of a burst of changes. Timers stand still in the background, so it
  * does so at once when the app is left, and for what changes after that. One that failed is sent again with the next
- * change or when the app is opened. `again` is for a widget that was just put there.
+ * change or when the app is opened. While no widget `isPlaced`, it only does so when the app is left, so that one that is
+ * put there while the app is closed has something to show. `again` is for a widget that was just put there.
  */
-export function keepSending(changes: Changes, send: () => Promise<void>, isOpen: boolean): { stop(): void; show(inFront: boolean): void; again(): void } {
+export function keepSending(
+  changes: Changes, send: () => Promise<void>, isOpen: boolean, isPlaced: () => boolean = () => true,
+): { stop(): void; show(inFront: boolean): void; again(): void } {
   let isInFront = isOpen;
   let isOld = true;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -50,10 +53,11 @@ export function keepSending(changes: Changes, send: () => Promise<void>, isOpen:
     isOld = false;
     send().catch(() => { isOld = true; });
   };
+  const sendIfPlaced = () => { if (isPlaced()) sendNow(); };
   const sendSoon = () => {
     clearTimeout(timer);
-    if (!isInFront) sendNow();
-    else if (isOld) timer = setTimeout(sendNow, SOON_MS);
+    if (!isInFront) sendIfPlaced();
+    else if (isOld) timer = setTimeout(sendIfPlaced, SOON_MS);
   };
 
   const again = () => {
@@ -70,7 +74,8 @@ export function keepSending(changes: Changes, send: () => Promise<void>, isOpen:
     },
     show(inFront) {
       isInFront = inFront;
-      sendSoon();
+      if (inFront) sendSoon();
+      else sendNow();
     },
   };
 }

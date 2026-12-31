@@ -39,10 +39,9 @@ object Widget {
   /** Called when the first one is put on the home screen. */
   @Volatile var onPlaced: (() -> Unit)? = null
 
-  /** Null when the app has nothing to say while no widget is there. What it said before is old by the time one is. */
-  fun save(ctx: Context, snapshot: String?) {
+  fun save(ctx: Context, snapshot: String) {
     prefs(ctx).edit().putString("snapshot", snapshot).commit()
-    if (snapshot != null) draw(ctx)
+    draw(ctx)
   }
 
   private val thread = Executors.newSingleThreadExecutor()

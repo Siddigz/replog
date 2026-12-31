@@ -180,6 +180,27 @@ describe('keepSending', () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  it('without a widget sends only once each time the app is left, for one that comes later', () => {
+    let isPlaced = false;
+    const sending = keepSending(changes, send, true, () => isPlaced);
+    vi.advanceTimersByTime(5000);
+    changes.notify();
+    vi.advanceTimersByTime(5000);
+    expect(send).toHaveBeenCalledTimes(0);
+    sending.show(false);
+    expect(send).toHaveBeenCalledTimes(1);
+    changes.notify();
+    changes.notify();
+    expect(send).toHaveBeenCalledTimes(1);
+    sending.show(true);
+    vi.advanceTimersByTime(5000);
+    sending.show(false);
+    expect(send).toHaveBeenCalledTimes(2);
+    isPlaced = true;
+    sending.again();
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
   it('ends', () => {
     const sending = keepSending(changes, send, true);
     sending.stop();

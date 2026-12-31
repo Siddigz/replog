@@ -38,12 +38,9 @@ export function WidgetLink() {
   const [isOff, setOff] = useState(false);
 
   useEffect(() => {
-    // Without a widget nothing is read, and an old list of dates must not show on a later one.
-    const send = sendNewest({
-      read: async () => (isWidgetPlaced() ? readWidget(app.store, app.now(), app.timeZone) : null), send: showOnWidget,
-    });
+    const send = sendNewest({ read: () => readWidget(app.store, app.now(), app.timeZone), send: showOnWidget });
     const isInFront = () => AppState.currentState === 'active';
-    const sending = keepSending(app.changes, () => send(async () => {}), isInFront());
+    const sending = keepSending(app.changes, () => send(async () => {}), isInFront(), isWidgetPlaced);
     const listener = AppState.addEventListener('change', () => sending.show(isInFront()));
     const stopListening = onWidgetPlaced(sending.again);
     return () => {

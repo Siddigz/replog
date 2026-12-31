@@ -4,8 +4,8 @@ import { requireOptionalNativeModule } from 'expo';
 interface WidgetModule {
   /** Whether there is any widget on the home screen. */
   isPlaced(): boolean;
-  /** Keeps a WidgetSnapshot as JSON and has the widget drawn again. Null forgets the last one. */
-  setWidget(snapshot: string | null): Promise<void>;
+  /** Keeps a WidgetSnapshot as JSON and has the widget drawn again. */
+  setWidget(snapshot: string): Promise<void>;
   /** The button of the widget that opened the app, once for each tap. */
   takeTap(): 'start' | 'remind' | null;
   /** A button was tapped, for `takeTap`, or the first widget was put on the home screen. */

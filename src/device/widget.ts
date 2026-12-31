@@ -3,9 +3,9 @@ import type { WidgetSnapshot } from '../view/widget';
 
 export const isWidgetPlaced = (): boolean => Widget?.isPlaced() ?? false;
 
-/** Hands the widget on the home screen what to show from now on. Null forgets that, for when there is no widget. */
-export async function showOnWidget(snapshot: WidgetSnapshot | null): Promise<void> {
-  await Widget?.setWidget(snapshot && JSON.stringify(snapshot));
+/** Hands the widget on the home screen what to show from now on. */
+export async function showOnWidget(snapshot: WidgetSnapshot): Promise<void> {
+  await Widget?.setWidget(JSON.stringify(snapshot));
 }
 
 /** The button of the widget that was tapped, also when that opened the app. Once for each tap. */

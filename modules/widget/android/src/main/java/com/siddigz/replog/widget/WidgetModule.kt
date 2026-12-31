@@ -14,7 +14,7 @@ class WidgetModule : Module() {
     Name("Widget")
     Events("onWidgetTap", "onWidgetPlaced")
 
-    AsyncFunction("setWidget") { snapshot: String? -> Widget.save(ctx, snapshot) }
+    AsyncFunction("setWidget") { snapshot: String -> Widget.save(ctx, snapshot) }
     Function("isPlaced") { Widget.isPlaced(ctx) }
     Function("takeTap") { Taps.take() }
     OnCreate {
