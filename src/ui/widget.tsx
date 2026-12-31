@@ -26,9 +26,12 @@ export function WidgetLink() {
   // The workout that the screen in front is about, if any.
   const about = path === '/workout' ? id : workoutId;
   const onScreen = useRef({ path, about });
-  useEffect(() => { onScreen.current = { path, about }; }, [path, about]);
-  // The first screen opens this one by itself. It is read here before that screen takes it.
+  // The first screen opens this one by itself, once. It is read here before that screen takes it.
   const opening = useRef(app.forHome.workoutId);
+  useEffect(() => {
+    onScreen.current = { path, about };
+    if (path === '/workout' && about === opening.current) opening.current = undefined;
+  }, [path, about]);
   const [message, setMessage] = useState<Message | null>(null);
   const [isOff, setOff] = useState(false);
 
