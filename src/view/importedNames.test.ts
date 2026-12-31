@@ -137,6 +137,8 @@ describe('an imported machine', () => {
     };
     expect(await rows('red')).toEqual(['Quadriceps, Red Press in your file', 'Quadriceps, Red Press in your file, imported']);
     expect(await rows('leg press')).toEqual(['Quadriceps', 'Quadriceps, imported']);
+    await test.db.run("UPDATE exercises SET primary_muscles = '[]', secondary_muscles = '[]' WHERE id = ?", [PRESS]);
+    expect(await rows('red')).toEqual(['Red Press in your file', 'Red Press in your file, imported']);
     // With another of its name it is there already, once.
     await bring(only(2));
     expect((await rows('red')).join().match(/Red Press/g)).toHaveLength(2);

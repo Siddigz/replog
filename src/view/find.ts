@@ -109,7 +109,7 @@ export async function find(
         found: {
           exerciseId, machineId, title,
           // Of a group it is not known yet which muscle.
-          detail: isMainly && !hasGroup ? [kindOf, ...inFile].join(', ') : capital([...(type ? [type] : []), `mostly ${listText(primary)}`, ...inFile].join(', ')),
+          detail: isMainly && !hasGroup ? [kindOf, ...inFile].filter(Boolean).join(', ') : capital([...(type ? [type] : []), `mostly ${listText(primary)}`, ...inFile].join(', ')),
           // Travelling west can leave a workout dated after today, which counts as today.
           daysAgo: last === undefined ? null : Math.max(0, daysBetween(last, today)),
         },

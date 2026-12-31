@@ -155,7 +155,7 @@ export async function readGym(
     one.apart = one.machineId === null ? kindText(kinds.get(one.exerciseId)!).toLowerCase() : await apartText(store, one, one.elsewhere, unit, names.get(one.machineId));
   }
   for (const one of yours) {
-    if (one.machineId !== null && byFile.has(one.machineId) && !twins.has(plain(one.title))) one.type = [one.type, ...inFileText(names.get(one.machineId))].join(', ');
+    if (one.machineId !== null && byFile.has(one.machineId) && !twins.has(plain(one.title))) one.type = [one.type, ...inFileText(names.get(one.machineId))].filter(Boolean).join(', ');
   }
   return { name: gym.name, yours, others };
 }
