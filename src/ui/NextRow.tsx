@@ -30,7 +30,7 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
   /** From 0, closed, to 1. */
   const [open] = useState(() => new Animated.Value(isEntering ? 0 : 1));
   const [height] = useState(() => new Animated.Value(0));
-  const finger = useRef({ x: 0, downAt: 0, isHeld: false, isIgnored: false, movedAt: 0, speed: 0, side: 1 });
+  const finger = useRef({ x: 0, downAt: 0, isHeld: false, isIgnored: false, isGone: false, movedAt: 0, speed: 0, side: 1 });
   const latest = useRef({ isStill, onSwipe, onClosed });
   useEffect(() => { latest.current = { isStill, onSwipe, onClosed }; });
 
@@ -45,7 +45,7 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
         return false;
       },
       onMoveShouldSetPanResponder: (_, { dx, dy, numberActiveTouches }) => {
-        if (finger.current.isHeld) return false;
+        if (finger.current.isHeld || finger.current.isGone) return false;
         const kind = sideways({ x: finger.current.x, screen: Dimensions.get('window').width, dx, dy, touches: numberActiveTouches });
         finger.current.isIgnored = kind === 'edge';
         return kind !== null;
@@ -70,6 +70,8 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
         const speed = Date.now() - finger.current.movedAt > RESTED_MS ? 0 : finger.current.speed;
         if (!isGoing({ dx, speed, width: Dimensions.get('window').width })) return comeBack();
         finger.current.side = Math.sign(dx);
+        // From here on, so that a second quick swipe cannot stop it on its way out.
+        finger.current.isGone = true;
         latest.current.onSwipe();
       },
       onPanResponderTerminate: comeBack,
@@ -86,14 +88,20 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
 
   useEffect(() => {
     if (!isClosing) return;
+    finger.current.isGone = true;
+    let isOver = false;
     const going = Animated.sequence([
       Animated.timing(x, { toValue: finger.current.side * Dimensions.get('window').width, duration: OUT_MS, easing: Easing.linear, useNativeDriver: true }),
       Animated.timing(open, { toValue: 0, duration: CLOSE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
     ]);
-    going.start(({ finished }) => { if (finished) latest.current.onClosed(); });
+    // Also when something stopped it, or the row would stay there and take no taps.
+    going.start(() => { if (!isOver) latest.current.onClosed(); });
     return () => {
+      isOver = true;
       going.stop();
-      // Brought back before it had gone.
+      // It was brought back before it had gone, or is no longer suggested.
+      latest.current.onClosed();
+      finger.current.isGone = false;
       x.setValue(0);
       open.setValue(1);
       setOpening(false);

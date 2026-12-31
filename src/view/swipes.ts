@@ -14,7 +14,8 @@ export const swipe = (swipes: Swipes, id: string): Swipes =>
   (swipes.gone.includes(id) ? swipes : { gone: [...swipes.gone, id], closing: [...swipes.closing, id] });
 
 /** Its place has closed. */
-export const closed = ({ gone, closing }: Swipes, id: string): Swipes => ({ gone, closing: closing.filter((one) => one !== id) });
+export const closed = (swipes: Swipes, id: string): Swipes =>
+  (swipes.closing.includes(id) ? { ...swipes, closing: swipes.closing.filter((one) => one !== id) } : swipes);
 
 /** The first three that are left, and between them those that are closing. */
 export function nextRows<T extends { exerciseId: string }>(next: T[], { gone, closing }: Swipes): { exercise: T; isClosing: boolean }[] {
