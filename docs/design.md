@@ -110,7 +110,8 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Deleting a machine | Offers joining it first, and it can come back later | Deleting for good: its history would be lost |
 | Deleting a gym | Its workouts and machines are kept | Deleting them too: the history is worth more than the gym |
 | Deleting the gym of an open workout | Refused until the workout is over or moved. If another phone deletes it, the workout has no gym | Allowing it: sets and questions would point at a gym that is gone |
-| Changing an exercise's name or muscles | Only for exercises added in the app | The library's too: its pictures and suggestions go by them |
+| Changing an exercise's name | Any exercise. One that came with RepLog is still found by RepLog's name, an import goes by that name, and an empty name brings it back | Only for those added in the app: the owner's own words would not fit. A name beside the first one: a change of the tables for little |
+| Changing an exercise's muscles | Only for exercises added in the app | The library's too: its pictures and suggestions go by them |
 | Corrections of the bundled exercises | Reach an exercise that was never changed on the phone. One that was stays as it is | Always: they would undo the owner's changes. Column by column: more to keep for something rare |
 | Old FitNotes machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |

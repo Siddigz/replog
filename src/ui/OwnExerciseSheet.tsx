@@ -14,6 +14,10 @@ import { Text } from './Text';
 interface OwnExerciseSheetProps {
   exerciseId: string;
   start: { name: string; muscles: Muscle[] };
+  /** Added by the owner. One that came with RepLog has only its name to change. */
+  own: boolean;
+  /** What RepLog calls it, if it was renamed. */
+  repLogName: string | null;
   /** How many it has. */
   sets: number;
   open: boolean;
@@ -22,8 +26,8 @@ interface OwnExerciseSheetProps {
   onDeleted(): void;
 }
 
-/** For an exercise that the owner added: its name, its main muscles and deleting it. */
-export function OwnExerciseSheet({ exerciseId, start, sets, open, onClose, onSaved, onDeleted }: OwnExerciseSheetProps) {
+/** The name of an exercise, and for one that the owner added its main muscles and deleting it. */
+export function OwnExerciseSheet({ exerciseId, start, own, repLogName, sets, open, onClose, onSaved, onDeleted }: OwnExerciseSheetProps) {
   const app = useApp();
   const { failed, refusal, isBusy, clear, once } = useOnce();
   const [name, setName] = useState(start.name);
@@ -34,7 +38,7 @@ export function OwnExerciseSheet({ exerciseId, start, sets, open, onClose, onSav
 
   const save = () => once(async () => {
     // One from FitNotes can have no muscles yet, and still get another name.
-    await changeExercise(app.store, exerciseId, { name, ...(muscles.length > 0 && { muscles }) });
+    await changeExercise(app.store, exerciseId, { name, ...(own && muscles.length > 0 && { muscles }) });
     onSaved();
   });
   const remove = () => once(async () => {
@@ -61,6 +65,17 @@ export function OwnExerciseSheet({ exerciseId, start, sets, open, onClose, onSav
       </Sheet>
     );
   }
+  const problem = failed && <Text style={styles.problem}>{refusal ?? 'That was not saved. Try again.'}</Text>;
+  if (!own) {
+    return (
+      <Sheet title="Name of the exercise" subtitle={start.name} open={open} onClose={close}>
+        <Field label="Name" value={name} onChange={setName} />
+        {repLogName !== null && <Text size={15} colour="quiet">RepLog calls it {repLogName}. Save it empty to go back to that.</Text>}
+        {problem}
+        <View style={styles.answers}><Button kind="main" text="Save" onPress={save} /></View>
+      </Sheet>
+    );
+  }
   return (
     <Sheet title="Your exercise" subtitle={start.name} open={open} onClose={close}>
       {/* Save too, or it could come under the second tap of a double one. */}
@@ -68,7 +83,7 @@ export function OwnExerciseSheet({ exerciseId, start, sets, open, onClose, onSav
         <Field label="Name" value={name} onChange={setName} />
         <Text size={15} colour="quiet" style={styles.muscles}>Main muscles</Text>
         <MusclePicker chosen={muscles} onChange={setMuscles} onMoved={still.hold} />
-        {failed && <Text style={styles.problem}>{refusal ?? 'That was not saved. Try again.'}</Text>}
+        {problem}
         <View style={styles.answers}>
           <Button kind="main" text="Save" disabled={!name.trim() || (muscles.length === 0 && start.muscles.length > 0)} onPress={save} />
           <Button
