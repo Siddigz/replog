@@ -47,6 +47,22 @@ describe('the list', () => {
     ]);
   });
 
+  it('goes by the number of sets in each part, then by name, and stays when some are answered', () => {
+    const counts = { 'Wiggle': 3, 'Machine Seated': 1, 'Abacus': 1, 'Push Ups': 4, 'Leg Press': 12, 'Barbell Curl': 4, 'Crunch': 1 };
+    const file: FitnotesData = {
+      exercises: Object.entries(counts).map(([name, sets], i) => ({ id: i + 1, name, measure: 'reps', sets })),
+      sets: Object.keys(counts).map((_, i) => set(i + 1, i + 1)), bodyWeights: [],
+    };
+    const names = (answers: Answers) => partsOf(reviewOf(file, library, answers, TODAY)).map(({ rows }) => rows.map(({ name }) => name));
+    const order = [['Wiggle', 'Abacus', 'Machine Seated'], ['Leg Press', 'Barbell Curl', 'Push Ups', 'Crunch']];
+    expect(names(nothingYet)).toEqual(order);
+    let answers = nothingYet;
+    for (const row of reviewOf(file, library, nothingYet, TODAY)) {
+      answers = answersFrom(answers, row, { becomes: { to: 'library', exerciseId: 'Pushups' }, home: true });
+      expect(names(answers)).toEqual(order);
+    }
+  });
+
   it('says how many sets, when the last was, and what each becomes', () => {
     expect(one(PRESS)).toMatchObject({ detail: '2 sets, last on Mar 2', text: 'Leg Press, machine, gym', pictured: { exerciseId: 'Leg_Press' } });
     expect(one(PUSH)).toMatchObject({ detail: '1 set, last on Mar 2', text: 'Push-Up, home' });
