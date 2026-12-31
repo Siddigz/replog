@@ -45,9 +45,10 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
         return false;
       },
       onMoveShouldSetPanResponder: (_, { dx, dy, numberActiveTouches }) => {
-        if (finger.current.isHeld || finger.current.isGone) return false;
+        if (finger.current.isHeld) return false;
         const kind = sideways({ x: finger.current.x, screen: Dimensions.get('window').width, dx, dy, touches: numberActiveTouches });
-        finger.current.isIgnored = kind === 'edge';
+        // One on its way out is taken as well, or the finger would open the exercise.
+        finger.current.isIgnored = kind === 'edge' || finger.current.isGone;
         return kind !== null;
       },
       // The list does not scroll with the same finger.
@@ -80,7 +81,7 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
         finger.current.isGone = true;
         latest.current.onSwipe();
       },
-      onPanResponderTerminate: comeBack,
+      onPanResponderTerminate: () => { if (!finger.current.isIgnored) comeBack(); },
     });
   });
 
