@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import type { ScrollViewInstance } from 'react-native';
 import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { createSheets } from '../view/sheets';
@@ -12,10 +13,14 @@ import { EDGE, SHADE, colours } from './theme';
 /** Those that are open. They cover every screen, so they close before one opens from outside them. */
 export const sheets = createSheets();
 
-interface SheetProps { title: string; subtitle?: string; open: boolean; onClose(): void; children: ReactNode }
+interface SheetProps {
+  title: string; subtitle?: string; open: boolean; onClose(): void; children: ReactNode;
+  /** Scrolls down when it becomes true, for when only the button at the end is left to press. */
+  atEnd?: boolean;
+}
 
 /** Comes up over a screen. It closes with X, the back button and a tap outside. */
-export function Sheet({ title, subtitle, open, onClose, children }: SheetProps) {
+export function Sheet({ title, subtitle, open, onClose, children, atEnd = false }: SheetProps) {
   const { top, bottom } = useSafeAreaInsets();
   const { buttons, space } = useNavigationBar();
   const [below] = useState(() => new Animated.Value(0));
@@ -23,6 +28,14 @@ export function Sheet({ title, subtitle, open, onClose, children }: SheetProps) 
   const still = useStill();
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
+
+  const scroll = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    if (!atEnd) return;
+    // After what was chosen has taken its place, and the keyboard has gone.
+    const timer = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 300);
+    return () => clearTimeout(timer);
+  }, [atEnd]);
 
   useEffect(() => (open ? sheets.add(() => close.current()) : undefined), [open]);
 
@@ -48,7 +61,7 @@ export function Sheet({ title, subtitle, open, onClose, children }: SheetProps) 
             <IconButton icon="close" label="Close" colour="button" onPress={onClose} />
           </View>
           <ScrollView
-            keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+            ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
             style={styles.scroll} contentContainerStyle={{ paddingHorizontal: EDGE, paddingTop: 16, paddingBottom: space + 20 }}
           >
             {children}
