@@ -80,7 +80,13 @@ tables or columns change, `src/data/backupVersions.ts` and its fixtures need thr
 The tests fail when one of these is forgotten.
 
 The online store and its weekly copies keep rows from before the change. So a new column needs a default or may be empty, and columns are not
-renamed or removed: `src/data/sync.ts` fills in what an older row lacks. A list that changes values also has to set `dirty = 1` on those rows.
+renamed or removed: `src/data/sync.ts` fills in what an older row lacks.
+
+A list that changes values also has to set `dirty = 1` and `updated_at = updated_at + 1` on those rows. With the same date the store
+keeps the greater of the two texts, which can be the old one. `src/data/sync.test.ts` shows it with two phones.
+
+A phone can still get an old value after its own change: from the store, a weekly copy or an old file. So the code has to go on reading the old
+value, and a rule in `src/data/values.ts` that becomes stricter must still take the rows from before. One bad row stops a whole backup.
 
 ## Licences of what the app contains
 

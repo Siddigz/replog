@@ -1,7 +1,7 @@
 // The online backup of this phone: whether it is on, when it runs, and what the owner can do with it.
 import type { CopyInfo } from '../../server/src/shared';
 import type { Db } from '../data/db';
-import { SyncError, backupStatus, checkStore, listCopies, restoreCopy, syncNow } from '../data/sync';
+import { SyncError, backupStatus, checkKey, findStore, listCopies, restoreCopy, syncNow } from '../data/sync';
 import type { Reason, SyncDeps, SyncResult } from '../data/sync';
 import { createSyncer } from '../data/syncer';
 import type { Timers } from '../data/syncer';
@@ -10,6 +10,8 @@ import type { Timers } from '../data/syncer';
 const ON = 'backup_on';
 const ADDRESS = 'backup_address';
 const KEY = 'backup_key';
+/** Each key that was ever sent, with the address it went to. */
+const SENT = 'backup_sent';
 
 export interface BackupState {
   isOn: boolean;
@@ -25,7 +27,8 @@ export interface BackupState {
   problem: Reason | null;
 }
 
-export type Missing = NonNullable<Awaited<ReturnType<typeof checkStore>>>;
+/** `used key`: it went to another address before, where somebody else could have it from. */
+export type Missing = NonNullable<Awaited<ReturnType<typeof checkKey>>> | 'used key';
 
 export interface Backup {
   /** Tells when a backup starts or ends, and when it is turned on or off. `turn` is another number each time. */
@@ -42,7 +45,7 @@ export interface Backup {
   key(): Promise<string>;
   /** Another key in its place, which the store does not know yet. */
   replaceKey(): Promise<string>;
-  /** What is still missing, or null. It sends no data and saves nothing. */
+  /** What is still missing, or null. It sends no data, and the key only to an online store. */
   check(address: string, key: string): Promise<Missing | null>;
   turnOn(address: string, key: string): Promise<void>;
   /** What was sent stays online, and the key and the address stay here. */
@@ -123,6 +126,15 @@ export function createBackup({ db, fetch, now, timers, makeKey, onReceived }: De
     return key;
   };
 
+  /** A key goes to one address only. Noted before it is sent, since what is sent cannot be taken back. */
+  const mayGoTo = (address: string, key: string): Promise<boolean> => db.transaction(async (tx) => {
+    const [row] = await tx.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [SENT]);
+    const sent = JSON.parse(row?.value ?? '{}') as Record<string, string>;
+    if (sent[key] !== undefined) return sent[key] === address;
+    await set(tx, SENT, JSON.stringify({ ...sent, [key]: address }));
+    return true;
+  });
+
   return {
     subscribe(listener) {
       listeners.add(listener);
@@ -143,7 +155,12 @@ export function createBackup({ db, fetch, now, timers, makeKey, onReceived }: De
     },
     key: () => queue(async () => await get(KEY) ?? await saveNewKey()),
     replaceKey: () => queue(saveNewKey),
-    check: (address, key) => checkStore({ fetch, now, url: address, key }),
+    async check(address, key) {
+      const missing = await findStore({ fetch, url: address });
+      if (missing) return missing;
+      if (!await mayGoTo(address, key)) return 'used key';
+      return checkKey({ fetch, now, url: address, key });
+    },
     async turnOn(address, key) {
       await alone(() => db.transaction(async (tx) => {
         await set(tx, KEY, key);

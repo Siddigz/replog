@@ -10,7 +10,7 @@ import { openNodeDb } from './nodeDb';
 import { migrate, TABLES } from './schema';
 import { createStore } from './store';
 import type { Store } from './store';
-import { backupStatus, checkStore, listCopies, restoreCopy, syncNow } from './sync';
+import { backupStatus, checkKey, findStore, listCopies, restoreCopy, syncNow } from './sync';
 import { exportJson, importJson } from './transfer';
 import { watchDb } from './watchDb';
 
@@ -62,6 +62,7 @@ function fakeOnline(id = 'store1') {
     fetch: (async (url: string, init: RequestInit) => {
       expect(url).toBe('https://backup.test/api/sync');
       expect(init.method).toBe('POST');
+      expect(init.redirect).toBe('error');
       expect(new Headers(init.headers).get('authorization')).toBe('Bearer made-up-key');
       const request = JSON.parse(init.body as string) as SyncRequest;
       online.requests.push(request);
@@ -1027,22 +1028,39 @@ describe('what the app hears about a sync', () => {
   });
 });
 
-describe('checkStore', () => {
-  const check = (answer: () => Response, key = 'made-up-key') =>
-    checkStore({ ...deps((async () => answer()) as unknown as typeof fetch), key });
+describe('looking whether an online store is ready', () => {
+  const asked: (string | null)[] = [];
+  const answering = (answer: () => Response) => deps((async (_: string, init: RequestInit) => {
+    expect(init.redirect).toBe('error');
+    asked.push(new Headers(init.headers).get('authorization'));
+    return answer();
+  }) as unknown as typeof fetch);
+  beforeEach(() => { asked.length = 0; });
+
+  it.each<[string, () => Response, string | null]>([
+    ['asks for a key', () => json({ error: 'key' }, 401), null],
+    ['has no key yet', () => json({ error: 'not set up' }, 503), 'no key'],
+    ['is something else that asks for a key', () => json({ error: 'login' }, 401), 'no store'],
+    ['is a page that asks for a key', () => new Response('<html>', { status: 401 }), 'no store'],
+    ['lets everyone in', () => json([]), 'no store'],
+    ['is a page', () => new Response('<html>parked</html>', { status: 404 }), 'no store'],
+    ['has a fault', () => json({ error: 'server' }, 500), 'server'],
+    ['is not reached', () => { throw new TypeError('no signal'); }, 'offline'],
+  ])('sends no key to one that %s', async (_, answer, missing) => {
+    expect(await findStore(answering(answer))).toBe(missing);
+    expect(asked).toEqual([null]);
+  });
 
   it.each<[string, () => Response, string | null]>([
     ['is ready', () => json([]), null],
     ['has another key', () => json({ error: 'key' }, 401), 'key'],
-    ['has no key yet', () => json({ error: 'not set up' }, 503), 'no key'],
     ['has no tables yet', () => json({ error: 'server' }, 500), 'server'],
-    ['is a page of something else', () => new Response('<html>', { status: 404 }), 'no store'],
-    ['answers with something else', () => json({ hello: 1 }), 'no store'],
-    ['does not answer', () => { throw new TypeError('failed'); }, 'offline'],
-  ])('says when the store %s, and writes nothing', async (_, answer, missing) => {
-    const before = [await everything(), await local()];
-    expect(await check(answer)).toBe(missing);
-    expect([await everything(), await local()]).toEqual(before);
+    ['is something else', () => json({}), 'no store'],
+    ['is a page', () => new Response('<html>'), 'no store'],
+    ['is not reached', () => { throw new TypeError('no signal'); }, 'offline'],
+  ])('tells with the key that it %s', async (_, answer, missing) => {
+    expect(await checkKey(answering(answer))).toBe(missing);
+    expect(asked).toEqual(['Bearer made-up-key']);
   });
 });
 
@@ -1054,5 +1072,38 @@ describe('listCopies', () => {
       await expect(listCopies(deps((async () => json(bad)) as unknown as typeof fetch))).rejects.toMatchObject({ reason: 'server' });
     }
     await expect(listCopies(deps((async () => json({}, 401)) as unknown as typeof fetch))).rejects.toMatchObject({ reason: 'key' });
+  });
+});
+
+describe('a change of the tables that changes values', () => {
+  // What docs/building.md asks of such a list in MIGRATIONS.
+  const change = (on: Db, to: string) => on.run("UPDATE gyms SET name = ?, dirty = 1, updated_at = updated_at + 1 WHERE id = 'g'", [to]);
+
+  it.each([['a', 'b'], ['b', 'a']])('reaches the store and every phone, from %s to %s', async (from, to) => {
+    const online = fakeOnline();
+    const other = await emptyDb();
+    await store.put('gyms', { id: 'g', name: from });
+    for (const phone of [db, other]) expect(await syncNow(phone, deps(online.fetch))).toEqual({ ok: true });
+    for (const phone of [db, other]) {
+      await change(phone, to);
+      expect(await syncNow(phone, deps(online.fetch))).toEqual({ ok: true });
+    }
+    const fresh = await emptyDb();
+    for (const phone of [db, other, fresh]) {
+      expect(await syncNow(phone, deps(online.fetch))).toEqual({ ok: true });
+      expect(await phone.all('SELECT name, dirty FROM gyms')).toEqual([{ name: to, dirty: 0 }]);
+    }
+  });
+
+  it('does not undo what was edited later on another phone', async () => {
+    const online = fakeOnline();
+    const other = await emptyDb();
+    await store.put('gyms', { id: 'g', name: 'a' });
+    for (const phone of [db, other]) await syncNow(phone, deps(online.fetch));
+    clock += DAY;
+    await newStore(other).put('gyms', { id: 'g', name: 'edited' });
+    await change(db, 'b');
+    for (const phone of [db, other, db]) await syncNow(phone, deps(online.fetch));
+    expect(await db.all('SELECT name FROM gyms')).toEqual([{ name: 'edited' }]);
   });
 });

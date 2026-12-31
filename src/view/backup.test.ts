@@ -143,6 +143,60 @@ describe('the key', () => {
   });
 });
 
+describe('where the key goes', () => {
+  let got: [address: string, key: string | null][];
+  const servers: Record<string, (hasKey: boolean) => Response | null> = {};
+  const say = (body: unknown, status: number) => new Response(JSON.stringify(body), { status });
+  beforeEach(() => {
+    got = [];
+    // A null goes on to the real store.
+    Object.assign(servers, {
+      'https://parked.test': () => new Response('<html>parked</html>'),
+      'https://liar.test': (hasKey: boolean) => (hasKey ? new Response('<html>thank you</html>') : say({ error: 'key' }, 401)),
+      [ADDRESS]: () => null,
+    });
+    answer = (async (url: string, init: RequestInit) => {
+      const { origin } = new URL(url);
+      const key = new Headers(init.headers).get('authorization')?.slice(7) ?? null;
+      got.push([origin, key]);
+      return servers[origin](key !== null) ?? server.fetch(url.replace(origin, ADDRESS), init);
+    }) as unknown as typeof fetch;
+  });
+
+  it('is only to a server that has shown to be a store', async () => {
+    const key = await backup.key();
+    expect(await backup.check('https://parked.test', key)).toBe('no store');
+    expect(got).toEqual([['https://parked.test', null]]);
+    expect(await backup.check(ADDRESS, key)).toBeNull();
+    expect(got.slice(1)).toEqual([[ADDRESS, null], [ADDRESS, key]]);
+  });
+
+  it('is never to a second address, whether the key is of this phone or another one', async () => {
+    const key = await backup.key();
+    for (const use of [key, keyOf('c3'.repeat(32))]) {
+      got = [];
+      expect(await backup.check('https://liar.test', use)).toBe('no store');
+      expect(got.at(-1)).toEqual(['https://liar.test', use]);
+      got = [];
+      expect(await backup.check(ADDRESS, use)).toBe('used key');
+      expect(got).toEqual([[ADDRESS, null]]);
+    }
+    // Also after the app was closed. A new key can be used.
+    const again = openBackup(db);
+    expect(await again.check(ADDRESS, key)).toBe('used key');
+    expect(await backup.check(ADDRESS, await backup.replaceKey())).toBe('key');
+  });
+
+  it('can be to the same address again and again', async () => {
+    for (let i = 0; i < 2; i++) expect(await backup.check(ADDRESS, OWN)).toBeNull();
+    await backup.turnOn(ADDRESS, OWN);
+    await through();
+    await backup.turnOff();
+    expect(await backup.check('https://liar.test', OWN)).toBe('used key');
+    expect(await backup.check(ADDRESS, OWN)).toBeNull();
+  });
+});
+
 describe('once it is on', () => {
   const sent = async () => (await server.db.prepare('SELECT id FROM rows ORDER BY id').all<{ id: string }>()).results.map(({ id }) => id);
 

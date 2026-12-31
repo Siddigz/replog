@@ -50,6 +50,7 @@ export function backupRow({ isOn, wasOn, lastBackup, problem }: BackupState, now
 }
 
 const MISSING: Record<Missing, string> = {
+  'used key': 'This key went to another address before, so it is not used here. Make a new one, or enter the first address again.',
   offline: 'No answer from this address. Look at the address, and whether this phone is online.',
   'no store': `There is no RepLog store at this address. Look at the address, or run “${SCRIPT}” first.`,
   'no key': `The store is online but has no key yet. Run “${SCRIPT}” again and paste the fingerprint.`,

@@ -51,35 +51,39 @@ const setLocal = (db: Db, key: LocalKey, value: string | number): Promise<void> 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-async function ask(deps: SyncDeps, path: string, body?: SyncRequest): Promise<{ status: number; reply: unknown }> {
-  // A browser refuses to run its fetch as a method of another object.
-  const { fetch, url, key, signal } = deps;
-  // Such a key cannot be put in a header, and would look like having no network.
-  if (!/^[\x21-\x7e]+$/.test(key)) throw new SyncError('key');
+type Asked = Pick<SyncDeps, 'fetch' | 'url' | 'signal'>;
 
+async function request({ fetch, url, signal }: Asked, path: string, key: string | null, body?: SyncRequest): Promise<{ status: number; text: string }> {
   if (signal?.aborted) throw new SyncError('offline');
 
   const controller = new AbortController();
   const stop = () => controller.abort();
   signal?.addEventListener('abort', stop);
   const timer = setTimeout(stop, REPLY_TIME);
-  let status: number;
-  let text: string;
   try {
+    // A browser refuses to run its fetch as a method of another object.
     const response = await fetch(url + path, {
       method: body ? 'POST' : 'GET',
-      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      headers: { ...key !== null && { authorization: `Bearer ${key}` }, 'content-type': 'application/json' },
       body: body && JSON.stringify(body),
+      // The store never sends elsewhere. What does may not get the data.
+      redirect: 'error',
       signal: controller.signal,
-    });
-    status = response.status;
-    text = await response.text();
+      // React Native's types do not have it, but Expo's fetch does.
+    } as RequestInit);
+    return { status: response.status, text: await response.text() };
   } catch {
     throw new SyncError('offline');
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', stop);
   }
+}
+
+async function ask(deps: SyncDeps, path: string, body?: SyncRequest): Promise<{ status: number; reply: unknown }> {
+  // Such a key cannot be put in a header, and would look like having no network.
+  if (!/^[\x21-\x7e]+$/.test(deps.key)) throw new SyncError('key');
+  const { status, text } = await request(deps, path, deps.key, body);
   if (status === 401) throw new SyncError('key');
   try {
     return { status, reply: JSON.parse(text) };
@@ -302,17 +306,33 @@ export async function syncNow(db: Db, deps: SyncDeps): Promise<SyncResult> {
   }
 }
 
-/** What is missing before an online store can be used, or null when it is ready. It sends nothing and writes nothing. */
-export async function checkStore(deps: SyncDeps): Promise<'offline' | 'key' | 'no key' | 'no store' | 'server' | null> {
+type Missing = 'offline' | 'no store' | 'no key' | 'key' | 'server';
+
+/** Whether an online store is at the address, or what is missing. For before a key is sent there: this sends none. */
+export async function findStore(deps: Asked): Promise<Missing | null> {
+  let status: number;
+  let error: unknown;
+  try {
+    const answer = await request(deps, '/api/copies', null);
+    status = answer.status;
+    error = (JSON.parse(answer.text) as { error?: unknown } | null)?.error;
+  } catch (problem) {
+    // What cannot be read is a page of something else.
+    return problem instanceof SyncError ? 'offline' : 'no store';
+  }
+  if (status === 401 && error === 'key') return null;
+  if (status === 503 && error === 'not set up') return 'no key';
+  return status === 500 && error === 'server' ? 'server' : 'no store';
+}
+
+/** What is missing before the store that `findStore` found can be used with this key. It sends no data and writes nothing. */
+export async function checkKey(deps: SyncDeps): Promise<Missing | null> {
   try {
     const { status, reply } = await ask(deps, '/api/copies');
     if (status === 200 && Array.isArray(reply)) return null;
-    const error = isObject(reply) ? reply.error : null;
-    if (status === 503 && error === 'not set up') return 'no key';
-    return error === 'server' ? 'server' : 'no store';
+    return isObject(reply) && reply.error === 'server' ? 'server' : 'no store';
   } catch (error) {
     if (!(error instanceof SyncError)) throw error;
-    // What answers is a page of something else.
     return error.reason === 'offline' || error.reason === 'key' ? error.reason : 'no store';
   }
 }
