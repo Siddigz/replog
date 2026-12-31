@@ -58,6 +58,12 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
         const now = Date.now();
         Object.assign(finger.current, { movedAt: now, speed: (nativeEvent.pageX - from) / Math.max(1, now - downAt) });
       },
+      // With a second finger it is no swipe any more.
+      onPanResponderStart: (_, { numberActiveTouches }) => {
+        if (numberActiveTouches <= 1 || finger.current.isIgnored) return;
+        finger.current.isIgnored = true;
+        comeBack();
+      },
       onPanResponderMove: (_, { dx, vx }) => {
         if (finger.current.isIgnored) return;
         Object.assign(finger.current, { movedAt: Date.now(), speed: vx });
