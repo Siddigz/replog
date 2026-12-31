@@ -187,7 +187,8 @@ export function BackupOn({ state, onMessage, onSheet }: { state: BackupState; on
 function Address() {
   const { backup } = useApp();
   const { value } = useLive(backup.address);
-  return value && <Code>{value}</Code>;
+  // It is typed on the other phone, and works without this.
+  return value && <Code>{value.replace('https://', '')}</Code>;
 }
 
 const styles = StyleSheet.create({

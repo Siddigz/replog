@@ -82,8 +82,11 @@ function Reviewing({ review, library, problem }: { review: Review; library: Libr
                 : <Button kind="other" text="Looks right" onPress={looked} />)}
               {isImporting ? <Progress share={share} /> : (
                 <>
+                  {stays && <Text style={styles.middle}>{stays}</Text>}
                   <Button kind="main" text="Import" disabled={blocked !== null} onPress={() => { void runImport(app); }} />
-                  <Text colour="quiet" style={styles.middle}>{review.problem ?? blocked ?? stays ?? 'You can remove it in Settings.'}</Text>
+                  {(review.problem ?? blocked ?? !stays) && (
+                    <Text colour="quiet" style={styles.middle}>{review.problem ?? blocked ?? 'You can remove it in Settings.'}</Text>
+                  )}
                 </>
               )}
             </View>

@@ -106,7 +106,8 @@ export function BackupSetup({ wasOn, onMessage }: { wasOn: boolean; onMessage(te
       <View style={styles.part}>
         <Heading>On this phone</Heading>
         <Card style={styles.card}>
-          <Field label="Address your Mac shows at the end" value={address} onChange={type} code />
+          <Field label={hasOwnKey ? 'Address your other phone shows' : 'Address your Mac shows at the end'} value={address} onChange={type} code />
+          {!problem && <Text size={15} colour="quiet">Type it as you see it there, like replog.name.workers.dev.</Text>}
           {problem && <View accessibilityLiveRegion="polite"><Text>{problem}</Text></View>}
           <Button kind="main" text={isChecking ? 'Checking' : 'Check and turn on'} disabled={isChecking} onPress={() => start(false)} />
         </Card>

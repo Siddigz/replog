@@ -71,9 +71,11 @@ const MISSING_WITH_OWN: Partial<Record<Missing, string>> = {
 export const missingText = (missing: Missing, isOwnKey: boolean): string => (isOwnKey ? MISSING_WITH_OWN[missing] : undefined) ?? MISSING[missing];
 
 const NOT_BROUGHT: Partial<Record<Reason, string>> = {
-  offline: 'No answer from your online copy.', server: 'Your online copy has a problem.', key: 'The key of your online copy was changed. Close this to see what to do.',
+  offline: 'No answer from your online copy.', server: 'Your online copy has a problem.',
 };
-export const notBroughtText = (reason: Reason): string => `${NOT_BROUGHT[reason] ?? PROBLEMS[reason]} Nothing was changed.`;
+export const notBroughtText = (reason: Reason): string => (reason === 'key'
+  ? 'Not possible now: the key of your online copy was changed. Close this to see what to do.'
+  : `${NOT_BROUGHT[reason] ?? PROBLEMS[reason]} Nothing was changed.`);
 
 export const broughtText = (rows: number): string => (rows === 0 ? 'Nothing was missing' : `Brought back ${count(rows, 'thing')}`);
 
