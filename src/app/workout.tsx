@@ -1,10 +1,10 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { Focus, Group } from '../core/groups';
 import { HOME, isHome } from '../core/home';
 import { useApp } from '../ui/app';
-import { Button } from '../ui/Button';
+import { Button, Press } from '../ui/Button';
 import { Chips } from '../ui/Chips';
 import { DayTypeSheet, MORE_DAYS } from '../ui/DayTypeSheet';
 import { hiddenAt, useDone } from '../ui/done';
@@ -14,6 +14,7 @@ import { ExerciseRow } from '../ui/ExerciseRow';
 import { useGo } from '../ui/go';
 import { useLive } from '../ui/live';
 import type { Live } from '../ui/live';
+import { NextRow, ROW_GAP } from '../ui/NextRow';
 import { useOpenWorkout } from '../ui/openWorkout';
 import { Plate } from '../ui/Plate';
 import { readProblem } from '../ui/Problem';
@@ -23,9 +24,11 @@ import { Sheet } from '../ui/Sheet';
 import { Failure, Start } from '../ui/Start';
 import { Heading, Text } from '../ui/Text';
 import { underMessage } from '../ui/still';
+import { useSwipes } from '../ui/swipes';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
 import { noGymText, wordsAt } from '../view/gyms';
+import { nextRows } from '../view/swipes';
 import { dayText, endWorkout, minutesSince, nextHint, readWorkout, setFocus } from '../view/workout';
 import type { NextExercise, Workout } from '../view/workout';
 
@@ -39,8 +42,11 @@ export default function WorkoutScreen() {
   const app = useApp();
   const go = useGo();
   const { now, leave } = useOpenWorkout(id);
+  const swiping = useSwipes();
   // One that has ended stays on screen until this screen is left.
-  const live: Live<Workout | null> = useLive(async () => await readWorkout(app.store, id, app.now(), app.timeZone) ?? live.value);
+  const live: Live<Workout | null> = useLive(
+    async () => await readWorkout(app.store, id, app.now(), app.timeZone, swiping.asked) ?? live.value, `${swiping.asked}`,
+  );
   const [sheet, setSheet] = useState<'day' | 'rest' | 'hide' | 'empty' | null>(null);
   // These stay while their sheet closes.
   const [group, setGroup] = useState<Group | null>(null);
@@ -51,12 +57,18 @@ export default function WorkoutScreen() {
   const tell = useDone(setMessage);
 
   const { value: workout, error } = live;
+  // With the new suggestions, and not before they are there.
+  useEffect(swiping.clear, [workout?.focus, swiping.clear]);
   if (!workout) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
   const { gymId, gymName, hasGyms, focus, rest, next, isHomeEmpty, done } = workout;
   const close = () => setSheet(null);
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
-  const choose = (chosen: Focus | null) => { setFocus(app.store, id, chosen, app.now()).catch(failed); };
+  const choose = (chosen: Focus | null) => {
+    if (chosen === focus) swiping.clear();
+    setFocus(app.store, id, chosen, app.now()).catch(failed);
+  };
+  const rows = nextRows(next, swiping.swipes);
   const open = ({ exerciseId, machineId }: { exerciseId: string; machineId: string | null }) => {
     void go({ pathname: '/exercise/[id]', params: { id: exerciseId, workoutId: id, ...(machineId !== null && { machineId }) } });
   };
@@ -107,19 +119,35 @@ export default function WorkoutScreen() {
             />
           )}
           <View style={styles.list}>
-            {next.map((one) => (
-              <ExerciseRow
-                key={one.exerciseId} exerciseId={one.exerciseId} title={one.title} large
-                lines={one.type ? [one.type, one.reason] : [one.reason]}
-                hint={nextHint(one)}
-                onPress={() => open(one)}
-                onLongPress={gymId === null ? undefined : () => {
-                  canHide.current = true;
-                  setHeld(one);
-                  setSheet('hide');
-                }}
-              />
-            ))}
+            {rows.length > 0 && (
+              <View style={styles.rows}>
+                {rows.map(({ exercise: one, isClosing }) => (
+                  <NextRow
+                    key={one.exerciseId} isClosing={isClosing} isEntering={swiping.swipes.closing.length > 0} isStill={swiping.isStill}
+                    onSwipe={() => swiping.swipe(one.exerciseId)} onClosed={() => swiping.closed(one.exerciseId)}
+                  >
+                    {(held) => (
+                      <ExerciseRow
+                        exerciseId={one.exerciseId} title={one.title} large
+                        lines={one.type ? [one.type, one.reason] : [one.reason]}
+                        hint={nextHint(one)}
+                        onPress={() => open(one)}
+                        onLongPress={gymId === null ? undefined : () => {
+                          held();
+                          canHide.current = true;
+                          setHeld(one);
+                          setSheet('hide');
+                        }}
+                        onNotNow={() => swiping.swipe(one.exerciseId)}
+                      />
+                    )}
+                  </NextRow>
+                ))}
+              </View>
+            )}
+            {rows.length === 0 && next.length > 0 && (
+              <Press onPress={swiping.clear} style={styles.again}><Text colour="quiet" size={15}>No more for now. Show them again</Text></Press>
+            )}
             {next.length === 0 && !isHomeEmpty && <Text colour="quiet">Nothing left to suggest{focus && ' for today’s focus'}.</Text>}
             {next.length === 0 && isHome(gymId) && (
               <Button kind="main" text="Choose what you do at home" onPress={() => { void go({ pathname: '/gym/[id]', params: { id: HOME.id } }); }} />
@@ -169,6 +197,9 @@ const styles = StyleSheet.create({
   plates: { flexDirection: 'row', gap: 4, marginTop: 8, marginHorizontal: -4, marginBottom: 21 },
   next: { gap: 10, marginTop: 10, marginBottom: 26 },
   list: { gap: 8 },
+  // The last row brings its own space.
+  rows: { marginBottom: -ROW_GAP },
+  again: { minHeight: 48, justifyContent: 'center' },
   done: { marginTop: 10 },
   explain: { marginTop: 14 },
 });

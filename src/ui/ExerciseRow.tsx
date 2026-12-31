@@ -19,12 +19,17 @@ interface ExerciseRowProps {
   control?: ReactNode;
   onPress(): void;
   onLongPress?(): void;
+  /** What a swipe does, for TalkBack. */
+  onNotNow?(): void;
 }
 
-export function ExerciseRow({ exerciseId, title, lines, hint, large = lines.length > 1, right, control, onPress, onLongPress }: ExerciseRowProps) {
+const NOT_NOW = [{ name: 'notNow', label: 'Not now' }];
+
+export function ExerciseRow({ exerciseId, title, lines, hint, large = lines.length > 1, right, control, onPress, onLongPress, onNotNow }: ExerciseRowProps) {
   const row = (
     <Press
       onPress={onPress} onLongPress={onLongPress}
+      accessibilityActions={onNotNow && NOT_NOW} onAccessibilityAction={onNotNow && (({ nativeEvent }) => { if (nativeEvent.actionName === 'notNow') onNotNow(); })}
       style={[styles.row, large ? styles.large : styles.small, control ? styles.beside : styles.card]}
     >
       <Thumb exerciseId={exerciseId} width={large ? 86 : 72} height={large ? 74 : 62} />

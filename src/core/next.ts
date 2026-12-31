@@ -420,6 +420,10 @@ export function suggestNext({
     const skips = skipsOf(theirs, added, earlier, targets, isUnsure, notYet);
     const left = new Set(theirs.filter((exercise) => !isToday(exercise)));
     const optionsFor = (area: Area): Candidate[] => [...left].filter((exercise) => works(exercise, area));
+    const hasOptions = (area: Area): boolean => {
+      for (const exercise of left) if (works(exercise, area)) return true;
+      return false;
+    };
 
     const picked = new Set<Target>();
     const times = new Map(areas.map((area) => [area, 0]));
@@ -463,7 +467,7 @@ export function suggestNext({
       return [Number(isWaiting(area)), isEnough || isTried(area) ? SMALL_ROW + 1 : rowOf(area), nth, restPlace(area), Number(!isDue), -score];
     };
     while (found.length < most + after) {
-      const [area] = areas.filter((one) => optionsFor(one).length > 0).sort(byNumbers(orderOf));
+      const [area] = areas.filter(hasOptions).sort(byNumbers(orderOf));
       if (!area) break;
       take(area, isForMuscles ? [0] : [Number(isWaiting(area)) * 3 + restPlace(area), rowOf(area), times.get(area)!, -need(area).score]);
     }

@@ -95,6 +95,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Small muscles | Near the end of a workout, one at a time | Whatever is most overdue: curls and crunches pushed out chest and back |
 | History without a gym, or at another one | Suggested at every gym, with "If your gym has it" | Only what the gym is known to have: after an import, or at a new gym, almost nothing was left |
 | Suggestions they ignore | Step back after three workouts, worked out from the history | Saving what was on screen: more to keep and sync for a rough rule |
+| A suggestion swiped away | Gone until another type of day is chosen or the screen is left. The next one of the same ranking comes in at the bottom. A New one moves up with the others, and no second one follows it | Saving it, or counting it as passed over: it only says not now. The one below in the same area at once: five chest exercises could follow each other |
 | Ranking the suggestions | Fixed rules | A learned model: too little history yet. A small one may replace the ranking later, only if it does better than these rules |
 | End workout | At once, with Undo on the first screen | A question first: one more tap every time. Nothing: a slip would cut the workout in two |
 | Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |

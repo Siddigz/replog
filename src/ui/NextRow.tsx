@@ -1,0 +1,106 @@
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { Animated, Dimensions, Easing, PanResponder, StyleSheet, View } from 'react-native';
+import { isGoing, isSwipe } from '../view/swipes';
+
+/** The space below each row, which closes with it. */
+export const ROW_GAP = 8;
+
+const OUT_MS = 140;
+const CLOSE_MS = 220;
+/** A finger that rested this long before it was lifted was not quick. */
+const RESTED_MS = 80;
+
+interface NextRowProps {
+  /** Its place closes, and `onClosed` comes at the end. */
+  isClosing: boolean;
+  /** It comes in for one that was swiped away. */
+  isEntering: boolean;
+  isStill: boolean;
+  onSwipe(): void;
+  onClosed(): void;
+  /** `held` goes with a long press, after which the same finger no longer swipes. */
+  children(held: () => void): ReactNode;
+}
+
+/** A row that a sideways swipe takes away. */
+export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, children }: NextRowProps) {
+  const [x] = useState(() => new Animated.Value(0));
+  const [isOpening, setOpening] = useState(isEntering);
+  /** From 0, closed, to 1. */
+  const [open] = useState(() => new Animated.Value(isEntering ? 0 : 1));
+  const [height] = useState(() => new Animated.Value(0));
+  const finger = useRef({ x: 0, isHeld: false, movedAt: 0, side: 1 });
+  const latest = useRef({ isStill, onSwipe, onClosed });
+  useEffect(() => { latest.current = { isStill, onSwipe, onClosed }; });
+
+  const [pan] = useState(() => {
+    const comeBack = () => {
+      if (latest.current.isStill) x.setValue(0);
+      else Animated.timing(x, { toValue: 0, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    };
+    return PanResponder.create({
+      onStartShouldSetPanResponderCapture: ({ nativeEvent }, { numberActiveTouches }) => {
+        if (numberActiveTouches <= 1) Object.assign(finger.current, { x: nativeEvent.pageX, isHeld: false });
+        return false;
+      },
+      onMoveShouldSetPanResponder: (_, { dx, dy, numberActiveTouches }) => !finger.current.isHeld
+        && isSwipe({ x: finger.current.x, screen: Dimensions.get('window').width, dx, dy, touches: numberActiveTouches }),
+      // The list does not scroll with the same finger.
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, { dx }) => {
+        finger.current.movedAt = Date.now();
+        x.setValue(dx);
+      },
+      onPanResponderRelease: (_, { dx, vx }) => {
+        const speed = Date.now() - finger.current.movedAt > RESTED_MS ? 0 : vx;
+        if (!isGoing({ dx, speed, width: Dimensions.get('window').width })) return comeBack();
+        finger.current.side = Math.sign(dx);
+        latest.current.onSwipe();
+      },
+      onPanResponderTerminate: comeBack,
+    });
+  });
+
+  useEffect(() => {
+    if (!isEntering) return;
+    const coming = Animated.timing(open, { toValue: 1, delay: OUT_MS, duration: CLOSE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: false });
+    coming.start(({ finished }) => { if (finished) setOpening(false); });
+    return () => coming.stop();
+    // Only when it comes in.
+  }, []);
+
+  useEffect(() => {
+    if (!isClosing) return;
+    const going = Animated.sequence([
+      Animated.timing(x, { toValue: finger.current.side * Dimensions.get('window').width, duration: OUT_MS, easing: Easing.linear, useNativeDriver: true }),
+      Animated.timing(open, { toValue: 0, duration: CLOSE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: false }),
+    ]);
+    going.start(({ finished }) => { if (finished) latest.current.onClosed(); });
+    return () => {
+      going.stop();
+      // Brought back before it had gone.
+      x.setValue(0);
+      open.setValue(1);
+      setOpening(false);
+    };
+  }, [isClosing, open, x]);
+
+  return (
+    <Animated.View
+      pointerEvents={isClosing ? 'none' : 'auto'} importantForAccessibility={isClosing ? 'no-hide-descendants' : 'auto'}
+      style={[(isClosing || isOpening) && { height: Animated.multiply(open, height) }, isOpening && [styles.clipped, { opacity: open }]]}
+    >
+      <View style={styles.row} onLayout={({ nativeEvent }) => height.setValue(nativeEvent.layout.height)}>
+        <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: x }] }}>
+          {children(() => { finger.current.isHeld = true; })}
+        </Animated.View>
+      </View>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { paddingBottom: ROW_GAP },
+  clipped: { overflow: 'hidden' },
+});

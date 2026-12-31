@@ -22,6 +22,7 @@ pictures is made up.
       <img src="docs/images/next.webp" width="270" alt="Do next, for any muscle: Barbell Bench Press, chest, 4 days ago. Barbell Squat, legs, 3 days ago. Low Row, middle back, 8 days ago"><br>
       <b>Suggestions, with the reason</b><br>
       Three exercises to do next, going by how long each muscle rested. Push, Pull, Legs and more narrow them down.
+      Swipe one away for now, and the next best takes its place.
     </td>
     <td width="33%" valign="top">
       <img src="docs/images/log.webp" width="270" alt="After a set: a trophy beside 125 times 12, the next set filled in, and 84 seconds of rest left"><br>
