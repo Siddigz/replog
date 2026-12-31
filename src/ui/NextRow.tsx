@@ -30,7 +30,7 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
   /** From 0, closed, to 1. */
   const [open] = useState(() => new Animated.Value(isEntering ? 0 : 1));
   const [height] = useState(() => new Animated.Value(0));
-  const finger = useRef({ x: 0, isHeld: false, movedAt: 0, side: 1 });
+  const finger = useRef({ x: 0, downAt: 0, isHeld: false, movedAt: 0, speed: 0, side: 1 });
   const latest = useRef({ isStill, onSwipe, onClosed });
   useEffect(() => { latest.current = { isStill, onSwipe, onClosed }; });
 
@@ -41,19 +41,27 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
     };
     return PanResponder.create({
       onStartShouldSetPanResponderCapture: ({ nativeEvent }, { numberActiveTouches }) => {
-        if (numberActiveTouches <= 1) Object.assign(finger.current, { x: nativeEvent.pageX, isHeld: false });
+        if (numberActiveTouches <= 1) Object.assign(finger.current, { x: nativeEvent.pageX, downAt: Date.now(), isHeld: false });
         return false;
       },
       onMoveShouldSetPanResponder: (_, { dx, dy, numberActiveTouches }) => !finger.current.isHeld
         && isSwipe({ x: finger.current.x, screen: Dimensions.get('window').width, dx, dy, touches: numberActiveTouches }),
       // The list does not scroll with the same finger.
       onPanResponderTerminationRequest: () => false,
-      onPanResponderMove: (_, { dx }) => {
-        finger.current.movedAt = Date.now();
+      // A very quick one can be over after this, with no move to go by.
+      onPanResponderGrant: ({ nativeEvent }) => {
+        const { x: from, downAt } = finger.current;
+        const now = Date.now();
+        Object.assign(finger.current, { movedAt: now, speed: (nativeEvent.pageX - from) / Math.max(1, now - downAt) });
+      },
+      onPanResponderMove: (_, { dx, vx }) => {
+        Object.assign(finger.current, { movedAt: Date.now(), speed: vx });
         x.setValue(dx);
       },
-      onPanResponderRelease: (_, { dx, vx }) => {
-        const speed = Date.now() - finger.current.movedAt > RESTED_MS ? 0 : vx;
+      onPanResponderRelease: ({ nativeEvent }) => {
+        // From where the finger went down, which is a little before the card began to follow it.
+        const dx = nativeEvent.pageX - finger.current.x;
+        const speed = Date.now() - finger.current.movedAt > RESTED_MS ? 0 : finger.current.speed;
         if (!isGoing({ dx, speed, width: Dimensions.get('window').width })) return comeBack();
         finger.current.side = Math.sign(dx);
         latest.current.onSwipe();
@@ -86,12 +94,13 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
     };
   }, [isClosing, open, x]);
 
+  const isMoving = isClosing || isOpening;
   return (
     <Animated.View
       pointerEvents={isClosing ? 'none' : 'auto'} importantForAccessibility={isClosing ? 'no-hide-descendants' : 'auto'}
-      style={[(isClosing || isOpening) && { height: Animated.multiply(open, height) }, isOpening && [styles.clipped, { opacity: open }]]}
+      style={[isMoving && { height: Animated.multiply(open, height) }, isOpening && [styles.clipped, { opacity: open }]]}
     >
-      <View style={styles.row} onLayout={({ nativeEvent }) => height.setValue(nativeEvent.layout.height)}>
+      <View style={[styles.row, isMoving && styles.free]} onLayout={({ nativeEvent }) => height.setValue(nativeEvent.layout.height)}>
         <Animated.View {...pan.panHandlers} style={{ transform: [{ translateX: x }] }}>
           {children(() => { finger.current.isHeld = true; })}
         </Animated.View>
@@ -102,5 +111,7 @@ export function NextRow({ isClosing, isEntering, isStill, onSwipe, onClosed, chi
 
 const styles = StyleSheet.create({
   row: { paddingBottom: ROW_GAP },
+  // Or it would be squeezed into the height, and measured like that.
+  free: { position: 'absolute', top: 0, left: 0, right: 0 },
   clipped: { overflow: 'hidden' },
 });
