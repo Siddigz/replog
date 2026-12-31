@@ -310,11 +310,6 @@
    "text": 22
   },
   {
-   "name": "expo-sharing",
-   "licence": "MIT",
-   "text": 2
-  },
-  {
    "name": "expo-sqlite",
    "licence": "MIT",
    "text": 2
