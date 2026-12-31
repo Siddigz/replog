@@ -178,6 +178,15 @@ describe('the names under the bars', () => {
     expect(shown(HOURS, 314, 1.3)).toEqual(['12 am', '6 am', 'noon', '6 pm']);
   });
 
+  it('always have the marked one', () => {
+    for (const [marked, name] of HOURS.entries()) {
+      const names = shownNames(HOURS, { column: 290 / 8, size: 13 * 1.3, marked });
+      expect(names[marked]).toBe(name);
+      expect(names.filter(Boolean)).toHaveLength(4);
+    }
+    expect(shownNames(HOURS, { column: 290 / 8, size: 13, marked: 3 })).toEqual(HOURS);
+  });
+
   it('stay when the bars between have none, as with months', () => {
     const months = ['Jan', '', '', '', 'Feb', '', '', '', 'Mar', '', '', ''];
     expect(shownNames(months, { column: 290 / 12, size: 13 * 1.3 })).toEqual(months);

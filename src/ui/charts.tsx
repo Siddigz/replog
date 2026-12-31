@@ -202,7 +202,8 @@ export function BarChart({ bars, goal, label }: BarChartProps) {
     <Plot height={axis + 4 + 18 * scale} label={label} places={(width) => place(width).bars.map((bar) => bar.x + bar.width / 2)}>
       {(width, chosen) => {
         const { bars: places, goalY } = place(width);
-        const names = shownNames(bars.map(({ name }) => name ?? ''), { column: width / bars.length, size: 13 * scale });
+        const marked = Math.max(0, bars.findIndex((bar) => bar.marked && bar.name));
+        const names = shownNames(bars.map(({ name }) => name ?? ''), { column: width / bars.length, size: 13 * scale, marked });
         return (
           <>
             <Svg width={width} height={axis + 1} style={StyleSheet.absoluteFill}>
