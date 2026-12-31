@@ -199,6 +199,25 @@ describe('moving a workout in progress', () => {
       expect(await state(gym)).toEqual(before);
     });
 
+    it('keeps a set logged meanwhile, on its machine', async () => {
+      const gym = await addGym(test.store, 'Gym A', NOW);
+      const other = await addGym(test.store, 'Gym B', NOW);
+      await chooseGym(test.store, gym, NOW);
+      const machineId = await test.store.put('machines', { exercise_id: 'row', name: 'Low Row' });
+      await test.store.put('machine_gyms', { machine_id: machineId, gym_id: other });
+      const id = await startWorkout(test.store, NOW, ZONE);
+      await log(id, 'curl');
+      const moved = (await chooseGym(test.store, other, NOW))!;
+      const set = await log(id, 'row', { machineId });
+      await undoMove(test.store, moved, NOW);
+      expect((await test.store.openWorkout())?.gym_id).toBe(gym);
+      expect(await test.store.get('sets', set)).toMatchObject({ workout_id: id, machine_id: machineId, deleted: 0 });
+      const named = async (at: string) => (await test.store.machinesAt('row', at)).map((one) => one.id);
+      expect(await named(other)).toEqual([machineId]);
+      // Here too, as a machine is at every gym that has a set on it.
+      expect(await named(gym)).toEqual([machineId]);
+    });
+
     it('not once it is over, or somewhere else', async () => {
       const gym = await addGym(test.store, 'Gym A', NOW);
       const other = await addGym(test.store, 'Gym B', NOW);

@@ -78,7 +78,10 @@ export function chooseGym(store: Store, gymId: string, now: number): Promise<Mov
   });
 }
 
-/** Nothing when the workout is over or somewhere else by now. */
+/**
+ * Nothing when the workout is over or somewhere else by now. A set logged meanwhile comes along, and its machine is then listed
+ * at both gyms: a workout with a set on a machine that its gym does not have would lose the plan for the next set.
+ */
 export function undoMove(store: Store, { workoutId, from, to, chosen }: Moved, now: number): Promise<void> {
   return store.transaction(async (inside) => {
     if ((await stillOpen(inside, workoutId, now))?.gym_id !== to) return;
