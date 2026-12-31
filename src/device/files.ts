@@ -1,8 +1,8 @@
 // Files that the owner chooses to import, and those that go out.
 import { getDocumentAsync } from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
-import { shareAsync } from 'expo-sharing';
 import { openDatabaseAsync } from 'expo-sqlite';
+import phone from '../../modules/phone';
 import type { Db, SqlValue } from '../data/db';
 import { createDb } from '../data/queue';
 import { BadBackupError } from '../data/transfer';
@@ -85,12 +85,13 @@ export async function readChosen<T>({ database, text }: Reader<T>): Promise<T | 
   }
 }
 
-/** Gives a file to another app that the owner chooses. It stays until the next one or the next start, since that app can read it later. */
-export async function shareFile(name: string, text: string, mimeType: string): Promise<void> {
+/** Gives a file to another app that the owner chooses, such as the one that saves files. False when none was chosen. The file stays until the next one or the next start, since that app can read it later. */
+export async function shareFile(name: string, text: string, mimeType: string): Promise<boolean> {
   remove(EXPORTED);
   const own = folder(EXPORTED);
   own.create({ intermediates: true });
   const file = new File(own, name);
   await file.write(text);
-  await shareAsync(file.uri, { mimeType, dialogTitle: name });
+  if (!phone) throw new Error('There is no Android here');
+  return phone.share(file.contentUri, mimeType, name);
 }
