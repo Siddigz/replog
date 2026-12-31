@@ -13,6 +13,8 @@ export interface Syncer {
   changed(): void;
   /** The app was opened, or is back online. */
   wake(): void;
+  /** The app goes to the background, where timers stand still. */
+  leave(): void;
   stop(): void;
 }
 
@@ -20,7 +22,7 @@ export function createSyncer(sync: () => Promise<SyncResult>, timers: Timers): S
   const pending = new Map<'quiet' | 'longest' | 'retry', unknown>();
   let running = false;
   let stopped = false;
-  let blocked = false;                           // until the owner does something about the key or the app
+  let blocked = false;                           // until the owner does something about the key, the app or the store
   let changedMeanwhile = false;
   let wokenMeanwhile = false;
   let retryIn = FIRST_RETRY;
@@ -49,7 +51,7 @@ export function createSyncer(sync: () => Promise<SyncResult>, timers: Timers): S
     running = false;
     if (stopped) return;
 
-    blocked = !result.ok && (result.reason === 'key' || result.reason === 'old app');
+    blocked = !result.ok && ['key', 'old app', 'old store'].includes(result.reason);
     if (result.ok) retryIn = FIRST_RETRY;
     if (wokenMeanwhile || (result.ok && changedMeanwhile)) {
       void run();
@@ -74,6 +76,9 @@ export function createSyncer(sync: () => Promise<SyncResult>, timers: Timers): S
       retryIn = FIRST_RETRY;
       if (running) wokenMeanwhile = true;
       else void run();
+    },
+    leave() {
+      if (pending.has('quiet')) void run();
     },
     stop() {
       stopped = true;

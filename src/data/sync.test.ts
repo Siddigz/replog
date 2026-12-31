@@ -3,13 +3,14 @@ import { MAX_DATA, PAGE } from '../../server/src/shared';
 import type { Change, SyncReply, SyncRequest } from '../../server/src/shared';
 import { HOME } from '../core/home';
 import { chooseGym, listGyms } from '../view/gyms';
+import { closeStaleWorkouts } from '../view/openWorkout';
 import type { Db, SqlValue } from './db';
 import { importFitnotes } from './fitnotes';
 import { openNodeDb } from './nodeDb';
 import { migrate, TABLES } from './schema';
 import { createStore } from './store';
 import type { Store } from './store';
-import { backupStatus, restoreCopy, syncNow } from './sync';
+import { backupStatus, checkStore, listCopies, restoreCopy, syncNow } from './sync';
 import { exportJson, importJson } from './transfer';
 import { watchDb } from './watchDb';
 
@@ -315,6 +316,7 @@ describe('syncNow', () => {
   it.each<[string, () => Response, string]>([
     ['a wrong key', () => json({ error: 'key' }, 401), 'key'],
     ['an old app', () => json({ error: 'old app' }, 409), 'old app'],
+    ['an old store', () => json({ error: 'old store' }, 409), 'old store'],
     ['a server error', () => json({ error: 'server' }, 500), 'server'],
     ['a store not set up', () => json({ error: 'not set up' }, 503), 'server'],
     ['a refused request', () => json({ error: 'bad request' }, 400), 'server'],
@@ -496,13 +498,12 @@ describe('syncNow', () => {
       expect(await one('machines', 'm')).toMatchObject({ deleted: 0 });
     });
 
-    it.each([['set', 'sets', 's'], ['workout', 'workouts', 'w']])(
-      'stays deleted when the %s is deleted too', async (_, table, id) => {
-        const online = await deletedAt(50);
-        await store.remove(table, id);
-        expect(await sync(online)).toEqual({ ok: true });
-        expect(await one('machines', 'm')).toMatchObject({ deleted: 1 });
-      });
+    it('stays deleted when the set is deleted too', async () => {
+      const online = await deletedAt(50);
+      await store.remove('sets', 's');
+      expect(await sync(online)).toEqual({ ok: true });
+      expect(await one('machines', 'm')).toMatchObject({ deleted: 1 });
+    });
   });
 });
 
@@ -828,6 +829,13 @@ describe('restoreCopy', () => {
     });
   });
 
+  it('brings back a row from before the tables changed', async () => {
+    const copy = withCopy(fakeOnline(), [[gym('old', { updated_at: 5 })]]);
+    await db.run('ALTER TABLE gyms ADD COLUMN floor INTEGER NOT NULL DEFAULT 2');
+    expect(await restoreCopy(db, copy.deps, 3)).toBe(1);
+    expect(await one('gyms', 'old')).toMatchObject({ floor: 2, deleted: 0 });
+  });
+
   it('syncs first, so that a new phone does not undo later edits', async () => {
     const online = fakeOnline();
     online.accept([gym('a', { name: 'now' })]);
@@ -859,4 +867,192 @@ it('sends help on a pull-up, a weight below 0, to another device', async () => {
   const other = await emptyDb();
   await sync(online, other);
   expect(await one('sets', 's1', other)).toMatchObject({ weight: -52.5, dirty: 0 });
+});
+
+describe('a workout that another phone removed as empty', () => {
+  const HOUR = 3_600_000;
+  /** This phone logs with no signal, `minutes` after Start. The other one is opened later, and removes the workout, which is empty there. */
+  async function removedElsewhere(afterHours: number, ...minutes: number[]): Promise<{ online: Online; otherDb: Db }> {
+    const online = fakeOnline();
+    await store.put('exercises', { id: 'e', name: 'e', kind: 'barbell' });
+    await store.put('workouts', { id: 'w', date: '2026-01-10', started_at: NOW });
+    await sync(online);
+    const otherDb = await emptyDb();
+    await sync(online, otherDb);
+    for (const minute of minutes) {
+      clock = NOW + minute * 60_000;
+      await createStore(db, { now: () => clock, newId: () => `set-${minute}` }).logSet({
+        workoutId: 'w', exerciseId: 'e', machineId: null, weight: 100, unit: 'lb', reps: 5, seconds: null, suggestedReps: null,
+      });
+    }
+    clock = NOW + afterHours * HOUR;
+    await closeStaleWorkouts(newStore(otherDb), clock);
+    expect(await one('workouts', 'w', otherDb)).toMatchObject({ deleted: 1 });
+    return { online, otherDb };
+  }
+
+  it.each([[[0, 1, 0]], [[1, 0, 1]]])('comes back with its sets, ended at the last one (synced in the order %j)', async (order) => {
+    const { online, otherDb } = await removedElsewhere(5, 5, 10);
+    clock += HOUR;
+    for (const turn of order) expect(await sync(online, [db, otherDb][turn])).toEqual({ ok: true });
+    expect(await everything(otherDb)).toEqual(await everything());
+    expect(await one('workouts', 'w')).toMatchObject({ deleted: 0, ended_at: NOW + 10 * 60_000, dirty: 0 });
+  });
+
+  it('goes on when its last set was a moment ago', async () => {
+    const { online, otherDb } = await removedElsewhere(2, 5, 119);
+    await sync(online, otherDb);
+    expect(await sync(online)).toEqual({ ok: true });
+    expect(await store.openWorkout()).toMatchObject({ id: 'w' });
+  });
+
+  it('stays removed without a set', async () => {
+    const { online, otherDb } = await removedElsewhere(2);
+    await sync(online, otherDb);
+    await sync(online);
+    expect(await one('workouts', 'w')).toMatchObject({ deleted: 1 });
+  });
+});
+
+describe('an exercise hidden on another phone between a set and a move to that gym', () => {
+  it('keeps its set and history, and is on the list again after the next set there', async () => {
+    const online = fakeOnline();
+    await store.put('exercises', { id: 'press', name: 'Press', kind: 'machine' });
+    for (const id of ['A', 'B']) await store.put('gyms', { id, name: id });
+    await store.put('workouts', { id: 'w', gym_id: 'A', date: '2026-01-10', started_at: clock });
+    await sync(online);
+    const otherDb = await emptyDb();
+    await sync(online, otherDb);
+    let ids = 0;
+    const phone = createStore(db, { now: () => clock, newId: () => `set-${++ids}` });
+    const log = () => phone.logSet({
+      workoutId: 'w', exerciseId: 'press', machineId: null, weight: 100, unit: 'lb', reps: 8, seconds: null, suggestedReps: null,
+    });
+    await log();
+    clock += 1000;
+    await newStore(otherDb).hideAt('press', null, 'B');
+    clock += 1000;
+    await phone.moveWorkout('w', 'B');
+    for (const on of [otherDb, db, otherDb]) expect(await sync(online, on)).toEqual({ ok: true });
+    expect(await everything(otherDb)).toEqual(await everything());
+
+    // The hiding is later than the set, and nothing tells when the workout moved.
+    expect(await phone.availableAt('B')).toEqual([]);
+    const [machine] = await phone.machinesAt('press', 'B');
+    expect(await phone.history({ exerciseId: 'press', machineId: machine.id }, 'lb')).toHaveLength(1);
+    clock += 1000;
+    await log();
+    expect((await phone.availableAt('B')).map(({ id }) => id)).toEqual(['press']);
+  });
+});
+
+describe('after the tables changed', () => {
+  /** This phone has a newer app, whose gyms have three more columns. */
+  const change1to2 = async (on: Db) => {
+    await on.run("ALTER TABLE gyms ADD COLUMN colour TEXT NOT NULL DEFAULT 'it''s red'");
+    await on.run('ALTER TABLE gyms ADD COLUMN floor INTEGER NOT NULL DEFAULT 2');
+    await on.run('ALTER TABLE gyms ADD COLUMN phone TEXT');
+  };
+
+  it('takes in rows that an older app sent, with what the change gave the rows here', async () => {
+    const online = fakeOnline();
+    await store.put('gyms', { id: 'here', name: 'here' });
+    await sync(online);
+    online.accept([gym('elsewhere')]);
+    await change1to2(db);
+    expect(await sync(online)).toEqual({ ok: true });
+    for (const id of ['here', 'elsewhere']) {
+      expect(await one('gyms', id)).toMatchObject({ name: id, colour: "it's red", floor: 2, phone: null, dirty: 0 });
+    }
+    // Equal rows are not sent again only for that.
+    expect(online.requests.at(-1)!.changes).toEqual([]);
+
+    const anew = await emptyDb();
+    await change1to2(anew);
+    expect(await sync(online, anew)).toEqual({ ok: true });
+    expect(await everything(anew)).toEqual(await everything());
+  });
+
+  it('refuses a row that lacks a column which has to be given', async () => {
+    const online = fakeOnline();
+    online.accept([change('gyms', { id: 'x', updated_at: NOW, deleted: 0, lat: null, lon: null })]);
+    expect(await sync(online)).toEqual({ ok: false, reason: 'server' });
+  });
+
+  it('refuses a row with a column that is not known here, so that nothing of it is lost', async () => {
+    const online = fakeOnline();
+    online.accept([gym('x', { colour: 'red' })]);
+    expect(await sync(online)).toEqual({ ok: false, reason: 'server' });
+    expect(await one('gyms', 'x')).toBeUndefined();
+  });
+});
+
+describe('what the app hears about a sync', () => {
+  const tellingSync = async (online: Online): Promise<number> => {
+    let told = 0;
+    expect(await syncNow(db, { ...deps(online.fetch), onReceived: () => { told++; } })).toEqual({ ok: true });
+    return told;
+  };
+
+  it('is told once when something changed here, and not about its own rows', async () => {
+    const online = fakeOnline();
+    await store.put('gyms', { id: 'a', name: 'a' });
+    expect(await tellingSync(online)).toBe(0);
+    online.accept(Array.from({ length: PAGE + 1 }, (_, i) => gym(`g${i}`)));
+    expect(await tellingSync(online)).toBe(1);
+    expect(await tellingSync(online)).toBe(0);
+  });
+
+  it('is told what came before a failure', async () => {
+    const online = fakeOnline();
+    online.accept(Array.from({ length: PAGE + 1 }, (_, i) => gym(`g${i}`)));
+    online.before = ({ since }) => (since > 0 ? json({}, 500) : undefined);
+    let told = 0;
+    await syncNow(db, { ...deps(online.fetch), onReceived: () => { told++; } });
+    expect(told).toBe(1);
+  });
+
+  it('stops at once when it is told to, and can go on later', async () => {
+    await store.put('gyms', { id: 'a', name: 'a' });
+    const stop = new AbortController();
+    const silent = ((_: string, { signal }: RequestInit) => new Promise((_resolve, reject) => {
+      signal!.addEventListener('abort', () => reject(new Error('aborted')));
+      stop.abort();
+    })) as unknown as typeof fetch;
+    expect(await syncNow(db, { ...deps(silent), signal: stop.signal })).toEqual({ ok: false, reason: 'offline' });
+    const online = fakeOnline();
+    expect(await syncNow(db, { ...deps(online.fetch), signal: stop.signal })).toEqual({ ok: false, reason: 'offline' });
+    expect(online.requests).toEqual([]);
+    expect(await sync(online)).toEqual({ ok: true });
+  });
+});
+
+describe('checkStore', () => {
+  const check = (answer: () => Response, key = 'made-up-key') =>
+    checkStore({ ...deps((async () => answer()) as unknown as typeof fetch), key });
+
+  it.each<[string, () => Response, string | null]>([
+    ['is ready', () => json([]), null],
+    ['has another key', () => json({ error: 'key' }, 401), 'key'],
+    ['has no key yet', () => json({ error: 'not set up' }, 503), 'no key'],
+    ['has no tables yet', () => json({ error: 'server' }, 500), 'server'],
+    ['is a page of something else', () => new Response('<html>', { status: 404 }), 'no store'],
+    ['answers with something else', () => json({ hello: 1 }), 'no store'],
+    ['does not answer', () => { throw new TypeError('failed'); }, 'offline'],
+  ])('says when the store %s, and writes nothing', async (_, answer, missing) => {
+    const before = [await everything(), await local()];
+    expect(await check(answer)).toBe(missing);
+    expect([await everything(), await local()]).toEqual(before);
+  });
+});
+
+describe('listCopies', () => {
+  it('gives the copies, and says why it cannot', async () => {
+    const copies = [{ id: 2, taken_at: NOW, rows: 5 }];
+    expect(await listCopies(deps((async () => json(copies)) as unknown as typeof fetch))).toEqual(copies);
+    for (const bad of [{}, [{ id: 'x' }], [null]]) {
+      await expect(listCopies(deps((async () => json(bad)) as unknown as typeof fetch))).rejects.toMatchObject({ reason: 'server' });
+    }
+    await expect(listCopies(deps((async () => json({}, 401)) as unknown as typeof fetch))).rejects.toMatchObject({ reason: 'key' });
+  });
 });

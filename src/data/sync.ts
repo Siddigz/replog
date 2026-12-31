@@ -1,7 +1,7 @@
 // Sends what changed on this device to the online store, and takes in what changed on others.
 import { MAX_DATA, PAGE } from '../../server/src/shared';
-import type { Change, CopyReply, SyncReply, SyncRequest } from '../../server/src/shared';
-import type { Db } from './db';
+import type { Change, CopyInfo, CopyReply, SyncReply, SyncRequest } from '../../server/src/shared';
+import type { Db, SqlValue } from './db';
 import { reviveUsed } from './revive';
 import { SCHEMA, TABLES } from './schema';
 import { FIRST_BY_HAND, createStore } from './store';
@@ -11,11 +11,20 @@ import type { Row } from './transfer';
 import { columnsOf } from './values';
 import type { Column } from './values';
 
-type Reason = 'offline' | 'key' | 'old app' | 'server';
+export type Reason = 'offline' | 'key' | 'old app' | 'old store' | 'server';
 export type SyncResult = { ok: true } | { ok: false; reason: Reason };
 
 /** `url` is the start of the online store's address, such as https://example.com. */
-export interface SyncDeps { fetch: typeof fetch; url: string; key: string; now(): number }
+export interface SyncDeps {
+  fetch: typeof fetch;
+  url: string;
+  key: string;
+  now(): number;
+  /** Ends it, as if the network were gone. */
+  signal?: AbortSignal;
+  /** Called once at the end, when something here changed. */
+  onReceived?(): void;
+}
 
 /** Why the online store could not be used. */
 export class SyncError extends Error {
@@ -44,12 +53,16 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 async function ask(deps: SyncDeps, path: string, body?: SyncRequest): Promise<{ status: number; reply: unknown }> {
   // A browser refuses to run its fetch as a method of another object.
-  const { fetch, url, key } = deps;
+  const { fetch, url, key, signal } = deps;
   // Such a key cannot be put in a header, and would look like having no network.
   if (!/^[\x21-\x7e]+$/.test(key)) throw new SyncError('key');
 
+  if (signal?.aborted) throw new SyncError('offline');
+
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REPLY_TIME);
+  const stop = () => controller.abort();
+  signal?.addEventListener('abort', stop);
+  const timer = setTimeout(stop, REPLY_TIME);
   let status: number;
   let text: string;
   try {
@@ -65,6 +78,7 @@ async function ask(deps: SyncDeps, path: string, body?: SyncRequest): Promise<{ 
     throw new SyncError('offline');
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
   }
   if (status === 401) throw new SyncError('key');
   try {
@@ -74,12 +88,30 @@ async function ask(deps: SyncDeps, path: string, body?: SyncRequest): Promise<{ 
   }
 }
 
+/**
+ * A row from before the tables changed lacks the columns that are new. They get what the change gave the rows here: their
+ * default, or nothing. One that has neither is not filled in, and the row is then refused.
+ */
+async function withNewColumns(db: Db, table: string, rows: Row[], columns: Column[]): Promise<Row[]> {
+  if (rows.every((row) => columns.every(({ name }) => Object.hasOwn(row, name)))) return rows;
+  const defaults = new Map((await db.all<{ name: string; text: string }>(
+    'SELECT name, dflt_value AS text FROM pragma_table_info(?) WHERE dflt_value IS NOT NULL', [table])).map(({ name, text }) => [name, text]));
+  const added: Record<string, SqlValue> = {};
+  for (const { name, nullable } of columns) {
+    const text = defaults.get(name);
+    // As it is written in the schema: a number, or text between quotes.
+    if (text !== undefined) added[name] = text.startsWith("'") ? text.slice(1, -1).replaceAll("''", "'") : Number(text);
+    else if (nullable) added[name] = null;
+  }
+  return rows.map((row) => ({ ...added, ...row }));
+}
+
 type Received = { table: string; columns: Column[]; rows: Row[] }[];
 
 /** The rows of a reply by table, checked as an import is. One bad row refuses them all. */
 async function readChanges(db: Db, changes: unknown): Promise<Received> {
   if (!Array.isArray(changes)) throw new SyncError('server');
-  const byTable = new Map<string, unknown[]>();
+  const byTable = new Map<string, Row[]>();
   for (const change of changes as unknown[]) {
     if (!isObject(change) || !TABLES.includes(change.table as string)) throw new SyncError('server');
     let row: unknown;
@@ -92,15 +124,16 @@ async function readChanges(db: Db, changes: unknown): Promise<Received> {
       || row.deleted !== change.deleted) throw new SyncError('server');
     const table = change.table as string;
     const rows = byTable.get(table);
-    if (rows) rows.push(row);
-    else byTable.set(table, [row]);
+    // Still to be checked.
+    if (rows) rows.push(row as Row);
+    else byTable.set(table, [row as Row]);
   }
 
   const received: Received = [];
   for (const [table, rows] of byTable) {
     const columns = await columnsOf(db, table);
     try {
-      received.push({ table, columns, rows: checkRows(table, rows, columns) });
+      received.push({ table, columns, rows: checkRows(table, await withNewColumns(db, table, rows, columns), columns) });
     } catch (error) {
       if (error instanceof BadBackupError) throw new SyncError('server');
       throw error;
@@ -165,11 +198,14 @@ async function waitingRows(db: Db, undated: number | null): Promise<{ waiting: n
 const newStore = (db: Db, now: () => number): Store =>
   createStore(db, { now, newId: () => { throw new Error('A synced row has no id'); } });
 
-/** What to send next, or null when all is done. `received` tells that the online store has nothing more. */
-function nextRequest(db: Db, now: () => number, received: boolean): Promise<SyncRequest | null> {
+/**
+ * What to send next, or null when all is done. `received` tells that the online store has nothing more. Calls `onRevived`
+ * if a set that came in brought something back.
+ */
+function nextRequest(db: Db, now: () => number, received: boolean, onRevived: () => void): Promise<SyncRequest | null> {
   return db.transaction(async (tx) => {
     // Only now, since the set, its workout and the machine can come in different pages.
-    if (received) await reviveUsed(tx);
+    if (received && await reviveUsed(tx)) onRevived();
     const changes = await unsent(tx);
     const { waiting } = await waitingRows(tx, null);
     const local = await readLocal(tx);
@@ -186,8 +222,8 @@ function nextRequest(db: Db, now: () => number, received: boolean): Promise<Sync
   });
 }
 
-/** Stores a page with its number, and marks as sent what has not changed since. Tells if there is more. */
-async function takeIn(db: Db, request: SyncRequest, reply: unknown): Promise<boolean> {
+/** Stores a page with its number, and marks as sent what has not changed since. Tells if there is more, and if a row here changed. */
+async function takeIn(db: Db, request: SyncRequest, reply: unknown): Promise<{ more: boolean; hasNews: boolean }> {
   if (!isObject(reply)) throw new SyncError('server');
   const { store, next, changes, more } = reply as Partial<SyncReply>;
   if (typeof store !== 'string' || store === '' || (request.store !== null && store !== request.store)
@@ -197,15 +233,18 @@ async function takeIn(db: Db, request: SyncRequest, reply: unknown): Promise<boo
   // Without a higher number the same page would come for ever.
   if ((more || received.length > 0) && next === request.since) throw new SyncError('server');
   const sent = await readChanges(db, request.changes);
-  await db.transaction(async (tx) => {
+  const hasNews = await db.transaction(async (tx) => {
     // The online store has the rows of the request too. One edited since then is newer, and stays unsent.
+    let written = 0;
     for (const { table, rows, columns } of [...sent, ...received]) {
-      await writeRows(tx, table, rows, columns, 0);
+      const { added, updated } = await writeRows(tx, table, rows, columns, 0);
+      written += added + updated;
     }
     await setLocal(tx, 'store', store);
     await setLocal(tx, 'since', next!);
+    return written > 0;
   });
-  return more;
+  return { more, hasNews };
 }
 
 /** Starts over with a store that has not got this device's rows. */
@@ -218,18 +257,29 @@ function startOver(db: Db, store: string): Promise<void> {
 }
 
 async function syncAll(db: Db, deps: SyncDeps): Promise<void> {
+  let hasNews = false;
+  try {
+    await syncPages(db, deps, () => { hasNews = true; });
+  } finally {
+    if (hasNews) deps.onReceived?.();
+  }
+}
+
+async function syncPages(db: Db, deps: SyncDeps, onNews: () => void): Promise<void> {
   let startedOver = false;
   let received = false;
   for (;;) {
-    const request = await nextRequest(db, deps.now, received);
+    const request = await nextRequest(db, deps.now, received, onNews);
     if (!request) return;
     const { status, reply } = await ask(deps, '/api/sync', request);
     if (status === 200) {
-      received = !await takeIn(db, request, reply);
+      const page = await takeIn(db, request, reply);
+      if (page.hasNews) onNews();
+      received = !page.more;
       continue;
     }
     const { error, store } = isObject(reply) ? reply : {};
-    if (status === 409 && error === 'old app') throw new SyncError('old app');
+    if (status === 409 && (error === 'old app' || error === 'old store')) throw new SyncError(error);
     // The id can be the one known already, when the store was put back to an earlier time. Once is enough:
     // a store that says so again would keep this going for ever.
     if (status !== 409 || error !== 'other store' || typeof store !== 'string' || store === '' || startedOver) {
@@ -250,6 +300,29 @@ export async function syncNow(db: Db, deps: SyncDeps): Promise<SyncResult> {
     if (error instanceof SyncError) return { ok: false, reason: error.reason };
     throw error;
   }
+}
+
+/** What is missing before an online store can be used, or null when it is ready. It sends nothing and writes nothing. */
+export async function checkStore(deps: SyncDeps): Promise<'offline' | 'key' | 'no key' | 'no store' | 'server' | null> {
+  try {
+    const { status, reply } = await ask(deps, '/api/copies');
+    if (status === 200 && Array.isArray(reply)) return null;
+    const error = isObject(reply) ? reply.error : null;
+    if (status === 503 && error === 'not set up') return 'no key';
+    return error === 'server' ? 'server' : 'no store';
+  } catch (error) {
+    if (!(error instanceof SyncError)) throw error;
+    // What answers is a page of something else.
+    return error.reason === 'offline' || error.reason === 'key' ? error.reason : 'no store';
+  }
+}
+
+/** The weekly copies, newest first. Throws a SyncError if the online store cannot be used. */
+export async function listCopies(deps: SyncDeps): Promise<CopyInfo[]> {
+  const { status, reply } = await ask(deps, '/api/copies');
+  const isCopy = (copy: unknown) => isObject(copy) && Number.isSafeInteger(copy.id) && Number.isSafeInteger(copy.taken_at);
+  if (status !== 200 || !Array.isArray(reply) || !reply.every(isCopy)) throw new SyncError('server');
+  return reply as CopyInfo[];
 }
 
 /** `lastBackup` is when everything was last sent and received. */

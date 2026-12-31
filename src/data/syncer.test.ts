@@ -3,7 +3,7 @@ import type { SyncResult } from './sync';
 import { createSyncer } from './syncer';
 
 const OK: SyncResult = { ok: true };
-const fail = (reason: 'offline' | 'key' | 'old app' | 'server'): SyncResult => ({ ok: false, reason });
+const fail = (reason: 'offline' | 'key' | 'old app' | 'old store' | 'server'): SyncResult => ({ ok: false, reason });
 
 let starts: number[];
 let running: number;
@@ -105,7 +105,7 @@ describe('createSyncer', () => {
     expect(starts).toEqual([0, 1000]);
   });
 
-  it.each(['key', 'old app'] as const)('after %s only waking helps', async (reason) => {
+  it.each(['key', 'old app', 'old store'] as const)('after %s only waking helps', async (reason) => {
     answer = taking(100, fail(reason));
     syncer.wake();
     await wait(50);
@@ -127,6 +127,27 @@ describe('createSyncer', () => {
     syncer.wake();
     await wait(5000);
     expect(starts).toEqual([0, 5000]);
+  });
+
+  it('syncs at once on leaving when something waits, since timers stand still then', async () => {
+    syncer.leave();
+    await wait(60_000);
+    expect(starts).toEqual([]);
+    syncer.changed();
+    await wait(100);
+    syncer.leave();
+    syncer.leave();
+    await wait(60_000);
+    expect(starts).toEqual([60_100]);
+  });
+
+  it('leaves a retry alone on leaving', async () => {
+    answer = async () => fail('offline');
+    syncer.wake();
+    await wait(100);
+    syncer.leave();
+    await wait(1000);
+    expect(starts).toEqual([0]);
   });
 
   it('does nothing more once stopped', async () => {

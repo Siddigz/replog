@@ -8,7 +8,7 @@ import type { CopyInfo } from '../server/src/shared';
 import { KEY, startServer, URL_START } from '../server/test/server';
 import type { Server } from '../server/test/server';
 import type { Db } from './data/db';
-import { importFitnotes } from './data/fitnotes';
+import { importFitnotes, removeFitnotes } from './data/fitnotes';
 import type { FitnotesData } from './data/fitnotes';
 import { lastSetTimes, machineGroups } from './data/machines';
 import { openNodeDb } from './data/nodeDb';
@@ -292,6 +292,39 @@ describe('a FitNotes import', () => {
   });
 });
 
+describe('an import from FitNotes that was taken back and done again', () => {
+  const data: FitnotesData = {
+    exercises: [{ id: 2, name: 'Seated Press', measure: 'reps', sets: 1 }],
+    sets: [{ id: 3, exerciseId: 2, date: '2025-03-04', weightLb: 185, reps: 10, seconds: null }],
+    bodyWeights: [{ id: 1, date: '2025-03-02', time: '08:00:00', value: 80, unit: 'kg' }],
+  };
+  const choices = new Map([[2, PRESS]]);
+
+  // A deletion is always dated later than an imported row, which has no date. So one left behind would win over the second import.
+  it('leaves no deletion behind that could win over the new rows', async () => {
+    const [phone, web] = [await openDevice('phone'), await openDevice('web')];
+    await phone.store.seedLibrary();
+    await importFitnotes(phone.db, data, choices, 'UTC');
+    await removeFitnotes(phone.db);
+    for (const table of TABLES) expect(await phone.db.all(`SELECT id FROM "${table}" WHERE id LIKE '%fn-%'`)).toEqual([]);
+    expect(await importFitnotes(phone.db, data, choices, 'UTC')).toMatchObject({ sets: 1 });
+    await syncAll(phone, web);
+    await expectEqual(phone, web);
+    expect(await weights(web)).toEqual([185]);
+  });
+
+  it('keeps what was deleted by hand deleted, on a phone that imports the file anew', async () => {
+    const [phone, anew] = [await openDevice('phone'), await openDevice('new')];
+    for (const { store, db } of [phone, anew]) {
+      await store.seedLibrary();
+      await importFitnotes(db, data, choices, 'UTC');
+    }
+    await phone.store.remove('sets', 'fn-set-3');
+    await syncAll(phone, anew);
+    expect(await weights(anew)).toEqual([]);
+  });
+});
+
 describe('three devices', () => {
   it('that all send over a page of rows at the same moment end equal', async () => {
     const devices = await Promise.all(['a', 'b', 'c'].map((name) => openDevice(name)));
@@ -483,4 +516,5 @@ async function randomRun(seed: number): Promise<void> {
      UNION ALL SELECT id, updated_at FROM machine_gyms WHERE deleted = 1
      UNION ALL SELECT id, updated_at FROM exercise_gyms WHERE deleted = 1 OR available = 0`);
   expect(gone.filter(({ id, updated_at }) => (lastSets.get(id) ?? 0) > updated_at)).toEqual([]);
+  expect(await db.all('SELECT s.id FROM sets s JOIN workouts w ON w.id = s.workout_id WHERE s.deleted = 0 AND w.deleted = 1')).toEqual([]);
 }
