@@ -26,6 +26,7 @@ export function BackupSetup({ wasOn, onMessage }: { wasOn: boolean; onMessage(te
   const [hasOwnKey, setHasOwnKey] = useState(false);
   const [ownKey, setOwnKey] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+  const [isKeyUsed, setKeyUsed] = useState(false);
   const [isChecking, setChecking] = useState(false);
   const [sheet, setSheet] = useState<'import' | 'key' | null>(null);
   const { failed, clear, once } = useOnce();
@@ -44,6 +45,11 @@ export function BackupSetup({ wasOn, onMessage }: { wasOn: boolean; onMessage(te
     setProblem(null);
     set(text);
   };
+  const type = (text: string) => {
+    change(setAddress)(text);
+    // Android can close the app while they are at the Mac. It is no harm when this fails.
+    backup.keepTyped(text).catch(() => {});
+  };
 
   const turnOn = async (at: string, use: string) => {
     setChecking(true);
@@ -51,6 +57,7 @@ export function BackupSetup({ wasOn, onMessage }: { wasOn: boolean; onMessage(te
       const missing = await backup.check(at, use);
       if (missing) {
         setProblem(missingText(missing, hasOwnKey));
+        setKeyUsed(missing === 'used key');
         return;
       }
       await backup.turnOn(at, use);
@@ -73,8 +80,8 @@ export function BackupSetup({ wasOn, onMessage }: { wasOn: boolean; onMessage(te
   };
 
   return (
-    <View style={styles.parts}>
-      <Text>Every set also goes to a store of your own at Cloudflare, so that a lost phone loses nothing. It is free, and you set it up once, on your Mac.</Text>
+    <View style={styles.parts} {...still.catcher}>
+      <Text>Everything in RepLog also goes to an online copy of your own: workouts, body weight, notes and the places of your gyms. A new phone gets it all from there. It is free, and you set it up once, on your Mac.</Text>
       {importFirst && <Text colour="quiet">{importFirst}</Text>}
 
       <View style={styles.part}>
@@ -87,7 +94,8 @@ export function BackupSetup({ wasOn, onMessage }: { wasOn: boolean; onMessage(te
             </>
           ) : (
             <>
-              <Text>{`In the folder of RepLog, run “${SCRIPT}”. It asks for the fingerprint of this phone, which is no secret:`}</Text>
+              <Text>{`In the folder of RepLog, run “${SCRIPT}”. It leads you through, and asks for the fingerprint of this phone. That is no secret.`}</Text>
+              <Text>Send it to your Mac, for example by email:</Text>
               {key && <Fingerprint of={key} onMessage={onMessage} />}
               {!key && error && <Text>The fingerprint could not be read. Close RepLog and open it again.</Text>}
             </>
@@ -96,9 +104,9 @@ export function BackupSetup({ wasOn, onMessage }: { wasOn: boolean; onMessage(te
       </View>
 
       <View style={styles.part}>
-        <Heading>Here</Heading>
+        <Heading>On this phone</Heading>
         <Card style={styles.card}>
-          <Field label="Address of the store" value={address} onChange={change(setAddress)} code />
+          <Field label="Address your Mac shows at the end" value={address} onChange={type} code />
           {problem && <View accessibilityLiveRegion="polite"><Text>{problem}</Text></View>}
           <Button kind="main" text={isChecking ? 'Checking' : 'Check and turn on'} disabled={isChecking} onPress={() => start(false)} />
         </Card>
@@ -108,12 +116,14 @@ export function BackupSetup({ wasOn, onMessage }: { wasOn: boolean; onMessage(te
         <Row
           title={hasOwnKey ? 'Use the key of this phone' : 'I have a key already'}
           detail={hasOwnKey ? undefined : 'From another phone'}
+          disabled={isChecking}
           onPress={() => {
+            still.hold();
             setProblem(null);
             setHasOwnKey(!hasOwnKey);
           }}
         />
-        {wasOn && !hasOwnKey && <Row title="Make a new key" detail="If someone else may have the old one" onPress={() => open('key')} />}
+        {(wasOn || isKeyUsed) && !hasOwnKey && <Row disabled={isChecking} title="Make a new key" detail="If someone else may have the old one" onPress={() => open('key')} />}
       </RowCard>
 
       <Sheet title="Turn on the backup now?" open={sheet === 'import'} onClose={() => open(null)}>
@@ -125,13 +135,15 @@ export function BackupSetup({ wasOn, onMessage }: { wasOn: boolean; onMessage(te
       </Sheet>
       <Sheet title="Make a new key?" open={sheet === 'key'} onClose={() => open(null)}>
         <View style={styles.answers} {...still.catcher}>
-          <Text>{`The store takes it once you run “${SCRIPT}” with the new fingerprint. The old key then stops working, also on other phones.`}</Text>
+          <Text>{`Then run “${SCRIPT}” on your Mac and paste the new fingerprint. From then on the old key does not work any more, also on other phones.`}</Text>
           {failed && <Text>That did not work. Nothing was changed.</Text>}
           <Button
             kind="main" text="Make a new key"
             onPress={() => once(async () => {
               await backup.replaceKey();
               setKeys(keys + 1);
+              setProblem(null);
+              setKeyUsed(false);
               open(null);
               onMessage('New key made');
             })}

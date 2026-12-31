@@ -12,14 +12,15 @@ import { Text } from './Text';
 export function BackupRow() {
   const app = useApp();
   const go = useGo();
-  const state = useBackup();
-  return <Row title="Online backup" {...state && backupRow(state, app.now(), app.timeZone)} onPress={() => { void go('/backup'); }} />;
+  const { value: state, error } = useBackup();
+  const shown = error ? { value: 'Could not be read' } : state && backupRow(state, app.now(), app.timeZone);
+  return <Row title="Online backup" {...shown} onPress={() => { void go('/backup'); }} />;
 }
 
 /** For the first screen: only there when a change has waited for a week. */
 export function BackupLine() {
   const go = useGo();
-  const state = useBackup();
+  const { value: state } = useBackup();
   if (!state?.warn) return null;
   return (
     <Press onPress={() => { void go('/backup'); }} style={styles.line}>

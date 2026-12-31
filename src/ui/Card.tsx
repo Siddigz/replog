@@ -26,10 +26,11 @@ interface RowProps {
   right?: ReactNode;
   /** Adds an arrow. */
   onPress?(): void;
+  disabled?: boolean;
 }
 
 /** A line of settings, in a RowCard or a sheet. */
-export function Row({ title, detail, value, right, onPress }: RowProps) {
+export function Row({ title, detail, value, right, onPress, disabled }: RowProps) {
   const inside = (
     <>
       <View style={styles.names}>
@@ -41,7 +42,7 @@ export function Row({ title, detail, value, right, onPress }: RowProps) {
       {onPress && <View style={styles.arrow}><Icon name="forward" size={18} colour={value || detail ? 'quiet' : 'text'} /></View>}
     </>
   );
-  return onPress ? <Press onPress={onPress} style={styles.row}>{inside}</Press> : <View style={styles.row}>{inside}</View>;
+  return onPress ? <Press onPress={onPress} disabled={disabled} accessibilityState={{ disabled }} style={[styles.row, disabled && styles.disabled]}>{inside}</Press> : <View style={styles.row}>{inside}</View>;
 }
 
 const styles = StyleSheet.create({
@@ -49,6 +50,7 @@ const styles = StyleSheet.create({
   rows: { paddingHorizontal: 15, paddingVertical: 0, overflow: 'hidden' },
   hideLine: { marginTop: -1.5 },
   row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 7, borderTopWidth: 1.5, borderTopColor: colours.line },
+  disabled: { opacity: 0.45 },
   names: { flexGrow: 1, flexShrink: 1 },
   value: { maxWidth: '50%', textAlign: 'right' },
   arrow: { marginLeft: -8 },

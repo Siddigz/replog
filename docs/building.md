@@ -105,9 +105,58 @@ It uses the models of [PP-OCRv6](https://github.com/PaddlePaddle/PaddleOCR) (Apa
 
 ## Online backup
 
-The app sends changes to a Cloudflare Worker with a D1 database, in `server/`, once the owner has set that up. `npm run backup` puts it
-online. [How it works and how to set it up](backup.md). A development build also takes an address without https, for a store on the same
-computer. A release never does.
+The app sends changes to a Cloudflare Worker with a D1 database, in `server/`, once the owner has [set that up](backup.md). A development build
+also takes an address without https, for a store on the same computer. A release never does. What follows is for whoever works on it. The
+commands were never run against Cloudflare. They run in `server/`.
+
+### The key
+
+The phone makes 32 random bytes and keeps them in its own database, in the table `local`, which no export has. The store only holds their SHA-256,
+as the secret `KEY_HASH`. `scripts/backup.ts` never writes the address or the id of the database into the repository, which is public: a stranger with
+the address can read nothing, but could use up the free requests of a day.
+
+### After the first days
+
+In Cloudflare's dashboard, open the `replog` Worker and look at the processor time (CPU time) of its requests. The free plan allows 10 ms each. If
+many come close, the store needs changing.
+
+### When it runs
+
+Two seconds after a change, or ten when more keep coming, and when the app opens, is left or is online again. After a failure it tries again, at first
+after 5 seconds and later every 5 minutes. An import or a restore of a file ends a backup that is running, which goes on afterwards.
+
+### Putting the whole database back in time
+
+Only for when the store itself is damaged. Cloudflare's free plan can go back 7 days. First close RepLog on
+every device. Then put in your own date and time, in UTC and not your local time, and answer `y` when asked:
+
+```sh
+npx wrangler d1 time-travel restore replog --timestamp=2026-01-31T12:00:00Z
+```
+
+Before opening RepLog again, always run this. It gives the store a new id, which makes every device send all it
+has. Without it, a device may not notice what is missing online.
+
+```sh
+npx wrangler d1 execute replog --remote --command "UPDATE store SET id = lower(hex(randomblob(16)))"
+```
+
+### Versions
+
+- **A new version of the app adds a table:** run `npm run backup` again. Until then the store refuses the new table, the app says so, and
+  changes wait on the phone.
+- **It adds a column:** nothing to do. The store keeps rows as they are sent. Rows and weekly copies from before get the default of the column
+  when a phone reads them.
+- **One phone has a newer version than another:** the store refuses the older one, which says that it has to be updated. Its
+  changes wait on it, and nothing is lost.
+
+### Limits of the free plan
+
+Cloudflare allows 100,000 written rows a day. Measured on this Mac:
+
+- A first upload of 5,000 rows, such as sets, writes about 10,000.
+- A weekly copy writes about 2 for each row held. So it would reach the limit near 50,000 rows, many years
+  away. The copy would then fail, and the older copies would stay.
 
 ## Exercise library
 

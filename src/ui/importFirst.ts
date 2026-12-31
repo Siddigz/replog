@@ -13,3 +13,10 @@ export function useImportFirst(): string | null {
     return await hasAnswers(db) ? 'Finish your FitNotes import first and look through it. Once the backup is on, it can’t be taken back.' : null;
   }).value;
 }
+
+/** What to say before an import that cannot be taken back, or null when it can be. */
+export function useImportStays(): string | null {
+  const { backup } = useApp();
+  const { value } = useLive(backup.read);
+  return value && (value.isOn || value.wasOn) ? 'It also goes to your online copy, so it can’t be taken back after you tap Import.' : null;
+}

@@ -74,7 +74,7 @@ pictures is made up.
 version of itself, and sends nothing about you or your workouts unless you set up the online backup. The location is read when you save where a gym is, and
 after that only while the app is open, to choose the gym. Everything can be exported to a file and restored from it.
 
-**An online backup, if you set it up.** Each change also goes to a small store in your own free Cloudflare account, which keeps weekly copies.
+**An online backup, if you set it up.** Each change also goes to an online copy in your own free Cloudflare account, which keeps weekly copies.
 A new phone gets everything from there. [How it works](docs/backup.md). It is tested with the real server code on a computer, but not yet on
 Cloudflare.
 

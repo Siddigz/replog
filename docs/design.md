@@ -57,7 +57,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Backup | Cloudflare free plan | Supabase: free projects pause after a week unused. Google Drive: the web app would keep asking to sign in, and it stores whole files |
 | Key of the backup | The phone makes it, and the computer only gets its fingerprint | Made on the computer: a secret would have to travel to the phone. A password: it could be guessed |
 | Where the key is kept | In the app's own database, where the workouts are, and in no export | Android's key store: one more package, and the key opens nothing that is not beside it already |
-| Setting up the backup | One script that asks before each step | Steps to copy by hand: more to get wrong |
+| Setting up the backup | One script, which names all that it makes and asks once | Steps to copy by hand: more to get wrong. A question for each thing: nobody can judge them one by one |
 | Address of the store | The key only goes to a server that answers as a store does, and never to a second address | Sending it to whatever address was typed: a typing mistake would give it away |
 | When a backup fails | Settings says why. The first screen says something only after 7 days | A message each time: gyms have bad signal |
 | Row from before a new column | Gets the default of that column | Sending every row again after an update: a day's writes of the free plan |

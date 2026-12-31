@@ -6,6 +6,7 @@ import { useApp } from '../ui/app';
 import { Button } from '../ui/Button';
 import { Header } from '../ui/Header';
 import { Icon } from '../ui/Icon';
+import { useImportStays } from '../ui/importFirst';
 import { useLive } from '../ui/live';
 import { readProblem } from '../ui/Problem';
 import { answer, closeReview, runImport, useReview } from '../ui/review';
@@ -47,6 +48,7 @@ function Reviewing({ review, library, problem }: { review: Review; library: Libr
   const [chosen, setChosen] = useState<number | null>(null);
   const [isOpen, setOpen] = useState(false);
   const still = useStill();
+  const stays = useImportStays();
   const close = () => {
     still.hold();
     setOpen(false);
@@ -81,7 +83,7 @@ function Reviewing({ review, library, problem }: { review: Review; library: Libr
               {isImporting ? <Progress share={share} /> : (
                 <>
                   <Button kind="main" text="Import" disabled={blocked !== null} onPress={() => { void runImport(app); }} />
-                  <Text colour="quiet" style={styles.middle}>{review.problem ?? blocked ?? 'You can remove it in Settings.'}</Text>
+                  <Text colour="quiet" style={styles.middle}>{review.problem ?? blocked ?? stays ?? 'You can remove it in Settings.'}</Text>
                 </>
               )}
             </View>
@@ -119,13 +121,14 @@ function Result({ review: { result } }: { review: Review }) {
   const router = useRouter();
   // Settings is under this screen. The review is over once this one is left.
   useEffect(() => closeReview, []);
+  const stays = useImportStays();
   const { leftOut, sets, bodyWeights } = result!;
   return (
     <Screen footer={<Button kind="main" text="Done" onPress={() => router.back()} />}>
       <Header title={resultTitle(result!)} onBack={() => router.back()} />
       <View style={styles.result}>
         <Text size={19}>{resultText(result!)}</Text>
-        {sets + bodyWeights > 0 && <Text colour="quiet">You can remove it in Settings.</Text>}
+        {sets + bodyWeights > 0 && !stays && <Text colour="quiet">You can remove it in Settings.</Text>}
         {leftOut.length > 0 && (
           <View style={styles.left}>
             <Heading>Left out</Heading>

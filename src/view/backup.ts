@@ -10,6 +10,7 @@ import type { Timers } from '../data/syncer';
 const ON = 'backup_on';
 const ADDRESS = 'backup_address';
 const KEY = 'backup_key';
+const TYPED = 'backup_typed';
 /** Each key that was ever sent, with the address it went to. */
 const SENT = 'backup_sent';
 
@@ -50,7 +51,9 @@ export interface Backup {
   turnOn(address: string, key: string): Promise<void>;
   /** What was sent stays online, and the key and the address stay here. */
   turnOff(): Promise<void>;
+  /** The address in use, or what was typed so far. */
   address(): Promise<string | null>;
+  keepTyped(address: string): Promise<void>;
   copies(): Promise<CopyInfo[]>;
   /** Tells how many rows came back. */
   bringBack(copyId: number): Promise<number>;
@@ -73,6 +76,10 @@ export function createBackup({ db, fetch, now, timers, makeKey, onReceived }: De
   const listeners = new Set<() => void>();
   let turn = 0;
   let isOn = false;
+  // Kept here, so that reading it never waits for an import.
+  let key: string | null = null;
+  let isLoaded = false;
+  let loading: Promise<void> | null = null;
   let isRunning = false;
   let problem: Reason | null = null;
   let running: AbortController | null = null;
@@ -119,12 +126,31 @@ export function createBackup({ db, fetch, now, timers, makeKey, onReceived }: De
     }
   }), timers);
 
-  const wake = () => { if (isOn) syncer.wake(); };
-  const saveNewKey = async () => {
-    const key = makeKey();
-    await set(db, KEY, key);
-    return key;
+  /** Until this has worked it is not known whether it is on. */
+  const load = (): Promise<void> => loading ??= (async () => {
+    [isOn, key] = [await get(ON) === '1', await get(KEY)];
+    isLoaded = true;
+  })().catch((error: unknown) => {
+    loading = null;
+    throw error;
+  });
+  const wake = () => {
+    if (!isLoaded) {
+      load().then(() => {
+        tell();
+        wake();
+      }, () => {});
+    } else if (isOn) {
+      syncer.wake();
+    }
   };
+  const saveNewKey = async (): Promise<string> => {
+    const made = makeKey();
+    await set(db, KEY, made);
+    key = made;
+    return made;
+  };
+  let making: Promise<string> | null = null;
 
   /** A key goes to one address only. Noted before it is sent, since what is sent cannot be taken back. */
   const mayGoTo = (address: string, key: string): Promise<boolean> => db.transaction(async (tx) => {
@@ -142,7 +168,7 @@ export function createBackup({ db, fetch, now, timers, makeKey, onReceived }: De
     },
     turn: () => turn,
     async start() {
-      isOn = await get(ON) === '1';
+      await load();
       tell();
       wake();
     },
@@ -150,34 +176,43 @@ export function createBackup({ db, fetch, now, timers, makeKey, onReceived }: De
     wake,
     leave() { if (isOn) syncer.leave(); },
     async read() {
+      await load();
       const { lastBackup, waiting, warn } = await backupStatus(db, now());
       return { isOn, wasOn: await get(ADDRESS) !== null, isRunning, lastBackup, waiting, warn: isOn && warn, problem: isOn ? problem : null };
     },
-    key: () => queue(async () => await get(KEY) ?? await saveNewKey()),
-    replaceKey: () => queue(saveNewKey),
+    async key() {
+      await load();
+      return key ?? (making ??= saveNewKey().finally(() => { making = null; }));
+    },
+    replaceKey: saveNewKey,
     async check(address, key) {
       const missing = await findStore({ fetch, url: address });
       if (missing) return missing;
       if (!await mayGoTo(address, key)) return 'used key';
       return checkKey({ fetch, now, url: address, key });
     },
-    async turnOn(address, key) {
+    async turnOn(address, use) {
+      await load();
       await alone(() => db.transaction(async (tx) => {
-        await set(tx, KEY, key);
+        await set(tx, KEY, use);
         await set(tx, ADDRESS, address);
         await set(tx, ON, '1');
+        await tx.run('DELETE FROM local WHERE key = ?', [TYPED]);
       }));
+      key = use;
       isOn = true;
       problem = null;
       tell();
       wake();
     },
     async turnOff() {
+      await load();
       await alone(() => set(db, ON, '0'));
       isOn = false;
       tell();
     },
-    address: () => get(ADDRESS),
+    address: async () => await get(TYPED) ?? await get(ADDRESS),
+    keepTyped: (address) => set(db, TYPED, address),
     copies: async () => listCopies(await own()),
     async bringBack(copyId) {
       const count = await alone(async () => restoreCopy(db, await own(), copyId));

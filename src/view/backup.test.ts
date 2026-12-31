@@ -130,6 +130,16 @@ describe('the key', () => {
     expect(requests.join()).not.toContain(key.slice(7));
   });
 
+  it('can be read while an import runs', async () => {
+    await backup.key();
+    let end = () => {};
+    const importing = backup.alone(() => new Promise<void>((resolve) => { end = resolve; }));
+    expect(await backup.key()).toBe(OWN);
+    expect(await openBackup(db).key()).toBe(OWN);
+    end();
+    await importing;
+  });
+
   it('is made only once when it is asked for twice at a time', async () => {
     expect(await Promise.all([backup.key(), backup.key()])).toEqual([OWN, OWN]);
   });
@@ -281,6 +291,34 @@ describe('once it is on', () => {
   });
 });
 
+describe('what is kept on the phone', () => {
+  it('has the address as it was typed, until the backup is on', async () => {
+    expect(await backup.address()).toBeNull();
+    await backup.keepTyped('replog.some');
+    expect(await openBackup(db).address()).toBe('replog.some');
+    expect(await backup.read()).toMatchObject({ isOn: false, wasOn: false });
+    await backup.turnOn(ADDRESS, OWN);
+    expect(await backup.address()).toBe(ADDRESS);
+  });
+
+  it('is not said to be off when it cannot be read, and goes on once it can', async () => {
+    await backup.turnOn(ADDRESS, OWN);
+    await through();
+    let isBroken = true;
+    const again = openBackup({ ...db, all: async (sql, params) => {
+      if (isBroken) throw new Error('disk');
+      return db.all(sql, params);
+    } });
+    await expect(again.start()).rejects.toThrow('disk');
+    await expect(again.read()).rejects.toThrow('disk');
+    isBroken = false;
+    await putGym(db, 'a');
+    again.wake();
+    await through(again);
+    expect(await again.read()).toMatchObject({ isOn: true, waiting: 0 });
+  });
+});
+
 describe('an import or a restore', () => {
   it('ends the backup that runs, runs alone, and the backup goes on after it', async () => {
     let isBusy = false;
@@ -397,6 +435,13 @@ describe('what the owner reads', () => {
       waiting: '1,200 changes wait, saved on this phone', problem: 'No answer. It tries again by itself.',
     });
     expect(showBackup({ ...state, problem: 'old app' }, NOW, 'UTC').problem).toContain('Update this one');
+    expect(showBackup({ ...state, problem: 'offline', isRunning: true }, NOW, 'UTC').problem).toBeNull();
+  });
+
+  it('says what to do about a fault only when it lasts', () => {
+    expect(showBackup({ ...state, problem: 'server' }, NOW, 'UTC').problem).toContain('tries again by itself');
+    expect(showBackup({ ...state, problem: 'server', warn: true }, NOW, 'UTC').problem).toContain('npm run backup');
+    expect(backupRow({ ...state, problem: 'server', warn: true }, NOW, 'UTC').detail).toContain('see why');
   });
 
   it('keeps the row in Settings short', () => {
@@ -409,13 +454,14 @@ describe('what the owner reads', () => {
   it('says what is missing, also with a key of another phone', () => {
     expect(missingText('key', false)).toContain('fingerprint');
     expect(missingText('key', true)).not.toContain('fingerprint');
-    expect(missingText('no store', true)).toContain('no RepLog store');
+    expect(missingText('no store', true)).toContain('no online copy');
   });
 
   it('dates a copy, and says what it brought back', () => {
     expect(copyText(NOW - 7 * DAY, NOW, 'UTC')).toEqual({ day: 'Feb 23', ago: '7 days ago' });
     expect(copyText(NOW - 100 * DAY, NOW, 'UTC').day).toBe('Nov 22, 2025');
     expect([0, 1, 12].map(broughtText)).toEqual(['Nothing was missing', 'Brought back 1 thing', 'Brought back 12 things']);
-    expect(notBroughtText('offline')).toBe('No answer from the store. Nothing was changed.');
+    expect(notBroughtText('offline')).toBe('No answer from your online copy. Nothing was changed.');
+    expect(notBroughtText('key')).not.toContain('fingerprint');
   });
 });
