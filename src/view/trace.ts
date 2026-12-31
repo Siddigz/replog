@@ -41,7 +41,7 @@ export type Happening =
   | { what: 'sheet'; name: SheetName; step: typeof STEPS[number] }
   /** On nothing that can be pressed, or on something that takes no tap for a moment. */
   | { what: 'tap'; on: keyof typeof TAPS }
-  | { what: 'saving'; step: 'slow' | 'waits'; ms: number }
+  | { what: 'saving' | 'reading'; step: 'slow' | 'waits'; ms: number }
   | { what: 'saving'; step: 'failed'; error: unknown }
   | { what: 'error'; where: keyof typeof PLACES; error: unknown };
 
@@ -66,11 +66,12 @@ export function lineOf(happening: Happening): string {
     case 'sheet': return `sheet ${oneOf(SHEETS, happening.name)} ${oneOf(STEPS, happening.step)}`;
     case 'tap': return `tap ${wordOf(TAPS, happening.on)}`;
     case 'saving':
+    case 'reading':
       if (happening.step === 'failed') {
         const refusal = refusalOf(happening.error);
         return refusal ? `saving refused: ${refusal}` : `saving failed: ${errorText(happening.error)}`;
       }
-      return happening.step === 'waits' ? `saving still goes on after ${seconds(happening.ms)}` : `saving took ${seconds(happening.ms)}`;
+      return happening.step === 'waits' ? `${happening.what} still goes on after ${seconds(happening.ms)}` : `${happening.what} took ${seconds(happening.ms)}`;
     case 'error': return `error in ${wordOf(PLACES, happening.where)}: ${errorText(happening.error)}`;
     default: return 'other';
   }
@@ -102,7 +103,8 @@ export function createFrontClock(clock: () => number): { now(): number; show(inF
   };
 }
 
-/** For the queue of the database: notes what fails, and writes that take long or never end. Waiting for their turn does not count. */
+/** For the queue of the database: notes what fails, takes long or never ends. Waiting for its turn does not count, so that the
+ * one that holds up the others is named. */
 export function watchWork(note: (happening: Happening) => void, now: () => number): Around {
   return async (what, work) => {
     const start = now();
@@ -112,14 +114,14 @@ export function watchWork(note: (happening: Happening) => void, now: () => numbe
         const left = WAITS_MS - (now() - start);
         // While the app is away the clock stands still, so this must not ask again at once.
         if (left > 0) lookAfter(Math.max(left, 250));
-        else note({ what: 'saving', step: 'waits', ms: WAITS_MS });
+        else note({ what, step: 'waits', ms: WAITS_MS });
       }, ms);
     };
-    if (what === 'saving') lookAfter(WAITS_MS);
+    lookAfter(WAITS_MS);
     try {
       const result = await work();
       const ms = now() - start;
-      if (what === 'saving' && ms >= SLOW_MS) note({ what: 'saving', step: 'slow', ms });
+      if (ms >= SLOW_MS) note({ what, step: 'slow', ms });
       return result;
     } catch (error) {
       note(what === 'saving' ? { what: 'saving', step: 'failed', error } : { what: 'error', where: 'reading', error });

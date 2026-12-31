@@ -50,5 +50,9 @@ export function noteErrors(): void {
     before(error, isFatal);
   });
   if (__DEV__ || typeof HermesInternal === 'undefined') return;
-  HermesInternal?.enablePromiseRejectionTracker?.({ allRejections: true, onUnhandled: (_, error) => note({ what: 'error', where: 'promise', error }) });
+  try {
+    HermesInternal?.enablePromiseRejectionTracker?.({ allRejections: true, onUnhandled: (_, error) => note({ what: 'error', where: 'promise', error }) });
+  } catch {
+    // Then those are not noted.
+  }
 }

@@ -121,6 +121,20 @@ describe('watching what is saved', () => {
     expect(never.said).toEqual(['saving still goes on after 5.0 s']);
   });
 
+  it('names a slow or hanging read, and not the save that waits behind it', async () => {
+    const slow = open(8000);
+    void slow.db.all('x');
+    await vi.runAllTimersAsync();
+    expect(slow.said).toEqual(['reading still goes on after 5.0 s', 'reading took 8.0 s']);
+
+    const { note, said } = lines();
+    const db = createDb({ run: async () => {}, all: () => new Promise(() => {}) }, watchWork(note, () => Date.now()));
+    void db.all('SELECT "Zorblax Press"');
+    void db.run('x');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(said).toEqual(['reading still goes on after 5.0 s']);
+  });
+
   it('does not count the time away, nor a clock that was set', async () => {
     const { db, said, front } = open(3000);
     void db.run('x');
