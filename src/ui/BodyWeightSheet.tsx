@@ -65,7 +65,7 @@ export function BodyWeightSheet({ open, onClose, onSaved, onFailedLate }: BodyWe
           <View style={styles.units}><Units unit={weight.unit} onChoose={chooseUnit} /></View>
           <View style={styles.number}>
             <Stepper
-              label="Weight" unit={weight.unit} value={value} step={0.5} min={0}
+              label="Weight" unit={weight.unit} value={value} step={0.5}
               onChange={(next) => setWeight({ ...weight, last: next === null ? null : { value: next, unit: weight.unit } })}
             />
           </View>

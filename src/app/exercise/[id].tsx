@@ -247,7 +247,7 @@ export default function ExerciseScreen() {
             <View style={styles.boxes}>
               {isHold ? (
                 <Stepper
-                  label="Seconds" value={seconds} step={5} min={1}
+                  label="Seconds" value={seconds} step={5}
                   onChange={(value) => {
                     setStartedAt(null);
                     type({ seconds: value });
@@ -262,12 +262,12 @@ export default function ExerciseScreen() {
                     />
                   ) : (
                     <Stepper
-                      label={view.noWeight ? 'Added weight' : 'Weight'} unit={setup.unit} value={weight} step={setup.step} min={0}
+                      label={view.noWeight ? 'Added weight' : 'Weight'} unit={setup.unit} value={weight} step={setup.step}
                       start={setup.emptyWeight ?? 0}
                       onChange={(value) => type({ weight: value })}
                     />
                   )}
-                  <Stepper label="Reps" value={reps} step={1} min={1} onChange={(value) => type({ reps: value })} />
+                  <Stepper label="Reps" value={reps} step={1} onChange={(value) => type({ reps: value })} />
                 </>
               )}
             </View>

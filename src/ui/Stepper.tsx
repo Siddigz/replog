@@ -17,7 +17,6 @@ interface StepperProps {
   /** Shown after the label. Only lb and kg can have decimals. */
   unit?: string;
   step: number;
-  min: 0 | 1;
   /** Where an empty number starts, such as the weight with no plates on. */
   start?: number;
   /** Null only while the value is null and what was typed is taken out again. Keep the new value at once. */
@@ -29,7 +28,7 @@ interface StepperProps {
 }
 
 /** A large number with minus and plus. Tapping the number opens the number keyboard. */
-export function Stepper({ label, value, unit, step, min, start, onChange, caption, children }: StepperProps) {
+export function Stepper({ label, value, unit, step, start, onChange, caption, children }: StepperProps) {
   const input = useRef<TextInputInstance>(null);
   const [last, setEntry] = useState(() => startEntry(value));
   const [room, setRoom] = useState(0);
@@ -45,14 +44,14 @@ export function Stepper({ label, value, unit, step, min, start, onChange, captio
   }, []);
 
   const type = (text: string) => {
-    const next = typeText(entry, text, { min, whole });
+    const next = typeText(entry, text, { whole });
     setEntry(next);
     // Passed on with every key, so that a button pressed next to it already has the new number.
     if (next.sent !== entry.sent) onChange(next.sent);
   };
   const press = (by: number) => {
     Keyboard.dismiss();
-    const next = stepBy(value, by, min, start);
+    const next = stepBy(value, by, 0, start);
     setEntry(startEntry(next));
     onChange(next);
   };

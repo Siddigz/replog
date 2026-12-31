@@ -56,18 +56,18 @@ export function EditSetSheet({ set, number, name, setup, open, onSave, onDelete,
               />
             ) : (
               <Stepper
-                label="Weight" unit={set.unit} value={weight} min={0} start={set.least} step={step}
+                label="Weight" unit={set.unit} value={weight} start={set.least} step={step}
                 onChange={(value) => setAmounts({ ...amounts, weight: value ?? 0 })}
               />
             )}
-            <Stepper label="Reps" value={reps} step={1} min={1} onChange={(value) => setAmounts({ ...amounts, reps: value })} />
+            <Stepper label="Reps" value={reps} step={1} onChange={(value) => setAmounts({ ...amounts, reps: value })} />
           </>
-        ) : <Stepper label="Seconds" value={seconds} step={5} min={1} onChange={(value) => setAmounts({ ...amounts, seconds: value })} />}
+        ) : <Stepper label="Seconds" value={seconds} step={5} onChange={(value) => setAmounts({ ...amounts, seconds: value })} />}
       </View>
       {failed && <Text style={styles.failed}>That was not saved. Try again.</Text>}
       <View style={styles.buttons}>
         <Button
-          kind="main" text="Save"
+          kind="main" text="Save" disabled={!(seconds ?? reps)}
           onPress={() => save({ work: () => onSave({ weight, reps, seconds }), onFailedLate })}
         />
         <Button kind="other" text="Delete set" onPress={onDelete} />

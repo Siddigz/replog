@@ -28,7 +28,7 @@ export function LoadStepper({ side, weight, unit, step, start, onSide, onChange 
   return (
     <Stepper
       label={side === 'help' ? 'Help' : 'Added'} caption={weight === 0 ? 'Body weight' : undefined}
-      unit={unit} value={Math.abs(weight)} step={step} min={0} start={side === 'help' ? 0 : start}
+      unit={unit} value={Math.abs(weight)} step={step} start={side === 'help' ? 0 : start}
       onChange={(value) => onChange(signed(side, value ?? 0))}
     >
       <View style={styles.sides}>
