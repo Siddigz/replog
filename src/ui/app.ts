@@ -7,9 +7,11 @@ import { migrate } from '../data/schema';
 import { createStore } from '../data/store';
 import type { Store } from '../data/store';
 import type { Unknown } from '../view/arrival';
+import type { Backup } from '../view/backup';
 import { createChanges, tellWrites } from '../view/live';
 import type { Changes } from '../view/live';
 import { closeStaleWorkouts } from '../view/openWorkout';
+import { openBackup } from '../device/backup';
 import { removeLeftovers } from '../device/files';
 import type { Done } from './done';
 
@@ -20,6 +22,7 @@ export interface App {
   timeZone: string;
   /** Tells about every write, about the app coming back to the front, and about a new day. */
   changes: Changes;
+  backup: Backup;
   /** For Home to do once, the next time it is in front: open the workout in progress, show a message, or offer to go on with the one that was ended. */
   forHome: { workoutId?: string; message?: string; endedId?: string };
   /** Where the last location was if that was at none of the gyms, for asking whether this is a new one. */
@@ -42,7 +45,12 @@ export function useApp(): App {
 export async function startApp(): Promise<App> {
   const now = () => Date.now();
   const changes = createChanges();
-  const db = tellWrites(await openExpoDb(), changes.notify);
+  const file = await openExpoDb();
+  const backup = openBackup(file, now, changes.notify);
+  const db = tellWrites(file, () => {
+    changes.notify();
+    backup.changed();
+  });
   await migrate(db);
   const store = createStore(db, { now, newId: () => uuid.v4() });
   await store.seedLibrary();
@@ -53,7 +61,7 @@ export async function startApp(): Promise<App> {
     // They are only in the way. The next start tries again.
   }
   return {
-    db, store, now, changes, justDone: null, unknown: null, locate: () => {},
+    db, store, now, changes, backup, justDone: null, unknown: null, locate: () => {},
     forHome: { workoutId: (await store.openWorkout())?.id },
     // Read each time, since the owner can travel while the app stays open.
     get timeZone() { return Intl.DateTimeFormat().resolvedOptions().timeZone; },

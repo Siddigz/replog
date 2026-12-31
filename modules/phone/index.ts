@@ -3,8 +3,18 @@ import { NativeModule, requireOptionalNativeModule } from 'expo';
 /** `sleep` is Samsung's list of apps that it never puts to sleep. */
 export type Page = 'notifications' | 'location' | 'updates' | 'battery' | 'sleep';
 
+type Events = {
+  /** The internet can be reached again. */
+  online(): void;
+};
+
 /** What the phone allows the app, and where the owner changes that. It asks for nothing. */
-declare class Phone extends NativeModule {
+declare class Phone extends NativeModule<Events> {
+  /** Random bytes that are good enough for a key. */
+  randomHex(bytes: number): string;
+  sha256(text: string): string;
+  /** A secret is left out of the preview that Android shows of what was copied. */
+  copy(label: string, text: string, isSecret: boolean): void;
   /** Whether Android shows the notifications of this app. */
   hasNotifications(): boolean;
   /** The ids of the kinds of notifications that the owner switched off by themselves. */

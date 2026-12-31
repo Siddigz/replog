@@ -12,6 +12,8 @@ interface FieldProps {
   multiline?: boolean;
   /** Opens the keyboard, on a sheet with nothing else to do first. */
   focus?: boolean;
+  /** Letters and numbers that are no words, such as an address. The keyboard then corrects nothing. */
+  code?: boolean;
   /** The check key on the keyboard. */
   onDone?(): void;
   /** When the keyboard goes to something else. */
@@ -19,7 +21,7 @@ interface FieldProps {
 }
 
 /** A box to type in, on a sheet. */
-export function Field({ label, value, onChange, multiline, focus, onDone, onLeave }: FieldProps) {
+export function Field({ label, value, onChange, multiline, focus, code, onDone, onLeave }: FieldProps) {
   const input = useRef<TextInputInstance>(null);
   // Android shows no keyboard for a field that gets the focus before its sheet has it.
   useEffect(() => {
@@ -34,6 +36,7 @@ export function Field({ label, value, onChange, multiline, focus, onDone, onLeav
       <TextInput
         ref={input} value={value} onChangeText={onChange} accessibilityLabel={label} multiline={multiline}
         maxLength={multiline ? 2000 : 200} onSubmitEditing={onDone} onBlur={onLeave}
+        {...code && { autoCapitalize: 'none', autoCorrect: false, spellCheck: false, autoComplete: 'off', keyboardType: 'url' }}
         selectionColor={SELECTION} cursorColor={colours.text}
         maxFontSizeMultiplier={MAX_SCALE} style={styles.input}
       />
