@@ -114,6 +114,7 @@ export const FOCUS_AREAS: Record<Focus, readonly Area[]> = {
 };
 
 const MAX_PICKS = 3;
+const EARLY_WORKOUTS = 6;                 // before this many earlier ones, a muscle group never trained can come first
 const MAX_REST_DAYS = 14;                 // longer rest does not raise the score, and an area that rested this long was left out
 const LITTLE_DAYS = 1;                    // trained a little today or yesterday...
 const LITTLE_COST = 0.5;                  // ...takes this off the score
@@ -316,7 +317,8 @@ const byNumbers = <T>(numbersOf: (one: T) => number[]) => (a: T, b: T): number =
  * within that big ones, arms and small ones. On a day for some muscles its big ones come first, then arms and small ones. Small
  * ones wait until the end of the workout, one at a time. In an area the muscle, and then the part, that rested longest comes first,
  * and its exercises take turns. Only what the owner does or added is offered, except that the last one is New while a main area or
- * part is missing, which is one that nothing they do trains. On a first day it is the most common exercises instead.
+ * part is missing, which is one that nothing they do trains. In the first few workouts, for any day, it goes before what was trained
+ * yesterday or today when it is for a muscle group never trained. On a first day it is the most common exercises instead.
  */
 export function suggestNext({
   all, available, unsure, added, fresh, done, away, current, workouts: count, started, today, focus, notYet,
@@ -339,16 +341,32 @@ export function suggestNext({
   /** 0 when it rested, 1 when it was trained yesterday and 2 when today. */
   const restPlace = (area: Area): number => 2 - Math.min(since(area) ?? 2, 2);
 
+  /** With more history, one who leaves a muscle group out means to. */
+  const isEarly = !focus && count < EARLY_WORKOUTS;
   const newPick = isFirst ? null : pickNew();
-  const picks = [...pickKnown(MAX_PICKS - (newPick ? 1 : 0)), ...(newPick ? [newPick] : [])];
+  const picks = pickKnown(MAX_PICKS - (newPick ? 1 : 0));
+  if (newPick) {
+    // At first a muscle group never trained goes before those trained yesterday or today. Anything else new is the last.
+    const place = !isEarly || !areas.some((area) => isUntrained(area, history) && targets.get(newPick.exerciseId)!.has(area)) ? -1 : picks.findIndex(isLately);
+    picks.splice(place < 0 ? picks.length : place, 0, newPick);
+  }
   return picks.length > 0 ? picks : pickAny();
+
+  /** For a big muscle or an arm that nothing they ever did trains. */
+  function isUntrained(area: Area, past: History): boolean {
+    return MAIN_AREAS.includes(area) && AREAS[area].row !== SMALL_ROW && !past.targets.has(area);
+  }
+
+  /** Whether it is for something trained yesterday or today. */
+  function isLately({ exerciseId }: NextPick): boolean {
+    return areas.some((area) => targets.get(exerciseId)!.has(area) && restPlace(area) > 0);
+  }
 
   /** It goes by the time before this workout, so that it stays the same in it. */
   function pickNew(): NextPick | null {
     if (fresh.length === 0) return null;
     const were = missingFrom(all.filter(({ id }) => before.has(id)));
-    // This workout had its new one.
-    if (current.some((id) => were.some(({ target }) => targets.get(id)?.has(target)))) return null;
+    const hadNew = current.some((id) => were.some(({ target }) => targets.get(id)?.has(target)));
 
     const missing = missingFrom(all.filter(({ id }) => before.has(id) || added.has(id)));
     const muscles = new Set(areas.flatMap((area) => AREAS[area].muscles));
@@ -356,12 +374,20 @@ export function suggestNext({
       const best = mostCommon(target);
       return best ? [{ area, pick: { exerciseId: best.id, target, daysAgo: null, isNew: true } }] : [];
     });
+    if (hadNew) {
+      // One a workout is enough, unless at first a muscle group was never trained and what would show was trained yesterday or today.
+      const untrained = isEarly ? options.find(({ area }) => isUntrained(area, history)) : undefined;
+      return untrained && pickKnown(MAX_PICKS).some(isLately) ? untrained.pick : null;
+    }
     if (options.length === 0) return null;
     const then = started === today && current.length === 0 ? history : historyOf(workoutsOf(done, started), targets);
     const upper = options.find(({ pick }) => pick.target === 'upper chest');
     if (upper && needOf('chest', all, workoutsOf(done, started), then, targets, dayOf(started)).isDue) return upper.pick;
     const rested = options.filter(({ area }) => (daysSince(then.targets, area, dayOf(started)) ?? Infinity) > LITTLE_DAYS);
-    const turns = rested.length > 0 ? rested : options;
+    // At first, with something trained the day before, a muscle group never trained comes before a small one or a part.
+    const untrained = isEarly && areas.some((area) => (daysSince(then.targets, area, dayOf(started)) ?? Infinity) <= LITTLE_DAYS)
+      ? options.filter(({ area }) => isUntrained(area, then)) : [];
+    const turns = [untrained, rested, options].find((some) => some.length > 0)!;
     return turns[count % turns.length].pick;
   }
 

@@ -87,6 +87,19 @@ describe('what to do next', () => {
     expect(dayText(await read())).toBe('Workout at Gym A');
   });
 
+  it('puts a muscle group never trained before one trained yesterday, but not after six workouts, imported ones too', async () => {
+    const yesterday = () => usual('2026-03-04', ['bench', 'squat', 'pullUp']);
+    const isNewFirst = async () => (await read()).next[0].isNew;
+    await yesterday();
+    expect(await isNewFirst()).toBe(true);
+    for (let day = 1; day <= 4; day++) await usual(`2026-02-0${day}`, ['bench', 'squat', 'pullUp']);
+    expect(await isNewFirst()).toBe(true);
+    const imported = await test.store.put('workouts', { id: 'fn-2025-06-01', gym_id: null, date: '2025-06-01', started_at: at('2025-06-01 12:00'), ended_at: at('2025-06-01 12:00') });
+    await test.store.logSet({ workoutId: imported, exerciseId: 'bench', machineId: null, weight: 100, unit: 'lb', reps: 8, seconds: null, suggestedReps: null });
+    expect((await test.store.workoutStarts()).filter((start) => start.imported)).toHaveLength(1);
+    expect(await isNewFirst()).toBe(false);
+  });
+
   it('says why, by when its area was trained', async () => {
     await usual('2026-02-27');
     expect((await read()).next.map(({ reason }) => reason)).toEqual(['Chest, 6 days ago', 'Back, 6 days ago', 'Legs, 6 days ago']);
@@ -124,6 +137,8 @@ describe('what to do next', () => {
     const { next } = await read();
     expect(next.map(({ exerciseId }) => exerciseId)).toEqual(before.map(({ exerciseId }) => exerciseId));
     expect(next.find(({ exerciseId }) => exerciseId === 'fly')?.reason).toBe('Chest, today');
+    // Days rested says the same.
+    expect((await read()).rest.find(({ group }) => group === 'Chest')?.days).toBe(0);
   });
 
   it('offers the machine used last here, with its own name', async () => {

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { HOME } from '../core/home';
 import { setupFor } from '../core/setup';
 import type { ExerciseSetup } from '../core/setup';
+import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
 import { importFitnotes } from './fitnotes';
 import { openNodeDb } from './nodeDb';
@@ -221,11 +223,22 @@ describe('importJson', () => {
     await newStore(other).seedLibrary();
     const before = await contents(other);
     const preview = await previewJson(other, text);
-    expect(preview).toMatchObject({ added: { workouts: 2, sets: 2, body_weights: 2, gyms: 2, machines: 3 }, deleted: {}, stayDeleted: {} });
+    expect(preview).toMatchObject({ added: { workouts: 2, sets: 2, body_weights: 2, gyms: 1, machines: 3 }, deleted: {}, stayDeleted: {} });
     expect(await contents(other)).toEqual(before);
 
     await importJson(other, text);
     expect(await previewJson(other, text)).toEqual(NO_CHANGE);
+  });
+
+  it('counts Home with the lists, as it is no gym', async () => {
+    await fill(store);
+    const gyms = (await previewJson(await emptyDb(), await exportJson(db))).added.gyms;
+    await store.put('gyms', HOME);
+    const { added } = await previewJson(await emptyDb(), await exportJson(db));
+    expect(added.gyms).toBe(gyms);
+    const only = await emptyDb();
+    await newStore(only).put('gyms', HOME);
+    expect(await previewJson(await emptyDb(), await exportJson(only))).toEqual({ ...NO_CHANGE, added: { exercise_gyms: 1 } });
   });
 
   describe('a file and what was deleted', () => {
@@ -373,6 +386,21 @@ describe('importJson', () => {
     await newStore(fresh).seedLibrary();
     expect(await importJson(fresh, text)).toEqual({ added: 0, updated: 1 });
     expect(await one('exercises', 'Leg_Press', fresh)).toMatchObject({ name: 'My press', rest_seconds: 180 });
+  });
+
+  it.each([['is kept over the older one of the file', false], ['gives way to what the owner changed', true]])('a corrected library exercise %s', async (_, isChanged) => {
+    await store.seedLibrary();
+    if (isChanged) await store.put('exercises', { id: 'Leg_Press', note: 'seat 4' });
+    const text = await exportJson(db);
+    const other = await emptyDb();
+    await newStore(other).seedLibrary(library.map((one) => (one.id === 'Leg_Press' ? { ...one, name: 'Corrected', revised: 1 } : one)));
+    expect(await previewJson(other, text)).toEqual({ ...NO_CHANGE, updated: isChanged ? { exercises: 1 } : {} });
+    await importJson(other, text);
+    expect(await one('exercises', 'Leg_Press', other)).toMatchObject(isChanged ? { name: 'Leg Press', note: 'seat 4' } : { name: 'Corrected', updated_at: 1 });
+    // The other way round, the older app takes the correction.
+    if (isChanged) return;
+    await importJson(db, await exportJson(other));
+    expect(await one('exercises', 'Leg_Press')).toMatchObject({ name: 'Corrected', updated_at: 1 });
   });
 
   it('keeps a library exercise deleted on a newly seeded database', async () => {

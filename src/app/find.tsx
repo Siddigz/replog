@@ -65,6 +65,8 @@ export default function FindScreen() {
   const { width, fontScale } = useWindowDimensions();
   // With large letters a name needs the whole row.
   const isAgoBelow = width / fontScale < 320;
+  // Beside the name of a gym, "All exercises" would break inside a word.
+  const isStacked = width / fontScale < 300;
 
   const { value, error } = live;
   if (!value) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
@@ -130,13 +132,13 @@ export default function FindScreen() {
           picked={picked} onChange={setPicked} works={value.works} order={value.order}
           hasBody={!isTyping && !searchKey(text)} isTyping={isTyping} onMoved={still.hold}
         />
-        <View style={styles.heading}>
-          <View style={styles.title}>
+        <View style={[styles.heading, isStacked && styles.stacked]}>
+          <View style={isStacked ? styles.wholeRow : styles.title}>
             <Heading {...headingSize}>{heading.main}</Heading>
           </View>
           {gym && !results.isHomeEmpty && (
             <>
-              <Text kind="strong" lines={2} style={styles.only}>Only at {gym.name}</Text>
+              <Text kind="strong" lines={2} style={isStacked ? styles.title : styles.only}>Only at {gym.name}</Text>
               <Switch label={`Only at ${gym.name}`} on={onlyHere} onChange={setOnlyHere} />
             </>
           )}
@@ -161,6 +163,8 @@ const styles = StyleSheet.create({
   search: { flexDirection: 'row', marginTop: 12, marginBottom: 18 },
   heading: { minHeight: 48, paddingBottom: 6, flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 14 },
   title: { flex: 1 },
+  stacked: { flexWrap: 'wrap' },
+  wholeRow: { width: '100%' },
   only: { maxWidth: '50%', textAlign: 'right' },
   nothing: { marginBottom: 12 },
   next: { marginTop: 20, marginBottom: 10 },

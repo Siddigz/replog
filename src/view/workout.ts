@@ -101,7 +101,8 @@ export async function readWorkout(
     startedAt, minutes: minutesSince(startedAt, now), gymId, focus,
     gymName: gyms.find(({ id }) => id === gymId)?.name ?? null, hasGyms: withoutHome(gyms).length > 0,
     isHomeEmpty: isHome(gymId) && available.length === 0,
-    rest: groupRest(all, [...before, ...current.map((exerciseId) => ({ exerciseId, date: workout.date }))], today),
+    // What was done in this workout counts as today, also after midnight, as it does for what to do next.
+    rest: groupRest(all, [...before, ...current.map((exerciseId) => ({ exerciseId, date: today }))], today),
     next: await Promise.all(picks.map(toNext)),
     done: await readDone(store, sets, { exceptWorkoutId: workoutId }, { exercises, machines }),
   };

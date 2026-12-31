@@ -10,14 +10,15 @@ import { find, nothingText, readPlace } from './find';
 import type { Query } from './find';
 import { inOrder, readGym, tick, untick } from './gymList';
 import type { GymRow } from './gymList';
-import { addGym, chooseGym, deleteGym, listGyms, renameGym, wordsAt } from './gyms';
+import { addGym, chooseGym, deleteGym, listGyms, renameGym, undoMove, wordsAt } from './gyms';
 import { readHome, startWorkout } from './home';
 import { logNext } from './logging';
 import { sameTitle } from './machines';
 import { Refused } from './refused';
+import { settings } from './settings';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
-import { dayText, readWorkout, setFocus } from './workout';
+import { dayText, endWorkout, readWorkout, setFocus } from './workout';
 
 const NOW = at('2026-03-05 18:00');
 
@@ -158,12 +159,81 @@ describe('what Home has', () => {
 describe('moving a workout in progress', () => {
   it('says when one moved, for the message', async () => {
     const gym = await addGym(test.store, 'Gym A', NOW);
-    expect(await goHome()).toBe(false);
+    expect(await goHome()).toBeNull();
     await startWorkout(test.store, NOW, ZONE);
-    expect(await goHome()).toBe(false);
-    expect(await chooseGym(test.store, gym, NOW)).toBe(true);
+    expect(await goHome()).toBeNull();
+    expect(await chooseGym(test.store, gym, NOW)).not.toBeNull();
     // Left open hours ago, it stays where it was.
-    expect(await chooseGym(test.store, HOME.id, NOW + 3 * 3_600_000)).toBe(false);
+    expect(await chooseGym(test.store, HOME.id, NOW + 3 * 3_600_000)).toBeNull();
+  });
+
+  describe('can be undone', () => {
+    /** Where the workout is, what each place has, and which one is chosen. A machine made by use can be another row. */
+    const state = async (gym: string) => {
+      const machines = async (at: string | null) => (await test.store.machinesAt('row', at)).map(({ id, ...machine }) => machine);
+      return {
+        open: (await test.store.openWorkout())?.gym_id, home: await has(HOME.id), gym: await has(gym), chosen: await settings(test.store).get('gymId'),
+        machines: { home: await machines(HOME.id), gym: await machines(gym), none: await machines(null) },
+        last: (await test.store.lastElsewhere({ exerciseId: 'row', machineId: null }, 'lb'))?.sets,
+      };
+    };
+
+    it.each(['a gym', 'Home', 'no gym'])('from %s, as if it had never moved', async (from) => {
+      let gym = '';
+      if (from === 'no gym') {
+        const id = await startWorkout(test.store, NOW, ZONE);
+        gym = await test.store.put('gyms', { name: 'Gym A' });
+        await log(id, 'curl');
+        await log(id, 'row');
+      } else {
+        gym = await addGym(test.store, 'Gym A', NOW);
+        if (from === 'Home') await goHome();
+        const id = await startWorkout(test.store, NOW, ZONE);
+        await log(id, 'curl');
+        await log(id, 'row');
+      }
+      const before = await state(gym);
+      const moved = (await chooseGym(test.store, from === 'Home' ? gym : HOME.id, NOW))!;
+      expect(await state(gym)).not.toEqual(before);
+      await undoMove(test.store, moved, NOW);
+      expect(await state(gym)).toEqual(before);
+    });
+
+    it('keeps a set logged meanwhile, on its machine', async () => {
+      const gym = await addGym(test.store, 'Gym A', NOW);
+      const other = await addGym(test.store, 'Gym B', NOW);
+      await chooseGym(test.store, gym, NOW);
+      const machineId = await test.store.put('machines', { exercise_id: 'row', name: 'Low Row' });
+      await test.store.put('machine_gyms', { machine_id: machineId, gym_id: other });
+      const id = await startWorkout(test.store, NOW, ZONE);
+      await log(id, 'curl');
+      const moved = (await chooseGym(test.store, other, NOW))!;
+      const set = await log(id, 'row', { machineId });
+      await undoMove(test.store, moved, NOW);
+      expect((await test.store.openWorkout())?.gym_id).toBe(gym);
+      expect(await test.store.get('sets', set)).toMatchObject({ workout_id: id, machine_id: machineId, deleted: 0 });
+      const named = async (at: string) => (await test.store.machinesAt('row', at)).map((one) => one.id);
+      expect(await named(other)).toEqual([machineId]);
+      // Here too, as a machine is at every gym that has a set on it.
+      expect(await named(gym)).toEqual([machineId]);
+    });
+
+    it('not once it is over, or somewhere else', async () => {
+      const gym = await addGym(test.store, 'Gym A', NOW);
+      const other = await addGym(test.store, 'Gym B', NOW);
+      const id = await startWorkout(test.store, NOW, ZONE);
+      await log(id, 'curl');
+      const moved = (await chooseGym(test.store, gym, NOW))!;
+      await chooseGym(test.store, HOME.id, NOW);
+      await undoMove(test.store, moved, NOW);
+      expect((await test.store.openWorkout())?.gym_id).toBe(HOME.id);
+
+      const again = (await chooseGym(test.store, other, NOW))!;
+      await endWorkout(test.store, id, NOW);
+      await undoMove(test.store, again, NOW);
+      expect(await test.store.get('workouts', id)).toMatchObject({ gym_id: other });
+      expect(await settings(test.store).get('gymId')).toBe(other);
+    });
   });
 
   it.each([['from a gym to Home', false], ['from Home to a gym', true]])('%s takes along what it added', async (_, fromHome) => {
