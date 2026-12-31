@@ -9,7 +9,7 @@ import { keepSending, readWidget } from '../view/widget';
 import { useApp } from './app';
 import { NotificationsSheet } from './NotificationsSheet';
 import { usePhone } from './phone';
-import { isImporting } from './review';
+import { importStep } from './review';
 import { sheets } from './Sheet';
 import { Toast } from './Toast';
 import type { Message } from './Toast';
@@ -54,8 +54,9 @@ export function WidgetLink() {
     // As the button of the first screen, from any screen.
     const start = async () => {
       // The import holds the database until it is done, so nothing may be read before this.
-      if (isImporting()) {
-        setMessage({ text: 'No workout started: the import is still going on.' });
+      const step = importStep();
+      if (step) {
+        setMessage({ text: `No workout started: ${step === 'done' ? 'first tap Done here' : 'the import is still going on'}.` });
         return;
       }
       if (!await sheets.leave()) {

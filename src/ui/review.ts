@@ -32,8 +32,11 @@ function subscribe(listener: () => void): () => void {
 
 export const useReview = (): Review | null => useSyncExternalStore(subscribe, () => review);
 
-/** Its screen must not be left then, or what came of it would not be seen. */
-export const isImporting = (): boolean => review !== null && review.share !== null;
+/** Its screen must not be left for these, or what came of it would not be seen. */
+export function importStep(): 'importing' | 'done' | null {
+  if (review?.result) return 'done';
+  return review !== null && review.share !== null ? 'importing' : null;
+}
 
 export async function openReview(app: App, data: FitnotesData): Promise<void> {
   set({ data, answers: await readAnswers(app.db, data), share: null, problem: null, result: null });
