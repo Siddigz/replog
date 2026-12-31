@@ -134,26 +134,25 @@ export async function isNewPlace(store: Store, workoutId: string, unknownAt: num
   return open.gym_id === null || await hasPlace(store, open.gym_id);
 }
 
+/** Between two readings when the app is opened again and again. */
+const NEXT_LOOK_MS = 3 * MINUTE;
+
 /**
- * Gives what to call each time the app comes to the front. It looks at most once a minute. `look` gives whether there was
- * a good reading. Without one the next call looks again, also a call that came meanwhile: a phone that is still locked
- * gives none. The gym can always be chosen by hand, so a failure is not shown.
+ * Gives what to call each time the app comes to the front. `look` gives whether the location was asked for, with or
+ * without a good answer: the next calls then do nothing for a few minutes, unless they say `always`. The gym can always
+ * be chosen by hand, so a failure is not shown.
  */
-export function createLookout(look: () => Promise<boolean>, now: () => number): () => void {
+export function createLookout(look: () => Promise<boolean>, now: () => number): (always?: boolean) => void {
   let isLooking = false;
-  let isAsked = false;
   let next = -Infinity;
-  const check = async (): Promise<void> => {
-    if (isLooking) {
-      isAsked = true;
-      return;
-    }
-    if (now() < next) return;
+  return (always = false) => {
+    // The one on its way was asked for just now.
+    if (isLooking || (!always && now() < next)) return;
     isLooking = true;
-    isAsked = false;
-    if (await look().catch(() => false)) next = now() + MINUTE;
-    isLooking = false;
-    if (isAsked) await check();
+    const from = now();
+    look().catch(() => true).then((hasAsked) => {
+      if (hasAsked) next = from + NEXT_LOOK_MS;
+      isLooking = false;
+    });
   };
-  return () => { void check(); };
 }

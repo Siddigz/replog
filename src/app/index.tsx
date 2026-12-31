@@ -61,6 +61,7 @@ export default function Home() {
   const close = () => setSheet(null);
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
   const start = () => {
+    if (!open) app.locate();
     go(async () => {
       const id = await startWorkout(app.store, app.now(), app.timeZone);
       return { pathname: '/workout', params: { id } };

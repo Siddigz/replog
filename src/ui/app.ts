@@ -24,6 +24,8 @@ export interface App {
   forHome: { workoutId?: string; message?: string; endedId?: string };
   /** Where the last location was if that was at none of the gyms, for asking whether this is a new one. */
   unknown: Unknown | null;
+  /** Reads the location at once, for a workout that starts. */
+  locate(): void;
   /** What a screen hid or deleted before it closed, for the screen under it to tell. */
   justDone: Done | null;
 }
@@ -51,7 +53,7 @@ export async function startApp(): Promise<App> {
     // They are only in the way. The next start tries again.
   }
   return {
-    db, store, now, changes, justDone: null, unknown: null,
+    db, store, now, changes, justDone: null, unknown: null, locate: () => {},
     forHome: { workoutId: (await store.openWorkout())?.id },
     // Read each time, since the owner can travel while the app stays open.
     get timeZone() { return Intl.DateTimeFormat().resolvedOptions().timeZone; },
