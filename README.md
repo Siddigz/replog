@@ -2,6 +2,8 @@
 
 An Android app for logging gym workouts. It suggests the next exercise, weight and reps, and says why.
 
+[Install it](#install) · [What it does](#what-it-does) · [How a suggestion is chosen](#how-a-suggestion-is-chosen) · [How it is built](#how-it-is-built)
+
 <table>
   <tr>
     <td><img src="docs/images/home.webp" width="220" alt="First screen: 2 days since the last workout, 2 of 3 workouts this week as plates on a bar, the last 12 weeks, and a large Start workout button"></td>
@@ -11,8 +13,8 @@ An Android app for logging gym workouts. It suggests the next exercise, weight a
   </tr>
 </table>
 
-It is a personal project, made for one person: there are no accounts and no other users. It is still in development. All data in the
-pictures is made up.
+A personal project, made for one person. It has no accounts, works offline and keeps everything on the phone. All data in the pictures is
+made up.
 
 ## What it does
 
@@ -21,71 +23,77 @@ pictures is made up.
     <td width="33%" valign="top">
       <img src="docs/images/next.webp" width="270" alt="Do next, for any muscle: Barbell Bench Press, chest, 4 days ago. Barbell Squat, legs, 3 days ago. Low Row, middle back, 8 days ago"><br>
       <b>Suggestions, with the reason</b><br>
-      Three exercises to do next, going by how long each muscle rested. Push, Pull, Legs and more narrow them down.
-      Swipe one away for now, and the next best takes its place.
+      Three exercises to do next, going by how long each muscle rested. Push, Pull or Legs narrows them down.
+      Swipe one away, and the next best takes its place.
     </td>
     <td width="33%" valign="top">
       <img src="docs/images/log.webp" width="270" alt="After a set: a trophy beside 125 times 12, the next set filled in, and 84 seconds of rest left"><br>
       <b>One tap for a set</b><br>
-      Weight and reps are filled in, going by last time. Then the rest timer runs. A new record gets a trophy.
+      Weight and reps are filled in, going by last time. The rest timer starts by itself. A new record gets a trophy.
     </td>
     <td width="33%" valign="top">
       <img src="docs/images/lock.webp" width="270" alt="Lock screen with a notification: the rest that is left, and the next set, 115 pounds times 6"><br>
       <b>Rest timer on the lock screen</b><br>
-      It counts down there and shows the next set. The beep sounds over music, also with the phone locked.
+      It counts down and shows the next set. The beep sounds over music, also with the phone locked.
     </td>
   </tr>
   <tr>
     <td valign="top">
       <img src="docs/images/progress.webp" width="270" alt="Charts of the progress on the bench press, the workouts each week and the usual days"><br>
       <b>Stats</b><br>
-      Progress on each exercise, workouts each week, usual days and times, body weight, and every earlier workout.
+      Progress on each exercise, workouts each week, usual days, body weight and every earlier workout.
     </td>
     <td valign="top">
       <img src="docs/images/rested.webp" width="270" alt="Arms opened from the days rested: biceps 2 days ago, triceps 4 days ago"><br>
       <b>Days rested</b><br>
-      Five muscle groups, the longest rested first. A tap on one shows when each of its muscles was last trained.
+      Five muscle groups, the longest rested first. Tap one to see each of its muscles.
     </td>
     <td valign="top">
       <img src="docs/images/plates.webp" width="270" alt="A bar with a plate of 35 and one of 5 pounds on each side, above a weight of 125 pounds"><br>
       <b>Plates on the bar</b><br>
-      Shows which plates go on each side. For a barbell it only suggests weights that the plates can make.
+      Which plates go on each side. For a barbell it only suggests weights that the plates can make.
     </td>
   </tr>
   <tr>
     <td valign="top">
       <img src="docs/images/gym.webp" width="270" alt="The list of machines at Gym A, each with a drawing and a tick"><br>
       <b>The machines of each gym</b><br>
-      The app can choose the gym by location when it opens. Each machine has its own history, since the same weight feels different on another one.
+      Each machine has its own history, since the same weight feels different on another one. The app can tell by location which gym you are at.
     </td>
     <td valign="top">
-      <img src="docs/images/label.webp" width="270" alt="Adding a machine: the name Incline Chest Press read from a photo, with likely types under it"><br>
-      <b>Reading a label (a trial)</b><br>
-      Reads the name of a machine from a photo of its label, on the phone itself. The photo is not kept.
+      <img src="docs/images/widget.webp" width="270" alt="The widget in two sizes: 2 days since your last workout, Monday and Tuesday as plates on a bar, 2 of 3 this week, Start workout and a bell for a reminder in 1 hour"><br>
+      <b>A widget for the home screen</b><br>
+      Days since the last workout, and a Start button. The large one adds the week and a reminder in 1 hour.
     </td>
     <td valign="top">
       <img src="docs/images/import.webp" width="270" alt="Looking through an import: each exercise with what it becomes"><br>
       <b>Import from another app</b><br>
-      Takes a FitNotes backup, or a CSV file of Strong or Hevy. You see what each exercise becomes before anything is saved, and can take it all back.
+      A FitNotes backup, or a CSV file from Strong or Hevy. You see what each exercise becomes before anything is saved.
     </td>
   </tr>
 </table>
 
-**A widget for the home screen** shows the days since your last workout and has a Start button. The large size also shows the week as plates on
-a bar, how many workouts of the weekly goal are done, and a button for a reminder in 1 hour. During a workout it says where you are and
-since when, with Continue in place of Start.
+It also reminds you to go, times holds such as a plank, lets you rename any exercise, and reads the name of a machine from a photo of its
+label, on the phone itself.
 
-**Everything is on the phone and works offline.** Each set is saved the moment it is logged. The app goes online only to look for a new
-version of itself, and sends nothing about you or your workouts unless you set up the online backup. The location is read when you save where a gym is, and
-after that only while the app is open, to choose the gym. Everything can be exported to a file and restored from it.
+## Your data
 
-**An online backup, if you set it up.** Each change also goes to an online copy in your own free Cloudflare account, which keeps weekly copies.
-A new phone gets everything from there. [How it works](docs/backup.md). It is tested with the real server code on a computer, but not yet on
-Cloudflare.
+- **On the phone.** Each set is saved the moment it is logged. Everything can be exported to a file and restored from it.
+- **Online only to look for a new version.** Nothing about you or your workouts is sent.
+- **Location** is read only while the app is open, to know which gym you are at.
+- **An online backup, if you set it up.** A copy of everything, with the places of your gyms, goes to your own free Cloudflare account. It is
+  tested on a computer, but not yet on Cloudflare itself. [How it works](docs/backup.md).
+
+## Install
+
+1. On an Android phone with Android 14 or later, download `RepLog.apk` from the [latest release](https://github.com/Siddigz/replog/releases/latest).
+2. Open it. Android asks to allow installing from there.
+
+The app looks for a new version once a day on Wi-Fi, and installs it only after a tap. It needs a 64-bit ARM phone, which most are.
 
 ## How a suggestion is chosen
 
-This is for a day without a focus such as Push. The [design decisions](docs/design.md#rules-in-short) have more on the rules.
+For a day without a focus such as Push:
 
 ```mermaid
 %%{init: {"flowchart": {"wrappingWidth": 380, "rankSpacing": 28, "nodeSpacing": 30}}}%%
@@ -110,6 +118,8 @@ flowchart TD
   C -- "No" --> F["One more rep"]
   C -- "Yes" --> G["One step more weight"]
 ```
+
+The [design decisions](docs/design.md#rules-in-short) have more on the rules.
 
 ## How it is built
 
@@ -138,16 +148,6 @@ flowchart TD
 
 The [design decisions](docs/design.md) say what was chosen, what was not, and why.
 
-## Install
-
-It needs Android 14 or later and a 64-bit ARM phone, which most are. Download `RepLog.apk` from the
-[releases page](https://github.com/Siddigz/replog/releases) and open it. Android asks to allow installing from there. Updates come from the
-same page: the app looks for one once a day on Wi-Fi, and installs it only after a tap.
-
-## Later
-
-A web version is planned, for the computer and for an iPhone, which cannot install this app. It is not started yet.
-
 ## Build and test
 
 The tests need Node 26 or later. The app also needs Java 17 and the Android SDK.
@@ -160,6 +160,10 @@ npm run apk
 ```
 
 [More on building](docs/building.md): the signing key, releases, licences, and rebuilding the exercise library and its pictures.
+
+## Later
+
+A web version, which would also work on an iPhone. It is not started yet.
 
 ## Licence and credits
 
