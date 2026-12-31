@@ -1,0 +1,128 @@
+package com.siddigz.replog.widget
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.util.Log
+import android.util.SizeF
+import android.view.View
+import android.widget.RemoteViews
+import com.siddigz.replog.rest.Reminders
+import java.time.ZoneId
+
+private const val CHANGE = "CHANGE"
+private const val REMIND = "REMIND"
+
+/**
+ * The widget on the home screen. It draws what the app last told it, for the time it is now. It never makes a plan of the
+ * reminders or changes one: only the app does, when it is opened.
+ */
+object Widget {
+  private fun prefs(ctx: Context) = ctx.getSharedPreferences("widget", Context.MODE_PRIVATE)
+
+  private fun snapshot(ctx: Context) = Snapshot.read(prefs(ctx).getString("snapshot", null))
+
+  private fun manager(ctx: Context) = AppWidgetManager.getInstance(ctx)
+
+  fun save(ctx: Context, snapshot: String) {
+    prefs(ctx).edit().putString("snapshot", snapshot).commit()
+    draw(ctx)
+  }
+
+  /** Draws every widget there is, and sets the alarm for when it is old. */
+  @Synchronized
+  fun draw(ctx: Context) {
+    val alarms = ctx.getSystemService(AlarmManager::class.java)
+    val ids = manager(ctx).getAppWidgetIds(ComponentName(ctx, RepLogWidget::class.java))
+    if (ids.isEmpty()) return alarms.cancel(broadcast(ctx, CHANGE))
+    val now = System.currentTimeMillis()
+    val zone = ZoneId.systemDefault()
+    val snapshot = snapshot(ctx)
+    val remindAt = Reminders.onceAt(ctx)
+    val state = State.of(snapshot, now, zone, remindAt)
+    val drawing = Drawing(ctx)
+    for (id in ids) {
+      val views = sizes(manager(ctx).getAppWidgetOptions(id)).associateWith { views(ctx, drawing, state, it) }
+      manager(ctx).updateAppWidget(id, RemoteViews(views))
+    }
+    // It does not wake the phone: nobody sees the widget then.
+    alarms.setExact(AlarmManager.RTC, State.nextChange(snapshot, now, zone, remindAt), broadcast(ctx, CHANGE))
+  }
+
+  /** Upright and on its side, and more on a phone that folds. Some home screens only say the smallest and the largest. */
+  @Suppress("DEPRECATION")
+  private fun sizes(options: Bundle): List<SizeF> {
+    val sizes = options.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES).orEmpty().ifEmpty {
+      fun size(width: String, height: String) = SizeF(options.getInt(width).toFloat(), options.getInt(height).toFloat())
+      listOf(
+        size(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
+        size(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT),
+      )
+    }
+    return sizes.filter { it.width >= 100 && it.height > BUTTONS + 20 }.distinct().take(MOST_SIZES).ifEmpty { listOf(SizeF(328f, 188f)) }
+  }
+
+  private fun views(ctx: Context, drawing: Drawing, state: State, size: SizeF): RemoteViews {
+    val isLarge = size.width >= LARGE
+    val views = RemoteViews(ctx.packageName, R.layout.widget)
+    views.setImageViewBitmap(R.id.widget_picture, drawing.picture(state, size.width, size.height - BUTTONS))
+    views.setContentDescription(R.id.widget_picture, state.about)
+    views.setOnClickPendingIntent(android.R.id.background, Taps.open(ctx, null))
+
+    val hasBell = isLarge && state.button == Button.START
+    val bell = drawing.word(state.remindAt ?: "1 h", STRONG, 15f, TEXT, size.width / 3)
+    views.setViewVisibility(R.id.widget_bell, if (hasBell) View.VISIBLE else View.GONE)
+    if (hasBell) {
+      views.setImageViewBitmap(R.id.widget_bell_word, bell)
+      views.setContentDescription(R.id.widget_bell, state.remindAt?.let { "Reminder set for $it. Remind in 1 hour instead" } ?: "Remind in 1 hour")
+      // With notifications off nobody would see it, so the app opens and asks for them.
+      views.setOnClickPendingIntent(R.id.widget_bell, if (Reminders.areSeen(ctx)) broadcast(ctx, REMIND) else Taps.open(ctx, Taps.REMIND))
+    }
+
+    val go = when (state.button) {
+      Button.START -> if (isLarge) "Start workout" else "Start"
+      Button.CONTINUE -> "Continue"
+      Button.OPEN -> "Open"
+    }
+    val room = size.width - 28 - 16 - if (hasBell) 53 + bell.width / ctx.resources.displayMetrics.density else 0f
+    views.setImageViewBitmap(R.id.widget_go_word, drawing.word(go, TITLE, 24f, ON_RED, room))
+    views.setContentDescription(R.id.widget_go, if (go == "Continue") "Continue workout" else go)
+    views.setOnClickPendingIntent(R.id.widget_go, Taps.open(ctx, if (state.button == Button.OPEN) null else Taps.START))
+    return views
+  }
+
+  private fun broadcast(ctx: Context, action: String): PendingIntent = PendingIntent.getBroadcast(
+    ctx, 0, Intent(ctx, WidgetReceiver::class.java).setAction(action), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+  )
+
+  /** Android takes no more. */
+  private const val MOST_SIZES = 16
+}
+
+class RepLogWidget : AppWidgetProvider() {
+  override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) = Widget.draw(ctx)
+  override fun onAppWidgetOptionsChanged(ctx: Context, manager: AppWidgetManager, id: Int, options: Bundle) = Widget.draw(ctx)
+  /** The last one was taken away, and with it goes the alarm. */
+  override fun onDisabled(ctx: Context) = Widget.draw(ctx)
+}
+
+class WidgetReceiver : BroadcastReceiver() {
+  override fun onReceive(ctx: Context, intent: Intent) {
+    if (intent.action == REMIND) {
+      if (Reminders.areSeen(ctx)) Reminders.remindInOneHour(ctx)
+      // Turned off just now. The widget opens the app at the next tap, if Android refuses it here.
+      else try {
+        Taps.open(ctx, Taps.REMIND).send()
+      } catch (e: PendingIntent.CanceledException) {
+        Log.w("RepLog", "The app did not open", e)
+      }
+    }
+    Widget.draw(ctx)
+  }
+}

@@ -1,0 +1,25 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.siddigz.replog.widget'
+version = '1.0.0'
+
+android {
+  namespace "com.siddigz.replog.widget"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    consumerProguardFiles 'rules.pro'
+  }
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.17.0'
+  // For "Remind in 1 h", the only thing the widget may ask of the reminders.
+  implementation project(':rest')
+  testImplementation 'junit:junit:4.13.2'
+  // Android's own does nothing in a test.
+  testImplementation 'org.json:json:20250517'
+}

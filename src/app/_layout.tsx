@@ -12,6 +12,7 @@ import { Failure, Start } from '../ui/Start';
 import { screens } from '../ui/still';
 import { colours } from '../ui/theme';
 import { useWake } from '../ui/wake';
+import { WidgetLink } from '../ui/widget';
 
 /** Shown when a screen fails. */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -45,6 +46,7 @@ export default function Layout() {
                 <View style={styles.all} {...screens.catcher}>
                   <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colours.background } }} />
                 </View>
+                <WidgetLink />
               </PhoneProvider>
             </RestProvider>
           </AppProblem>
