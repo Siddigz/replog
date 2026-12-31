@@ -7,9 +7,20 @@ import { settings } from './settings';
 
 export interface Gym { id: string; name: string }
 
-/** With Home as the last one, once it was chosen. */
+// The ids of the gyms in the order they were made, as JSON. The rows themselves come back from a file in another order.
+const ORDER = 'gym-order';
+
+async function readOrder(store: Store): Promise<string[]> {
+  const row = await store.get<{ value: string | null }>('settings', ORDER);
+  const order: unknown = JSON.parse(row?.value ?? '[]');
+  return Array.isArray(order) ? order : [];
+}
+
+/** In the order they were made, with Home as the last one, once it was chosen. */
 export async function listGyms(store: Store): Promise<Gym[]> {
-  const all = (await store.list<Gym>('gyms')).map((gym) => ({ id: gym.id, name: gymName(gym) }));
+  const order = new Map((await readOrder(store)).map((id, i) => [id, i]));
+  const place = ({ id }: Gym) => order.get(id) ?? order.size;
+  const all = (await store.list<Gym>('gyms')).map((gym) => ({ id: gym.id, name: gymName(gym) })).sort((a, b) => place(a) - place(b));
   return [...withoutHome(all), ...all.filter(({ id }) => isHome(id))];
 }
 
@@ -68,8 +79,14 @@ export function addGym(store: Store, name: string, now: number): Promise<string>
   const wanted = name.trim();
   return store.transaction(async (inside) => {
     if (!wanted) throw new Error('A gym needs a name');
-    const same = withoutHome(await listGyms(inside)).find((gym) => gym.name.toLowerCase() === wanted.toLowerCase());
+    const gyms = withoutHome(await listGyms(inside));
+    const same = gyms.find((gym) => gym.name.toLowerCase() === wanted.toLowerCase());
     const id = same?.id ?? await inside.put('gyms', { name: wanted });
+    if (!same) {
+      // With those that are not in it yet, and the deleted ones, which can come back.
+      const order = [...new Set([...await readOrder(inside), ...gyms.map((gym) => gym.id), id])];
+      await inside.put('settings', { id: ORDER, value: JSON.stringify(order) });
+    }
     await chooseGym(inside, id, now);
     return id;
   });

@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { exportJson, importJson } from '../data/transfer';
 import { readExercise } from './exercise';
 import { readPlace } from './find';
-import { addGym, bringBackGym, chooseGym, deleteGym, noGymText, renameGym } from './gyms';
+import { addGym, bringBackGym, chooseGym, deleteGym, listGyms, noGymText, renameGym } from './gyms';
 import { readHome, startWorkout } from './home';
 import { answerSame } from './machines';
 import { Refused } from './refused';
@@ -84,6 +85,18 @@ it('a workout that was left open keeps its gym', async () => {
   await addSet(test.store, workoutId, at('2026-03-05 10:30'));
   await addGym(test.store, 'Gym B', NOW);
   expect(await test.store.get('workouts', workoutId)).toMatchObject({ gym_id: first, ended_at: at('2026-03-05 10:30') });
+});
+
+it('lists gyms in the order they were made, also after a restore', async () => {
+  const names = async (of: TestStore) => (await listGyms(of.store)).map(({ name }) => name);
+  // By id, which is the order of a file, they would come the other way round.
+  await test.store.put('gyms', { id: 'z', name: 'First' });
+  for (const name of ['Second', 'Third']) await addGym(test.store, name, NOW);
+  await test.store.put('gyms', { id: 'home', name: 'Home' });
+  expect(await names(test)).toEqual(['First', 'Second', 'Third', 'Home']);
+  const other = await openTestStore(NOW);
+  await importJson(other.db, await exportJson(test.db));
+  expect(await names(other)).toEqual(['First', 'Second', 'Third', 'Home']);
 });
 
 describe('renaming and deleting', () => {
