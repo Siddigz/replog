@@ -6,7 +6,7 @@ import { NotFitnotesError, nameImported, readFitnotes, readImported, removeFitno
 import type { FitnotesData } from '../data/fitnotes';
 import { BadBackupError, exportCsv, exportJson, importJson, previewJson } from '../data/transfer';
 import type { Preview } from '../data/transfer';
-import { readWorkoutCsv } from '../data/workoutCsv';
+import { checkClock, readWorkoutCsv } from '../data/workoutCsv';
 import { readChosen, shareFile, writeExport } from '../device/files';
 import { exportName, lastExportText, noteExport, previewLines } from '../view/files';
 import { foundText, hasAnswers, removalText } from '../view/review';
@@ -79,6 +79,7 @@ export function DataCard({ onMessage, onSheet }: { onMessage(message: Message): 
       });
       if (!chosen) return;
       if ('other' in chosen) {
+        await checkClock(app.db, chosen.other);
         await openReview(app, chosen.other);
         // Left meanwhile, it is not put in front of something else. Settings has a row for it.
         if (navigation.isFocused()) await go('/import');

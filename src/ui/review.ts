@@ -1,6 +1,6 @@
 // The review of a file of another app, held for the whole app, so that it is still there after leaving its screen.
 import { useSyncExternalStore } from 'react';
-import { ChoiceError } from '../data/fitnotes';
+import { ChoiceError, NotFitnotesError } from '../data/fitnotes';
 import type { FitnotesData } from '../data/fitnotes';
 import { Refused } from '../view/refused';
 import { importReviewed, readAnswers, readLibrary, saveAnswers } from '../view/review';
@@ -55,7 +55,7 @@ export async function runImport(app: App): Promise<void> {
     const result = await app.backup.alone(() => importReviewed(app.db, own.data, library, own.answers, app.timeZone, onShare));
     set({ ...own, share: null, result });
   } catch (error) {
-    const why = error instanceof ChoiceError || error instanceof Refused ? error.message : 'That did not work.';
+    const why = error instanceof ChoiceError || error instanceof NotFitnotesError || error instanceof Refused ? error.message : 'That did not work.';
     set({ ...own, share: null, problem: `${why.replace(/\.$/, '')}. Nothing was imported.` });
   }
 }

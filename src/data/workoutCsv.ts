@@ -1,17 +1,22 @@
 // Reads the CSV files of Strong and Hevy into what the import from FitNotes takes. What a file says in a way that is not known
 // is refused or named, and never guessed.
-import { isLocalDate } from '../core/dates';
+import { daysBetween, isLocalDate } from '../core/dates';
 import type { LocalDate } from '../core/types';
 import { convert } from '../core/units';
-import { BadRow, NotFitnotesError, check, reader } from './fitnotes';
+import type { Db } from './db';
+import { BadRow, NotFitnotesError, check, reader, readImported } from './fitnotes';
 import type { FitnotesData, OtherApp } from './fitnotes';
 
-/** The rows of a CSV file, without the empty ones. Quotes can hold the delimiter, line ends and doubled quotes. */
-export function csvRows(text: string): string[][] {
+/** A row and its number, from 1, as a spreadsheet counts them. */
+interface CsvRow { row: number; cells: string[] }
+
+/** The rows of a CSV file, without the empty ones. Quotes can hold the delimiter, line ends and doubled quotes. `open` is the row of one that never ends. */
+export function csvRows(text: string): { rows: CsvRow[]; open: number | null } {
   const plain = text.replace(/^\uFEFF/, '');
   // No name of a column has either.
   const delimiter = /^[^\r\n]*;/.test(plain) ? ';' : ',';
-  const rows: string[][] = [];
+  const rows: CsvRow[] = [];
+  let number = 1;
   let row: string[] = [];
   let field = '';
   let isQuoted = false;
@@ -21,8 +26,9 @@ export function csvRows(text: string): string[][] {
   };
   const endRow = (): void => {
     endField();
-    if (row.length > 1 || row[0].trim() !== '') rows.push(row);
+    if (row.length > 1 || row[0].trim() !== '') rows.push({ row: number, cells: row });
     row = [];
+    number++;
   };
   for (let i = 0; i < plain.length; i++) {
     const letter = plain[i];
@@ -35,8 +41,9 @@ export function csvRows(text: string): string[][] {
     else if (letter === '\n') endRow();
     else if (letter !== '\r') field += letter;
   }
+  const open = isQuoted ? number : null;
   if (field !== '' || row.length > 0) endRow();
-  return rows;
+  return { rows, open };
 }
 
 type Cell = (column: string) => string;
@@ -60,13 +67,26 @@ interface Format {
   others: string[];
 }
 
+// Moments are counted from the start of 1970, which comes at different times around the world.
+const isDay = (date: string): boolean => isLocalDate(date) && date > '1970-01-01';
+
 const pad = (number: number | string): string => String(number).padStart(2, '0');
 
-// The first letters of the months in English, Italian, Spanish, French, German and Portuguese. None stands for two months.
+// The months in English, Italian, Spanish, French, German and Portuguese, whole and as phones shorten them. No name stands for two.
 const MONTHS = [
-  ['jan', 'gen', 'ene', 'jän'], ['feb', 'fév', 'fev'], ['mar', 'mär'], ['apr', 'abr', 'avr'], ['may', 'mag', 'mai'], ['jun', 'giu', 'juin'],
-  ['jul', 'lug', 'juil'], ['aug', 'ago', 'aoû'], ['sep', 'set'], ['oct', 'ott', 'okt', 'out'], ['nov'], ['dec', 'dic', 'déc', 'dez'],
-];
+  'january jan gennaio gen enero ene janvier janv januar jänner jän janeiro',
+  'february feb febbraio febrero février févr fév februar febr fevereiro fev',
+  'march mar marzo mars märz mär março',
+  'april apr aprile abril abr avril avr',
+  'may maggio mag mayo mai maio',
+  'june jun giugno giu junio juin juni junho',
+  'july jul luglio lug julio juillet juil juli julho',
+  'august aug agosto ago août',
+  'september sep sept settembre set sett septiembre septembre setembro',
+  'october oct ottobre ott octubre octobre oktober okt outubro out',
+  'november nov novembre noviembre novembro',
+  'december dec dicembre dic diciembre décembre déc dezember dez dezembro',
+].map((names) => names.split(' '));
 
 /** Such as "30 Jun 2025, 19:56" or "Oct 1, 2026, 8:28 PM", by the language of the phone it came from. */
 function hevyMoment(text: string): { date: LocalDate; time: string } {
@@ -74,10 +94,10 @@ function hevyMoment(text: string): { date: LocalDate; time: string } {
     .exec(text.trim().normalize('NFC'))?.groups;
   if (!found) throw new BadRow('date');
   const word = (found.month ?? found.month2).toLowerCase();
-  const month = MONTHS.findIndex((starts) => starts.some((start) => word.startsWith(start))) + 1;
+  const month = MONTHS.findIndex((names) => names.includes(word)) + 1;
   const date = `${found.year}-${pad(month)}-${pad(found.day ?? found.day2)}`;
   const hour = Number(found.hour);
-  check(isLocalDate(date) && (found.half ? hour >= 1 && hour <= 12 : hour <= 23), 'date');
+  check(isDay(date) && (found.half ? hour >= 1 && hour <= 12 : hour <= 23), 'date');
   const isAfternoon = found.half?.toLowerCase() === 'p';
   return { date, time: `${pad(found.half ? hour % 12 + (isAfternoon ? 12 : 0) : hour)}:${found.minute}` };
 }
@@ -90,7 +110,7 @@ const FORMATS: Format[] = [
     distances: ['Distance', 'Distance (meters)', 'km', 'mi.'], seconds: 'Seconds', name: 'Exercise Name',
     start(cell) {
       const [, date, time] = /^(\d{4}-\d\d-\d\d) ((?:[01]\d|2[0-3]):[0-5]\d):[0-5]\d$/.exec(cell('Date')) ?? [];
-      check(isLocalDate(date), 'date');
+      check(isDay(date), 'date');
       return { date, time };
     },
     isSet(cell) {
@@ -138,12 +158,14 @@ function numberIn(text: string, what: string): number | null {
 export function readWorkoutCsv(text: string): FitnotesData | null {
   // An export of RepLog is long, and starts with a bracket.
   if (/^\uFEFF?\s*[{[]/.test(text)) return null;
-  const [heading = [], ...lines] = csvRows(text);
-  const columns = heading.map((name) => name.trim());
+  const { rows: [heading, ...lines], open } = csvRows(text);
+  const columns = (heading?.cells ?? []).map((name) => name.trim());
   const format = FORMATS.find(({ has }) => has.every((name) => columns.includes(name)));
   if (!format) return null;
 
   const { app, title } = format;
+  const bad = `RepLog cannot read this file of ${title}`;
+  if (open !== null) throw new NotFitnotesError(`${bad}: row ${open} has a quote that never ends.`);
   const [weightColumn, ...moreWeights] = Object.keys(format.weights).filter((name) => columns.includes(name));
   const missing = [...format.needs.filter((name) => !columns.includes(name)), ...(weightColumn ? [] : ['weight'])];
   if (missing.length > 0) throw new NotFitnotesError(`This file of ${title} lacks a column that RepLog needs: ${missing.join(', ')}.`);
@@ -154,7 +176,7 @@ export function readWorkoutCsv(text: string): FitnotesData | null {
   const known = [...format.has, ...format.needs, weightColumn, ...format.distances, ...format.others];
 
   const { read, refuse } = reader();
-  const rows = read(lines.map((cells) => ({ cells })), ({ cells }) => {
+  const rows = read(lines.map((line) => ({ ...line })), ({ cells }) => {
     check((cells as string[]).length === columns.length, 'number of columns');
     const cell: Cell = (name) => ((cells as string[])[columns.indexOf(name)] ?? '').trim();
     const { date, time } = format.start(cell);
@@ -172,7 +194,8 @@ export function readWorkoutCsv(text: string): FitnotesData | null {
       hasDistance: format.distances.some((column) => (numberIn(cell(column), 'distance') ?? 0) > 0),
     };
   }).filter((row) => row !== null);
-  refuse(`RepLog cannot read this file of ${title}`);
+  refuse(bad);
+  if (rows.length === 0) throw new NotFitnotesError(`This file of ${title} has no workouts in it.`);
 
   const byName = new Map<string, typeof rows>();
   for (const row of rows) {
@@ -210,7 +233,7 @@ export function readWorkoutCsv(text: string): FitnotesData | null {
     return {
       id: idOf(date, time, name, number), exerciseId: exercise.id, date,
       ...(unit === 'kg' ? { weightLb: convert(weight, 'kg', 'lb'), weightKg: weight } : { weightLb: weight }),
-      reps: isTimed || isWithoutReps ? null : reps, seconds: isTimed && !isWithoutTime ? seconds : null,
+      reps: isTimed || isWithoutReps ? null : reps, seconds: isTimed && !isWithoutTime ? seconds : null, start: { time, number },
     };
   });
 
@@ -226,3 +249,43 @@ export function readWorkoutCsv(text: string): FitnotesData | null {
 export const inUnit = (data: FitnotesData, unit: 'lb' | 'kg'): FitnotesData => (unit === 'lb' ? data : {
   ...data, sets: data.sets.map((set) => ({ ...set, weightLb: convert(set.weightLb, 'kg', 'lb'), weightKg: set.weightLb })),
 });
+
+const MOST_MINUTES = 26 * 60; // between the clocks of two places
+const STEP_MINUTES = 15; // no two clocks differ by less
+
+/**
+ * Neither app says in which time zone it writes when a workout began. If it is that of the phone at the export, a file made
+ * after a trip has every start moved, and so other ids, and each set would come in again. Refuses such a file. A set
+ * is the same when its id comes out of another clock, and nothing in the file has the ids of that day here.
+ */
+export async function checkClock(db: Db, data: FitnotesData): Promise<void> {
+  if (data.from === undefined) return;
+  const idStart = `fn-set-${data.from}-`;
+  const inFile = new Set(data.sets.map(({ id }) => `${idStart}${id}`));
+  const days = new Map<string, string[]>();
+  for (const { id, workout_id: workoutId } of await db.all<{ id: string; workout_id: string }>(
+    'SELECT id, workout_id FROM sets WHERE id GLOB ?', [`${idStart}*`])) days.set(workoutId, [...days.get(workoutId) ?? [], id]);
+  const missing = new Set<string>();
+  const dates: LocalDate[] = [];
+  for (const [workoutId, ids] of days) {
+    if (ids.some((id) => inFile.has(id))) continue;
+    for (const id of ids) missing.add(id);
+    dates.push(workoutId.slice(-10));
+  }
+  if (missing.size === 0) return;
+
+  const names = new Map(data.exercises.map(({ id, name }) => [id, name]));
+  const isMoved = ({ exerciseId, date, start }: FitnotesData['sets'][number]): boolean => {
+    if (!start || !dates.some((other) => Math.abs(daysBetween(date, other)) <= 2)) return false;
+    const at = Date.parse(`${date}T${start.time}:00Z`);
+    for (let minutes = -MOST_MINUTES; minutes <= MOST_MINUTES; minutes += STEP_MINUTES) {
+      const moved = new Date(at + minutes * 60_000).toISOString();
+      if (missing.has(`${idStart}${idOf(moved.slice(0, 10), moved.slice(11, 16), names.get(exerciseId)!, start.number)}`)) return true;
+    }
+    return false;
+  };
+  if (!data.sets.some(isMoved)) return;
+  const isSent = (await readImported(db))?.isSent;
+  throw new NotFitnotesError('The workouts in this file are here already, at another time of day. That can come from a trip to another time zone. '
+    + `They would come in twice${isSent ? ', and the online backup has the earlier import, so it can’t be taken back.' : '. To use this file, remove the import first.'}`);
+}

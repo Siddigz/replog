@@ -9,7 +9,7 @@ import { TABLES, migrate } from './schema';
 import { createStore } from './store';
 import type { Store } from './store';
 import { exportCsv, exportJson } from './transfer';
-import { csvRows, inUnit, readWorkoutCsv } from './workoutCsv';
+import { checkClock, csvRows, inUnit, readWorkoutCsv } from './workoutCsv';
 
 // Made-up workouts, in the layouts of real files.
 const STRONG_COMMA = `Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE
@@ -49,9 +49,12 @@ const setsOf = (data: FitnotesData, name: string) => {
 
 describe('csvRows', () => {
   it('reads quotes, line ends in them, and either delimiter', () => {
-    expect(csvRows('\uFEFFa,b\r\n"1,""x""\n2",\r\n\r\n;,3')).toEqual([['a', 'b'], ['1,"x"\n2', ''], [';', '3']]);
-    expect(csvRows('"a";"b"\n1,5;2')).toEqual([['a', 'b'], ['1,5', '2']]);
-    expect(csvRows('')).toEqual([]);
+    expect(csvRows('\uFEFFa,b\r\n"1,""x""\n2",\r\n\r\nz;,3')).toEqual({ rows: [
+      { row: 1, cells: ['a', 'b'] }, { row: 2, cells: ['1,"x"\n2', ''] }, { row: 4, cells: ['z;', '3'] },
+    ], open: null });
+    expect(csvRows('"a";"b"\n1,5;2').rows.map(({ cells }) => cells)).toEqual([['a', 'b'], ['1,5', '2']]);
+    expect(csvRows('')).toEqual({ rows: [], open: null });
+    expect(csvRows('a,b\n1,"2\n3,4')).toMatchObject({ open: 2 });
   });
 });
 
@@ -111,8 +114,8 @@ describe('a file of Hevy', () => {
     expect(new Set(ids('5 Feb 2026, 19:56')).size).toBe(5);
   });
 
-  it.each(['6 9月 2026, 07:00', '5/2/2026 19:56', '31 Feb 2026, 19:56', 'Feb 5, 2026, 19:56 PM', '5 Foo 2026, 19:56', ''])('refuses the date %s', (text) => {
-    expect(() => read(HEVY.replaceAll('5 Feb 2026, 19:56', text))).toThrow('RepLog cannot read this file of Hevy: 4 rows are bad, the first with a bad date.');
+  it.each(['6 9月 2026, 07:00', '5/2/2026 19:56', '31 Feb 2026, 19:56', 'Feb 5, 2026, 19:56 PM', '5 Foo 2026, 19:56', '5 Marzipan 2026, 19:56', '5 Junk 2026, 19:56', '5 Decem 2026, 19:56', '1 Jan 1970, 19:56', ''])('refuses the date %s', (text) => {
+    expect(() => read(HEVY.replaceAll('5 Feb 2026, 19:56', text))).toThrow('RepLog cannot read this file of Hevy: 4 rows are bad, the first is row 2, with a bad date.');
   });
 });
 
@@ -122,13 +125,18 @@ describe('what is not understood', () => {
   });
 
   it.each([
-    ['another kind of row', STRONG_COMMA.replace('Rest Timer', 'Tempo'), 'RepLog cannot read this file of Strong: 1 row has a bad set order.'],
-    ['a comma that could be for thousands', STRONG_QUOTED.replace('"22.5"', '"1,125"'), '1 row has a bad weight.'],
-    ['another unit', STRONG_UNITS.replace(';kg;10', ';st;10'), '1 row has a bad weight unit.'],
-    ['a weight without its unit', STRONG_UNITS.replace(';kg;10', ';;10'), '1 row has a bad weight unit.'],
-    ['a weight below 0', STRONG_QUOTED.replace('"22.5"', '"-22.5"'), '1 row has a bad weight.'],
-    ['half a rep', STRONG_COMMA.replace('5.0,0,0.0', '5.5,0,0.0'), '1 row has a bad rep count.'],
-    ['a row that was cut', `${STRONG_UNITS}2026-02-03 09:45:13;"Day A"`, '1 row has a bad number of columns.'],
+    ['another kind of row', STRONG_COMMA.replace('Rest Timer', 'Tempo'), 'RepLog cannot read this file of Strong: row 4 has a bad set order.'],
+    ['a comma that could be for thousands', STRONG_QUOTED.replace('"22.5"', '"1,125"'), 'row 4 has a bad weight.'],
+    ['another unit', STRONG_UNITS.replace(';kg;10', ';st;10'), 'row 2 has a bad weight unit.'],
+    ['a weight without its unit', STRONG_UNITS.replace(';kg;10', ';;10'), 'row 2 has a bad weight unit.'],
+    ['a weight below 0', STRONG_QUOTED.replace('"22.5"', '"-22.5"'), 'row 4 has a bad weight.'],
+    ['half a rep', STRONG_COMMA.replace('5.0,0,0.0', '5.5,0,0.0'), 'row 3 has a bad rep count.'],
+    ['a row that was cut', `${STRONG_UNITS}2026-02-03 09:45:13;"Day A"`, 'row 5 has a bad number of columns.'],
+    ['a quote that never ends', HEVY.replace('"Pull Up",0,""', '"Pull Up",0,"'), 'RepLog cannot read this file of Hevy: row 4 has a'],
+    ['a file that was cut in a quote', `${STRONG_UNITS}2026-02-03 09:45:13;"Day`, 'RepLog cannot read this file of Strong: row 5 has a quote that never ends.'],
+    ['a day before 1970', STRONG_UNITS.replace('2026-02-03', '1969-02-03'), 'row 2 has a bad date.'],
+    ['only the heading', HEVY_HEAD, 'This file of Hevy has no workouts in it.'],
+    ['only a rest', STRONG_COMMA.split('\n').filter((line) => /^Date|Rest/.test(line)).join('\n'), 'This file of Strong has no workouts in it.'],
     ['no column for the weight', HEVY.replace('weight_kg', 'weight'), 'This file of Hevy lacks a column that RepLog needs: weight.'],
     ['two columns for the weight', HEVY.replace('"rpe"', '"weight_lbs"'), 'two columns for the same thing'],
   ])('refuses %s', (_, text, why) => {
@@ -177,6 +185,44 @@ describe('importing them', () => {
     const before = await everything();
     expect(await bring(read(HEVY))).toMatchObject({ workouts: 0, sets: 0, there: 5 });
     expect(await everything()).toBe(before);
+  });
+
+  describe('with the clock of another time zone', () => {
+    const moved = (hours: number) => HEVY.replace(/(\d+) Feb 2026, (\d\d):(\d\d)/g, (_, day: string, hour: string, minute: string) => {
+      const at = new Date(Date.UTC(2026, 1, Number(day), Number(hour) + hours, Number(minute)));
+      return `${at.getUTCDate()} ${at.getUTCMonth() === 1 ? 'Feb' : 'Jan'} 2026, ${at.toISOString().slice(11, 16)}`;
+    });
+
+    it.each([1, -8, 13, 5.75])('refuses a later file that would bring every set again: %d h', async (hours) => {
+      await bring(read(HEVY));
+      const later = read(moved(hours));
+      await expect(checkClock(db, later)).rejects.toThrow('To use this file, remove the import first.');
+      // Whatever was changed or deleted here since.
+      await store.put('sets', { id: `fn-set-hevy-${read(HEVY).sets[0].id}`, weight: 1 });
+      await store.remove('sets', `fn-set-hevy-${read(HEVY).sets[1].id}`);
+      await expect(checkClock(db, later)).rejects.toThrow(NotFitnotesError);
+      await removeFitnotes(db);
+      await checkClock(db, later);
+      expect(await bring(later)).toMatchObject({ sets: 5 });
+      await expect(checkClock(db, read(HEVY))).rejects.toThrow(NotFitnotesError);
+    });
+
+    it('says so when the import cannot be removed', async () => {
+      await bring(read(HEVY));
+      await db.run("INSERT INTO local (key, value) VALUES ('last_sync', '1')");
+      await expect(checkClock(db, read(moved(1)))).rejects.toThrow('so it can’t be taken back.');
+    });
+
+    it('takes the same file, one with more, one without a workout that was deleted there, and that of the other app', async () => {
+      await bring(read(HEVY));
+      const lines = HEVY.split('\r\n');
+      const more = '"Push","6 Feb 2026, 20:01","6 Feb 2026, 20:58","","Bench Press (Barbell)",,"",0,"normal",62.5,8,,,';
+      for (const text of [HEVY, [...lines, more].join('\r\n'), [...lines.slice(0, 5), more].join('\r\n'), [HEVY_HEAD, more].join('\r\n')]) {
+        await checkClock(db, read(text));
+      }
+      await checkClock(db, { ...read(moved(1)), from: 'strong' });
+      await checkClock(db, { ...read(moved(1)), from: undefined });
+    });
   });
 
   it('says that a set differs when the other unit was chosen', async () => {

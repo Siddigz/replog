@@ -36,8 +36,8 @@ export interface FitnotesData {
   notRead?: string[];
   /** Only those with sets. `home` is set for one whose category has "home" in its name, and `notKept` when something is lost. */
   exercises: { id: number; name: string; measure: Measure; sets: number; home?: true; notKept?: NotKept }[];
-  /** One with neither reps nor seconds cannot be kept. With `weightKg`, that is what is saved. */
-  sets: { id: number; exerciseId: number; date: LocalDate; weightLb: number; weightKg?: number; reps: number | null; seconds: number | null }[];
+  /** One with neither reps nor seconds cannot be kept. With `weightKg`, that is what is saved. `start` is for `checkClock`. */
+  sets: { id: number; exerciseId: number; date: LocalDate; weightLb: number; weightKg?: number; reps: number | null; seconds: number | null; start?: { time: string; number: number } }[];
   bodyWeights: { id: number; date: LocalDate; time: string; value: number; unit: Unit }[];
 }
 /** `leftOut` is set for one that is better not imported. */
@@ -81,21 +81,25 @@ function timeOfDay(value: unknown): string {
 
 type Raw = Record<string, unknown>;
 
-/** Reads every row, to tell how many are bad. */
+/** Reads every row, to tell how many are bad. A row of a text file has its number in `row`. */
 export function reader() {
-  const bad: { what: string; date: string }[] = [];
+  const bad: { what: string; date: string; row?: unknown }[] = [];
   return {
     read: <T>(rows: Raw[], one: (row: Raw) => T): T[] => rows.flatMap((row) => {
       try {
         return [one(row)];
       } catch (error) {
         if (!(error instanceof BadRow)) throw error;
-        bad.push({ what: error.message, date: isLocalDate(row.date) ? row.date : '' });
+        bad.push({ what: error.message, date: isLocalDate(row.date) ? row.date : '', row: row.row });
         return [];
       }
     }),
     refuse(why = 'This file is damaged'): void {
       if (bad.length === 0) return;
+      if (bad[0].row !== undefined) {
+        const [{ what, row }] = bad;
+        throw new NotFitnotesError(`${why}: ${bad.length === 1 ? `row ${row} has a bad ${what}` : `${bad.length} rows are bad, the first is row ${row}, with a bad ${what}`}.`);
+      }
       // Those without a date last.
       const [{ what, date }] = [...bad].sort((a, b) => Number(!a.date) - Number(!b.date) || (a.date < b.date ? -1 : 1));
       throw new NotFitnotesError(`${why}: ${bad.length === 1

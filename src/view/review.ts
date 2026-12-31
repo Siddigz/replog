@@ -8,7 +8,7 @@ import type { Db } from '../data/db';
 import { importFitnotes, isAssisted, matchExercises } from '../data/fitnotes';
 import type { FitnotesData, Found, Imported, ImportResult, NotKept, OwnExercise } from '../data/fitnotes';
 import { usesMachines } from '../data/store';
-import { inUnit } from '../data/workoutCsv';
+import { checkClock, inUnit } from '../data/workoutCsv';
 import type { Store } from '../data/store';
 import { searchKey } from './find';
 import { capital, dateText, kindText } from './names';
@@ -179,6 +179,9 @@ export async function importReviewed(
   const rows = reviewOf(data, library, answers, '');
   const blocked = blockedBy(rows, answers, data);
   if (blocked !== null) throw new Refused(blocked);
+
+  // Again, since something can have been restored after the file was opened.
+  await checkClock(db, data);
 
   const choices = new Map<number, string>();
   const own = new Map<number, OwnExercise>();
