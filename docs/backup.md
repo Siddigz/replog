@@ -15,137 +15,69 @@ them needs a Cloudflare account. Wrangler is Cloudflare's command-line tool.
 
 ## Going live
 
-You need a free Cloudflare account and a password manager. Run all commands on this Mac. Start in the project's
-folder and install its tools, Wrangler among them:
+You need a free Cloudflare account, this Mac and the phone. If you import from FitNotes, do that first and look through it: once the
+backup is on, the import cannot be taken back.
 
-```sh
-npm install
-```
+1. In the project's folder, install its tools and sign in to Cloudflare in the browser **(not tried)**:
 
-Run everything after this from its `server` folder:
+   ```sh
+   npm install
+   npx wrangler login
+   ```
 
-```sh
-cd server
-```
+2. Run this in the same folder **(not tried online)**:
 
-### 1. Sign in (not tried)
+   ```sh
+   npm run backup
+   ```
 
-This opens the browser, where you sign in yourself.
+   It asks before each thing it makes: the database, its tables and the store. Wrangler may ask for a name for your `workers.dev` address.
+   Then it asks for the fingerprint of the phone. That is in the app under Settings, Online backup, with buttons to share or copy it.
 
-```sh
-npx wrangler login
-```
+3. On the phone, enter the address that the script ends with, and press "Check and turn on". The app says what is missing, if anything.
 
-### 2. Make the database (not tried)
+The script can be run again at any time. What is there stays, and nothing is asked twice but the store itself and the fingerprint.
 
-```sh
-npx wrangler d1 create replog --update-config=false
-```
+The phone makes the key by itself, and it stays there. The fingerprint is its SHA-256, which is no secret: the key cannot be worked
+out from it. The store only holds the fingerprint. Do not put the address in this repository: a stranger who has it cannot read anything, but
+could use up the free plan's requests for the day.
 
-It prints a `database_id`. Do not copy it anywhere: Wrangler finds the database by its name. The id stays out
-of `wrangler.jsonc` because this repository is public.
-
-Then make the tables, and answer yes when asked:
-
-```sh
-npx wrangler d1 migrations apply replog --remote
-```
-
-### 3. Put the store online (not tried)
-
-```sh
-npx wrangler deploy
-```
-
-The first time, it may ask you to choose a name for your `workers.dev` address. It ends by printing the
-store's address, which the app will ask for. Do not put it in this repository either: a stranger who has it
-cannot read anything, but could use up the free plan's requests for the day. Until step 4 the store refuses
-everyone.
-
-Check that Wrangler left the settings file alone. This should print nothing:
-
-```sh
-git diff wrangler.jsonc
-```
-
-If it shows a `database_id`, take that line out before committing anything.
-
-### 4. Make the key
-
-The key goes into your password manager and your devices. Never put it in this repository or a chat. These
-commands do not show it or leave it in the Terminal's history.
-
-Make a key and copy it:
-
-```sh
-openssl rand -hex 32 | tr -d '\n' | pbcopy
-```
-
-Paste it into a new entry in your password manager and save. Then copy it from there, so that you know the
-saved one is right. This should say 64:
-
-```sh
-pbpaste | wc -c
-```
-
-Give the store the key's fingerprint (its hash). The key cannot be worked out from it. **(not tried)**
-
-```sh
-pbpaste | tr -d '\n' | shasum -a 256 | cut -c 1-64 | npx wrangler secret put KEY_HASH
-```
-
-### 5. Check it (not tried online)
-
-Put the whole address that Wrangler printed, with its `https://`, in place of `ADDRESS`. Without the key, this
-should end in 401:
-
-```sh
-curl -s -w ' %{http_code}\n' ADDRESS/api/copies
-```
-
-With the key still copied, this should print `[] 200`:
-
-```sh
-pbpaste | sed 's/^/Authorization: Bearer /' | curl -s -w ' %{http_code}\n' -H @- ADDRESS/api/copies
-```
-
-If it says 401, the clipboard may have been emptied, which some password managers do by themselves. Copy the key
-from your password manager again and repeat step 4 from the check that says 64.
-
-Then clear the clipboard. If you use a clipboard history, delete the key there too.
-
-```sh
-pbcopy < /dev/null
-```
-
-### 6. After the first days (not tried)
+### After the first days (not tried)
 
 In Cloudflare's dashboard, open the `replog` Worker and look at the processor time (CPU time) of its requests.
 The free plan allows 10 ms each. If many come close, the store needs changing.
 
+## When it runs
+
+- Two seconds after a change, or ten when more keep coming. Also when the app opens, is left, or is online again.
+- After a failure it tries again, at first after 5 seconds and later every 5 minutes.
+- An import or a restore of a file ends a backup that is running. It goes on after that.
+- The first screen says something only when a change has waited for 7 days. Settings always shows when the last backup was.
+
 ## An import from FitNotes
 
-Import the FitNotes file, look through it and be sure of it before the backup is set up, on one device only.
-Settings can take the import back only until then: it removes the rows for real, and once the store or another
-device can have them, that would not reach them. From then on the app refuses.
+Settings can take the import back only until the backup is turned on: it removes the rows for real, and once the store or another
+device can have them, that would not reach them. From then on the app refuses, also after the backup is turned off. Taking it back leaves no
+deletion behind, so the file can be imported again.
 
-A deletion is always newer than an imported row, which is dated 0. So a store that already holds deletions of
-imported rows, such as from an earlier try, would delete a fresh import. Start with an empty store.
+## Another phone, or a new one
+
+- **The old phone is at hand:** on it, open Settings, Online backup, "Add another phone". On the other one, choose "I have a key already", and
+  enter the address and the key.
+- **It is lost:** on the new phone, open Settings, Online backup, and run `npm run backup` with its new fingerprint. The script also shows the
+  address. The new phone then gets everything, and the lost one can no longer read or change anything online.
 
 ## Changing the key, or losing it
 
-Losing the key loses nothing: your data stays on your devices and online. Do step 4 again, then enter the new
-key on each device. The old key stops working at once. A device without the new key keeps its changes until it
-has it.
+Losing the key loses nothing: your data stays on your devices and online. If someone else may have it, turn the backup off on the phone, choose
+"Make a new key", and run `npm run backup` with the new fingerprint. The old key stops working at once. Enter the new one on your other phones.
 
-If someone else may have the key, do the same straight away.
+If you keep the key at all, keep it in a password manager. Never put it in this repository or a chat.
 
-## Restoring a weekly copy
+## Bringing back a weekly copy
 
-There is no screen for this yet. The code is there and tested; the app's Settings will offer it later.
-
-It brings back what was deleted since the copy, also what you deleted on purpose. Everything else stays as it
-is now.
+In the app: Settings, Online backup, "Bring back a weekly copy". It brings back what was deleted since the copy, also what you deleted on
+purpose. Everything else stays as it is now.
 
 ## Putting the whole database back in time (not tried)
 
@@ -165,13 +97,12 @@ npx wrangler d1 execute replog --remote --command "UPDATE store SET id = lower(h
 
 ## Updating (not tried)
 
-If a new app version adds a table or a column, put the store online first and install the app after:
-
-```sh
-npx wrangler deploy
-```
-
-The other way round, the store can refuse what the new app sends, and nothing is backed up until it is updated.
+- **A new version of the app adds a table:** run `npm run backup` again. Until then the store refuses the new table, the app says so, and
+  changes wait on the phone.
+- **It adds a column:** nothing to do. The store keeps rows as they are sent. Rows and weekly copies from before get the default of the column
+  when a phone reads them.
+- **One phone has a newer version than another:** the store then refuses the older one, which says that it has to be updated. Its
+  changes wait on it, and nothing is lost.
 
 ## Limits of the free plan
 

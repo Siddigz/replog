@@ -79,6 +79,9 @@ tables or columns change, `src/data/backupVersions.ts` and its fixtures need thr
 
 The tests fail when one of these is forgotten.
 
+The online store and its weekly copies keep rows from before the change. So a new column needs a default or may be empty, and columns are not
+renamed or removed: `src/data/sync.ts` fills in what an older row lacks. A list that changes values also has to set `dirty = 1` on those rows.
+
 ## Licences of what the app contains
 
 The app lists the licence of every library in it, under Settings, Credits. The list is `src/library/licences.json`, and
@@ -96,8 +99,9 @@ It uses the models of [PP-OCRv6](https://github.com/PaddlePaddle/PaddleOCR) (Apa
 
 ## Online backup
 
-The app will send changes to a Cloudflare Worker with a D1 database, in `server/`. It is written and tested, but not online, and the
-app does not use it yet. [How it works and how to set it up](backup.md).
+The app sends changes to a Cloudflare Worker with a D1 database, in `server/`, once the owner has set that up. `npm run backup` puts it
+online. [How it works and how to set it up](backup.md). A development build also takes an address without https, for a store on the same
+computer. A release never does.
 
 ## Exercise library
 
