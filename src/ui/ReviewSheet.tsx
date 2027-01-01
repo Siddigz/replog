@@ -79,6 +79,8 @@ export function ReviewSheet({ row: now, found, blocked, stays, library, gyms, op
   const canChoose = !isWeights && (state === 'new' || (state === 'some' && row.isUnsure));
   const canImport = (state === 'new' || state === 'some') && (isWeights || (becomes !== null && becomes.to !== 'skip'));
   const own = becomes?.to === 'own' ? becomes : null;
+  // The gyms are right below it, and must not move when one is chosen.
+  const summary = canChoose && row.gyms ? row.what : row.text;
   function goTo(next: typeof step) {
     if (isBusy()) return;
     clear();
@@ -100,7 +102,7 @@ export function ReviewSheet({ row: now, found, blocked, stays, library, gyms, op
           </View>
         ) : (
           <View style={styles.parts} {...still.catcher}>
-            {row.text !== '' && <Text size={19}>{row.text}</Text>}
+            {summary !== '' && <Text size={19}>{summary}</Text>}
             {canImport && row.help && <Text colour="gold">{row.help}</Text>}
             {row.notKept && <Text colour="gold">{row.notKept}</Text>}
             {sameAs.length > 0 && <Text colour="quiet">{`One history with ${sameAs.join(', ')} in your file`}</Text>}

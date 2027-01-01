@@ -64,6 +64,8 @@ export interface Reviewed {
   gyms: string[] | null;
   /** Such as "Machine, gym". */
   text: string;
+  /** The same without the place, such as "Machine", which can be nothing. */
+  what: string;
   /** Such as "2 sets without reps are not kept", or null. */
   notKept: string | null;
   /** Said of one whose name says it is assisted, or null. */
@@ -156,15 +158,15 @@ export function reviewOf(
   const atGym = new Set(all.flatMap(({ becomes, home, hasSets }) => (becomes?.to === 'library' && !home && hasSets ? [becomes.exerciseId] : [])));
   const rows = all.map(({ kind, hasSets, ...row }) => {
     const { becomes, isOpen, onMachine } = row;
-    if (becomes === null || becomes.to === 'skip') return { ...row, title: row.name, called: row.name, text: becomes ? 'Left out' : MISSING[row.state] };
+    if (becomes === null || becomes.to === 'skip') return { ...row, title: row.name, called: row.name, text: becomes ? 'Left out' : MISSING[row.state], what: '' };
     const called = becomes.to === 'library' ? byId.get(becomes.exerciseId)!.name : becomes.name;
     const kindWord = onMachine ? kindText(kind!).toLowerCase() : '';
     const isAtHome = row.home && !(becomes.to === 'library' && atGym.has(becomes.exerciseId));
     // Once it is imported, its settings say where it is.
     const at = row.gyms === null ? [isAtHome ? 'home' : 'gym'] : isLeft(row) && row.gyms.length > 0 ? [`at ${listText(placesFor(saved).filter(({ id }) => row.gyms!.includes(id)).map(({ name }) => name))}`] : [];
-    const place = [...(called.toLowerCase().includes(kindWord) ? [] : [kindWord]), ...at];
+    const what = [...(becomes.to === 'own' ? ['your own'] : []), ...(called.toLowerCase().includes(kindWord) ? [] : [kindWord])];
     return {
-      ...row, called, title: `${isOpen ? 'Maybe ' : ''}${called}`, text: capital([...(becomes.to === 'own' ? ['your own'] : []), ...place].join(', ')),
+      ...row, called, title: `${isOpen ? 'Maybe ' : ''}${called}`, text: capital([...what, ...at].join(', ')), what: capital(what.join(', ')),
       detail: called === row.name ? row.detail : `${row.name} in your file, ${row.detail}`,
     };
   });
@@ -190,7 +192,7 @@ function weightsOf({ bodyWeights }: FitnotesData, today: LocalDate, { weights }:
   return {
     id: WEIGHTS, key: WEIGHTS, state, last: weights.last, name, title: name, called: name, sortName: name, measure: 'reps', sets: 0,
     detail: `${bodyWeights.length.toLocaleString('en-US')} in your file${state === 'some' ? `, ${weights.fresh.toLocaleString('en-US')} of them new` : ''}, last on ${dateText(last, today)}`,
-    becomes: null, home: false, gyms: null, text: '', notKept: null, help: null, pictured: null, isUnsure: false, isOpen: false, onMachine: false, sameAs: [],
+    becomes: null, home: false, gyms: null, text: '', what: '', notKept: null, help: null, pictured: null, isUnsure: false, isOpen: false, onMachine: false, sameAs: [],
   };
 }
 

@@ -93,7 +93,7 @@ describe('the question', () => {
     const before = await row(SLED, answersOf());
     expect(before).toMatchObject({ text: 'Your own, machine', home: false });
     const answers = ['b', 'home', 'a', 'b'].reduce((now, gymId) => toggleGym(now, before, gymId), answersOf());
-    expect(await row(SLED, answers)).toMatchObject({ gyms: ['home', 'a'], text: 'Your own, machine, at Gym A and Home' });
+    expect(await row(SLED, answers)).toMatchObject({ gyms: ['home', 'a'], what: 'Your own, machine', text: 'Your own, machine, at Gym A and Home' });
     expect(hasBegun([], { becomes: {}, home: {}, gyms: { x: ['a'] } })).toBe(true);
     expect(withoutAnswer(answers, before).gyms).toEqual({});
   });
