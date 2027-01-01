@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { note as log } from '../device/trace';
 import { nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings } from '../view/exerciseSettings';
 import type { ExerciseChanges, ExerciseSettings, SettingsOf } from '../view/exerciseSettings';
@@ -31,7 +31,7 @@ type Page = 'all' | 'empty' | 'kind' | 'join' | 'delete' | 'own';
 interface ExerciseSettingsSheetProps extends SettingsOf {
   title: string;
   open: boolean;
-  /** Only the name, muscles and deleting of an exercise that the owner added. */
+  /** Only the name of the exercise, and for one that the owner added its muscles and deleting it. */
   onlyOwn?: boolean;
   onClose(): void;
   /** The machine to go on with, after a setting added it or it was joined with another one. */
@@ -52,7 +52,6 @@ export function ExerciseSettingsSheet(
   // Read for this opening. Without it the next one would first show the last one for a moment.
   const [isRead, setRead] = useState(false);
   const latest = useRef<ExerciseSettings | null>(null);
-  const [name, setName] = useState('');
   const [note, setNote] = useState('');
   const [page, setPage] = useState<Page>('all');
   const [problem, setProblem] = useState<'read' | 'save' | null>(null);
@@ -99,13 +98,7 @@ export function ExerciseSettingsSheet(
   const keepTyped = () => {
     const now = latest.current;
     if (!now) return;
-    const typed = name.trim();
-    // A machine keeps its name when it is emptied.
-    if (!typed) setName(now.name ?? '');
-    const changes = {
-      ...(now.onMachine && typed && typed !== now.name && { name: typed }), ...(note.trim() !== now.note && { note: note.trim() }),
-    };
-    if (Object.keys(changes).length > 0) change(changes);
+    if (note.trim() !== now.note) change({ note: note.trim() });
   };
   const leave = useRef(keepTyped);
   useEffect(() => { leave.current = keepTyped; });
@@ -135,7 +128,6 @@ export function ExerciseSettingsSheet(
       if (!current) return;
       show(settings);
       setRead(true);
-      setName(settings.name ?? '');
       setNote(settings.note);
     }, () => {
       log({ what: 'sheet', name: 'exercise settings', step: 'was not read' });
@@ -187,8 +179,12 @@ export function ExerciseSettingsSheet(
   if (page === 'own') {
     return (
       <OwnExerciseSheet
-        exerciseId={exerciseId} start={{ name: shown.exerciseName, muscles: shown.muscles }} own={shown.own} sets={shown.sets} open={open}
-        onClose={onClose} onSaved={onClose}
+        of={of()} start={{ name: shown.exerciseName, muscles: shown.muscles, machineName: shown.name ?? '' }}
+        own={shown.own} onMachine={shown.onMachine && !onlyOwn} sets={shown.sets} open={open} onClose={onClose}
+        onSaved={(id) => {
+          if (id !== null && id !== machine.current) onMachine(id);
+          onClose();
+        }}
         onDeleted={() => onDone({ text: `${shown.exerciseName} deleted`, undo: () => bringBackExercise(app.store, exerciseId) }, true)}
       />
     );
@@ -227,12 +223,9 @@ export function ExerciseSettingsSheet(
   return (
     <Sheet
       name="exercise settings"
-      title={title} subtitle={hasMachine ? capital(place.filter(Boolean).join(' ')) || undefined : undefined} open={open} onClose={onClose}
+      title={title} subtitle={hasMachine ? capital(place.filter(Boolean).join(' ')) || undefined : undefined}
+      onRename={() => openPage('own')} open={open} onClose={onClose}
     >
-      <View style={styles.first}>
-        <Row title={shown.own ? 'Exercise' : 'Name of the exercise'} value={shown.exerciseName} onPress={() => openPage('own')} />
-      </View>
-      {hasMachine && <Field label="Name on the machine" value={name} onChange={setName} onLeave={keepTyped} />}
       <Field label="Note" value={note} onChange={setNote} onLeave={keepTyped} multiline />
       {failed}
       <StepRow
@@ -281,7 +274,6 @@ export function ExerciseSettingsSheet(
 }
 
 const styles = StyleSheet.create({
-  first: { marginTop: -12, marginBottom: 10 },
   space: { marginBottom: 14 },
   explain: { marginTop: 14 },
 });

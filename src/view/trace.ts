@@ -27,7 +27,7 @@ const TAPS = { nothing: 'reached nothing', catcher: 'held back, too soon after a
 /** Kinds of buttons, or the icon on one. Never what a button says, which can be a name. */
 export const PRESSES = [
   'go', 'log', 'main', 'other', 'add', 'tool', 'pill', 'small', 'outline', 'back', 'forward', 'down', 'close', 'tick', 'search', 'bell', 'house', 'scale',
-  'settings', 'trophy', 'plus', 'minus', 'number', 'row', 'choice', 'switch', 'undo', 'message', 'unnamed',
+  'settings', 'trophy', 'pencil', 'plus', 'minus', 'number', 'row', 'choice', 'switch', 'undo', 'message', 'unnamed',
 ] as const;
 export type PressName = typeof PRESSES[number];
 

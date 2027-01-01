@@ -6,7 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { note, noteWindows } from '../device/trace';
 import { createSheets } from '../view/sheets';
 import type { SheetName } from '../view/trace';
-import { IconButton } from './Button';
+import { IconButton, Press } from './Button';
+import { Icon } from './Icon';
 import { useLostTaps } from './lostTaps';
 import { useNavigationBar } from './navigationBar';
 import { screens, useStill } from './still';
@@ -19,13 +20,16 @@ export const sheets = createSheets();
 interface SheetProps {
   /** For the log of what happened last, which must not have the title: that can be the name of an exercise. */
   name: SheetName;
-  title: string; subtitle?: string; open: boolean; onClose(): void; children: ReactNode;
+  title: string; subtitle?: string;
+  /** Puts a pencil beside the title, which changes it. */
+  onRename?(): void;
+  open: boolean; onClose(): void; children: ReactNode;
   /** Scrolls down when it becomes true, for when only the button at the end is left to press. */
   atEnd?: boolean;
 }
 
 /** Comes up over a screen. It closes with X, the back button and a tap outside. */
-export function Sheet({ name, title, subtitle, open, onClose, children, atEnd = false }: SheetProps) {
+export function Sheet({ name, title, subtitle, onRename, open, onClose, children, atEnd = false }: SheetProps) {
   const { top, bottom } = useSafeAreaInsets();
   const { buttons, space } = useNavigationBar();
   const [below] = useState(() => new Animated.Value(0));
@@ -84,7 +88,14 @@ export function Sheet({ name, title, subtitle, open, onClose, children, atEnd = 
         <Animated.View style={[styles.sheet, { transform: [{ translateY: below }] }]}>
           <View style={styles.top}>
             <View style={styles.names}>
-              <View accessible accessibilityRole="header"><Text kind="title" size={32} lines={3}>{title}</Text></View>
+              <View style={styles.title}>
+                <View accessible accessibilityRole="header" style={styles.text}><Text kind="title" size={32} lines={3}>{title}</Text></View>
+                {onRename && (
+                  <Press name="pencil" onPress={onRename} accessibilityLabel="Change the name" style={styles.pencil}>
+                    <Icon name="pencil" size={22} colour="quiet" />
+                  </Press>
+                )}
+              </View>
               {subtitle && <Text colour="quiet" lines={3}>{subtitle}</Text>}
             </View>
             <IconButton icon="close" label="Close" colour="button" onPress={closeBy('closing by its button')} />
@@ -107,5 +118,9 @@ const styles = StyleSheet.create({
   sheet: { flexShrink: 1, backgroundColor: colours.card, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
   top: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: EDGE, paddingTop: 20 },
   names: { flex: 1 },
+  title: { flexDirection: 'row', alignItems: 'center' },
+  text: { flexShrink: 1 },
+  // The area to press is larger than what is seen, and makes the title no taller.
+  pencil: { width: 48, height: 48, marginVertical: -6, alignItems: 'center', justifyContent: 'center' },
   scroll: { flexGrow: 0, flexShrink: 1 },
 });
