@@ -26,8 +26,8 @@ import { settings } from './settings';
 import { dayText, minutesSince, readDone } from './workout';
 import type { DoneExercise } from './workout';
 
-/** Such as "Mon, Mar 2". */
-const longDate = (date: LocalDate, today: LocalDate): string => `${DAY_NAMES[daysBetween(mondayOf(date), date)]}, ${dateText(date, today)}`;
+/** Such as "Mon, Mar 2", with the year when it is not this one. */
+export const longDate = (date: LocalDate, today: LocalDate): string => `${DAY_NAMES[daysBetween(mondayOf(date), date)]}, ${dateText(date, today)}`;
 
 /** From the arrival at the gym, as while it goes on, or else from Start. Null when its times are made up. */
 export const lengthOf = ({ imported, since, ended_at: end }: PastWorkout): number | null =>
