@@ -2,6 +2,8 @@
 import { repLogName } from '../core/names';
 import type { Kind, Muscle } from '../core/types';
 import type { Store } from '../data/store';
+import { saveExerciseSettings } from './exerciseSettings';
+import type { SettingsOf } from './exerciseSettings';
 import { cleanName, plain } from './names';
 import { Refused } from './refused';
 
@@ -25,6 +27,20 @@ export function changeExercise(store: Store, id: string, { name, muscles }: { na
     await inside.put('exercises', {
       id, ...(wanted !== undefined && { name: wanted }), ...(muscles && { primary_muscles: JSON.stringify(muscles) }),
     });
+  });
+}
+
+/**
+ * Saves the name and muscles of an exercise and the name on its machine, all of them or none. Gives the machine, which its
+ * name adds when it was not there yet. A machine keeps its name when that is emptied.
+ */
+export function saveNames(
+  store: Store, of: SettingsOf, { machineName = '', ...exercise }: { name?: string; muscles?: Muscle[]; machineName?: string },
+): Promise<string | null> {
+  return store.transaction(async (inside) => {
+    await changeExercise(inside, of.exerciseId, exercise);
+    if (!machineName.trim()) return of.machineId;
+    return (await saveExerciseSettings(inside, of, { name: machineName })).machineId;
   });
 }
 

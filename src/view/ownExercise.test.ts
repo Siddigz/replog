@@ -1,9 +1,9 @@
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { addExercise, readExerciseSettings } from './exerciseSettings';
 import { find } from './find';
 import { addGym } from './gyms';
 import { startWorkout } from './home';
-import { bringBackExercise, changeExercise, deleteExercise } from './ownExercise';
+import { bringBackExercise, changeExercise, deleteExercise, saveNames } from './ownExercise';
 import { Refused } from './refused';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
@@ -63,4 +63,41 @@ it('a deleted one keeps its sets, and Undo brings all of it back', async () => {
   await bringBackExercise(test.store, sled);
   expect(await titles()).toEqual(['Sled Push', 'Bench']);
   expect((await readWorkout(test.store, workoutId, NOW, ZONE))!.done).toMatchObject([{ title: 'Sled Push', isDeleted: false }]);
+});
+
+describe('the names of a machine and its exercise', () => {
+  let press: string;
+  const names = async (machineId: string) => {
+    const { exerciseName, name } = await readExerciseSettings(test.store, { exerciseId: press, machineId, gymId: gymA });
+    return [exerciseName, name];
+  };
+  const save = (machineId: string | null, changes: Parameters<typeof saveNames>[2]) =>
+    saveNames(test.store, { exerciseId: press, machineId, gymId: gymA }, changes);
+
+  beforeEach(async () => {
+    press = await addExercise(test.store, { name: 'Chest press', kind: 'machine', muscles: ['chest'] }, gymA);
+    await test.store.put('machines', { id: 'm', exercise_id: press, name: 'Red one' });
+  });
+
+  it('are saved together', async () => {
+    expect(await save('m', { name: 'Press', machineName: ' Blue one ' })).toBe('m');
+    expect(await names('m')).toEqual(['Press', 'Blue one']);
+  });
+
+  it('are saved both or not at all', async () => {
+    await test.store.put('exercises', { id: 'other', name: 'Press', kind: 'machine', everywhere: 0 });
+    await expect(save('m', { name: 'press', machineName: 'Blue one' })).rejects.toThrow(Refused);
+    expect(await names('m')).toEqual(['Chest press', 'Red one']);
+  });
+
+  it('a machine keeps its name when that is emptied', async () => {
+    await save('m', { name: 'Press', machineName: ' ' });
+    expect(await names('m')).toEqual(['Press', 'Red one']);
+  });
+
+  it('a machine that is not added yet is added by its name, but not by that of the exercise', async () => {
+    expect(await save(null, { name: 'Press', machineName: '' })).toBeNull();
+    const added = await save(null, { name: 'Press', machineName: 'Blue one' });
+    expect(await names(added!)).toEqual(['Press', 'Blue one']);
+  });
 });
