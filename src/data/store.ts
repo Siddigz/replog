@@ -59,7 +59,8 @@ export interface HiddenRow {
   /** A row dated otherwise was changed since. */
   updatedAt: number;
   /** Null when there was none. */
-  before: { available?: number } | null;
+  /** With its date when an import put it at Home only, which the date tells. */
+  before: { available?: number; updated_at?: number } | null;
 }
 
 export interface WorkoutStart { id: string; date: LocalDate; started_at: number; imported: boolean }
@@ -165,6 +166,12 @@ export interface Store extends Past {
 
 /** With the id of a workout, the key in `local`: when this phone ended it for being left open. */
 export const LEFT_OPEN = 'left_open:';
+
+/** True for a row in `local` that is there from the first try of an online backup on. */
+export const IS_SYNCED = "key IN ('store', 'last_sync', 'waiting_since')";
+
+/** The key in `local`: what an import put over a change by hand, each with the `id` and `updatedAt` of its row. On this phone only. */
+export const PLACED_OVER = 'fitnotes_placed_over';
 
 /** The key in `local`: the ids of exercises, each with some dates. On this phone only. */
 export const BEFORE_IMPORT = 'before_import';
@@ -762,21 +769,23 @@ function createSteps(db: Db, deps: Deps): Steps {
 
     async listAt(gymId) {
       const made = await db.all<{ id: string }>('SELECT id FROM exercises WHERE custom = 1 AND deleted = 0');
-      const links = await db.all<{ exercise_id: string; available: number; updated_at: number }>(
-        'SELECT exercise_id, available, updated_at FROM exercise_gyms WHERE gym_id = ? AND deleted = 0', [gymId]);
+      const links = await db.all<{ exercise_id: string; available: number; updated_at: number; isOnly: number }>(
+        `SELECT exercise_id, available, updated_at, EXISTS (SELECT 1 FROM json_each((SELECT value FROM local WHERE key = ?))
+           WHERE json_extract(value, '$.id') = exercise_gyms.id AND json_extract(value, '$.updatedAt') = updated_at AND json_extract(value, '$.isOnly')) AS isOnly
+         FROM exercise_gyms WHERE gym_id = ? AND deleted = 0`, [PLACED_OVER, gymId]);
       // Home has nothing by itself, so all that is there was put there.
       const byHand = links.filter((link) => link.available === 1 && (isHome(gymId) || link.updated_at >= FIRST_PLACED));
       return {
         made: new Set(made.map(({ id }) => id)),
         added: new Set(byHand.map((link) => link.exercise_id)),
-        imported: new Set(links.filter((link) => link.available === 1 && link.updated_at < FIRST_PLACED && link.updated_at % 2 === 0).map((link) => link.exercise_id)),
+        imported: new Set(links.filter((link) => link.available === 1 && ((link.updated_at < FIRST_PLACED && link.updated_at % 2 === 0) || link.isOnly === 1)).map((link) => link.exercise_id)),
         hidden: new Set(links.filter((link) => link.available === 0).map((link) => link.exercise_id)),
       };
     },
 
     hideAt(exerciseId, machineId, gymId) {
       return db.transaction(async (tx) => {
-        const { get, write, remove, machinesAt } = createSteps(tx, deps);
+        const { get, write, remove, machinesAt, listAt } = createSteps(tx, deps);
         const hidden: HiddenRow[] = [];
         const note = async (table: HiddenRow['table'], id: string, before: HiddenRow['before']) => {
           const [row] = await tx.all<{ updated_at: number }>(`SELECT updated_at FROM "${table}" WHERE id = ?`, [id]);
@@ -797,9 +806,10 @@ function createSteps(db: Db, deps: Deps): Steps {
         // As in `remove`: a set dated in the future must not bring it back.
         const linkId = pairId('exercise_gyms', link)!;
         const lastSet = (await lastSetTimes(tx)).get(linkId) ?? 0;
-        const before = await get<{ available: number }>('exercise_gyms', linkId);
+        const before = await get<{ available: number; updated_at: number }>('exercise_gyms', linkId);
+        const isImported = isHome(gymId) && (await listAt(gymId)).imported.has(exerciseId);
         await write('exercise_gyms', { ...link, available: 0 }, Math.max(deps.now(), lastSet));
-        await note('exercise_gyms', linkId, before && { available: before.available });
+        await note('exercise_gyms', linkId, before && { available: before.available, ...(isImported && { updated_at: before.updated_at }) });
         return hidden;
       });
     },
@@ -822,10 +832,15 @@ function createSteps(db: Db, deps: Deps): Steps {
     undoHide(hidden) {
       return db.transaction(async (tx) => {
         const { put, remove } = createSteps(tx, deps);
-        for (const { table, id, updatedAt, before } of hidden) {
+        // The online backup would keep the later date, and then only what was hidden at the other gyms tells that it is not there.
+        const [{ isSent }] = await tx.all<{ isSent: number }>(`SELECT EXISTS (SELECT 1 FROM local WHERE ${IS_SYNCED}) AS isSent`);
+        const home = isSent ? hidden.filter(({ before }) => before?.updated_at !== undefined) : [];
+        for (const { table, id, updatedAt, before } of home.length > 0 ? home : hidden) {
           const [row] = await tx.all<{ updated_at: number }>(`SELECT updated_at FROM "${table}" WHERE id = ?`, [id]);
           if (row?.updated_at !== updatedAt) continue;
-          if (before) await put(table, { id, ...before });
+          const { updated_at: date, ...values } = before ?? {};
+          if (date !== undefined && !isSent) await tx.run(`UPDATE "${table}" SET available = ?, updated_at = ? WHERE id = ?`, [values.available!, date, id]);
+          else if (before) await put(table, { id, ...values });
           else await remove(table, id);
         }
       });

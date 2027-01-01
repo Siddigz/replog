@@ -83,7 +83,8 @@ describe('the list', () => {
     const rows = (answers = nothingYet, of = library) => reviewOf(file, of, answers, TODAY);
     expect(rows().map(({ help, isOpen }) => [help, isOpen])).toEqual([['Its weights are imported as help, not as added weight', true], [null, true], [null, false]]);
     // Also when the name is the same in RepLog, or after another answer.
-    expect(rows(nothingYet, [...library, { id: 'x', name: 'Assisted Pull Up', kind: 'machine', measure: 'reps', common: 1 }])[0]).toMatchObject({ isOpen: true, help: null });
+    expect(rows(nothingYet, [...library, { id: 'x', name: 'Assisted Pull Up', kind: 'machine', measure: 'reps', common: 1 }])[0]).toMatchObject({ isOpen: true, help: 'Its weights are imported as weight, not as help' });
+    expect(rows(answersFrom(nothingYet, rows()[0], { becomes: { to: 'own', name: 'Pull', kind: 'machine', muscles: [] } }))[0].help).toBe('Its weights are imported as weight, not as help');
     expect(rows(answersFrom(nothingYet, rows()[0], { becomes: { to: 'skip' } }))[0].help).toBeNull();
   });
 

@@ -6,6 +6,7 @@ import type { HiddenRow, Store } from '../data/store';
 import { makeMachine } from './exerciseSettings';
 import type { SettingsOf } from './exerciseSettings';
 import { untick } from './gymList';
+import { gymsKeptFrom } from './next';
 import { listGyms, placesFor } from './gyms';
 import { UNNAMED, isOld, machineToSet, placeAt } from './machines';
 
@@ -47,15 +48,6 @@ async function isOnList(store: Store, { exerciseId, machineId }: { exerciseId: s
   return isOld({ id: machineId }) && !(await store.machineNames()).get(machineId)?.gyms.length && (await store.listAt(gymId)).imported.has(exerciseId);
 }
 
-/**
- * Whether an import put an exercise without machines at Home only. It is not suggested at a gym then, until it is put there or
- * done there, though it is everywhere.
- */
-async function isKeptFrom(store: Store, exerciseId: string, gymId: string): Promise<boolean> {
-  if (isHome(gymId) || !(await store.listAt(HOME.id)).imported.has(exerciseId)) return false;
-  return !(await store.listAt(gymId)).added.has(exerciseId) && !(await store.placesOf()).get(exerciseId)?.has(gymId);
-}
-
 export async function readPlaces(store: Store, of: SettingsOf): Promise<Places> {
   const { exerciseId } = of;
   const { onMachine, machineId, mustPick } = await readOf(store, of);
@@ -64,10 +56,11 @@ export async function readPlaces(store: Store, of: SettingsOf): Promise<Places> 
     // One that is not added yet can only be here.
     if (onMachine && machineId === null && (gymId !== of.gymId || of.machineId === UNNAMED)) return false;
     if (!(await store.availableAt(gymId)).some(({ id }) => id === exerciseId)) return false;
-    if (!onMachine) return !await isKeptFrom(store, exerciseId, gymId);
+    if (!onMachine) return !kept.has(gymId);
     return machineId === null || await isOnList(store, { exerciseId, machineId }, gymId);
   };
   const gyms = placesFor(await listGyms(store));
+  const kept = onMachine ? new Set<string>() : await gymsKeptFrom(store, exerciseId, gyms.map(({ id }) => id));
   const all = await Promise.all(gyms.map(async ({ id, name }) => ({ id, name, on: await isOn(id) })));
   if (machineId === null || !isOld({ id: machineId }) || all.some(({ on }) => on)) return { all, isAnywhere: false };
   const lists = await Promise.all(gyms.map(async ({ id }) => ({ id, list: await store.listAt(id) })));
@@ -80,8 +73,10 @@ export interface Before {
   opened: string | null;
   /** What was there before each place was switched on. */
   places: Map<string, HiddenRow[]>;
+  /** What switching Home off changed, for an exercise without machines. */
+  home: HiddenRow[];
 }
-export const newBefore = (opened: string | null): Before => ({ opened, places: new Map() });
+export const newBefore = (opened: string | null): Before => ({ opened, places: new Map(), home: [] });
 
 interface LinkRow { id: string; updated_at: number; deleted: number; available?: number }
 
@@ -95,28 +90,35 @@ async function linksOf(store: Store): Promise<Map<string, LinkRow & Pick<HiddenR
 /**
  * As the tick in the list of a gym, without asking whether it is the same machine: that is what the switch says. Another one
  * there for the same exercise stays, apart. Gives the machine to go on with, which a switch can have added or chosen, and what
- * `undoHide` takes. Off after on, with the same `before`, leaves the place as it was. Refused while it is not known which
- * machine it is about.
+ * `undoHide` takes. Off after on, with the same `before`, leaves the place as it was, and so does Home on after off. Refused
+ * while it is not known which machine it is about.
  */
 export async function switchPlace(
   store: Store, of: SettingsOf, gymId: string, on: boolean, before: Before = newBefore(of.machineId),
 ): Promise<{ machineId: string | null; hidden: HiddenRow[] }> {
-  const { rows, ...done } = await store.transaction(async (inside) => {
+  const { rows, homeOff = [], ...done } = await store.transaction(async (inside) => {
     const { exerciseId } = of;
     const { onMachine, machineId: known, mustPick } = await readOf(inside, of);
     if (mustPick) throw new Error('Choose first which machine this is');
+    const isOn = async () => (await readPlaces(inside, of)).all.some((place) => place.id === gymId && place.on);
     if (!on) {
       const was = before.places.get(gymId);
       if (was) {
         await inside.undoHide(was);
         // Nobody says any more that it is the one here.
         const isNone = before.opened === null && known !== null && isOld({ id: known }) && !(await inside.machineNames()).get(known)?.gyms.length;
-        return { machineId: isNone ? null : known, hidden: [], rows: null };
+        // At Home only, it was off here. Without Home, it has to be said.
+        const hidden = !onMachine && await isOn() ? await untick(inside, { exerciseId, machineId: null }, gymId) : [];
+        return { machineId: isNone ? null : known, hidden, rows: null };
       }
-      const isHere = (await readPlaces(inside, of)).all.some((place) => place.id === gymId && place.on);
-      if (!isHere) return { machineId: known, hidden: [], rows: null };
+      if (!await isOn()) return { machineId: known, hidden: [], rows: null };
       const hasMachine = (await inside.machinesAt(exerciseId, gymId)).some(({ id }) => id === known);
-      return { machineId: known, hidden: await untick(inside, { exerciseId, machineId: hasMachine ? known : null }, gymId), rows: null };
+      const hidden = await untick(inside, { exerciseId, machineId: hasMachine ? known : null }, gymId);
+      return { machineId: known, hidden, rows: null, homeOff: !onMachine && isHome(gymId) ? hidden : [] };
+    }
+    if (isHome(gymId) && before.home.length > 0) {
+      await inside.undoHide(before.home);
+      if (await isOn()) return { machineId: known, hidden: [], rows: null };
     }
     if (!await inside.get('gyms', gymId)) {
       if (!isHome(gymId)) throw new Error('This gym was deleted');
@@ -126,7 +128,7 @@ export async function switchPlace(
     const isNew = onMachine && known === null && (gymId !== of.gymId || of.machineId === UNNAMED);
     const old = await linksOf(inside);
     const machineId = isNew ? await makeMachine(inside, of) : known;
-    if (!onMachine && await isKeptFrom(inside, exerciseId, gymId)) await inside.put('exercise_gyms', { exercise_id: exerciseId, gym_id: gymId, available: 1 });
+    if (!onMachine && (await gymsKeptFrom(inside, exerciseId, [gymId])).size > 0) await inside.put('exercise_gyms', { exercise_id: exerciseId, gym_id: gymId, available: 1 });
     await placeAt(inside, { exerciseId, machineId }, gymId);
     const rows = [...await linksOf(inside)].flatMap(([id, { table, updated_at: updatedAt }]): HiddenRow[] => {
       const was = old.get(id);
@@ -135,6 +137,7 @@ export async function switchPlace(
     });
     return { machineId, hidden: [], rows };
   });
+  if (isHome(gymId) && (on || homeOff.length > 0)) before.home = homeOff;
   // A second time on changes nothing, and must not forget what was there.
   if (!on) before.places.delete(gymId);
   else if (rows && rows.length > 0) before.places.set(gymId, rows);

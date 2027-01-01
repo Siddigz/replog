@@ -5,7 +5,8 @@ import type { FitnotesData } from '../data/fitnotes';
 import { TABLES } from '../data/schema';
 import type { Gym } from './gyms';
 import { choicesAt } from './next';
-import { readPlaces, switchPlace } from './places';
+import { untick } from './gymList';
+import { newBefore, readPlaces, switchPlace } from './places';
 import { answersFrom, importOne, importReviewed, listOf, nothingYet, readAnswers, readLibrary, saveAnswers, startOver, takeBack, togglePlace } from './review';
 import type { Answers, AtHome } from './review';
 import { at, openTestStore, ZONE } from './testStore';
@@ -232,7 +233,7 @@ describe('the switches of one that is imported', () => {
     test = await fresh();
     await one(DEAD, answersOf({ [DEAD]: true }));
     const old = await links();
-    const before = { opened: null, places: new Map() };
+    const before = newBefore(null);
     await switchPlace(test.store, of(), 'a', true, before);
     await switchPlace(test.store, of(), 'a', false, before);
     expect([await switches(), await links()]).toEqual([['home'], old]);
@@ -242,5 +243,141 @@ describe('the switches of one that is imported', () => {
     await one(DEAD, answersOf({ [DEAD]: true }));
     await logAt('b');
     expect([await suggested(), await switches()]).toEqual([['b', 'home'], ['b', 'home']]);
+  });
+
+  it('as only Home says the same at the other gyms after Home is switched off', async () => {
+    await one(DEAD, answersOf({ [DEAD]: true }));
+    await turn('a', true);
+    await turn('home', false);
+    expect([await suggested(), await switches()]).toEqual([['a'], ['a']]);
+    await turn('a', false);
+    expect([await suggested(), await switches()]).toEqual([[], []]);
+
+    // With no gym on, it is at every gym, as any that was never at Home.
+    test = await fresh();
+    await one(DEAD, answersOf({ [DEAD]: true }));
+    await turn('home', false);
+    expect([await suggested(), await switches()]).toEqual([['a', 'b'], ['a', 'b']]);
+  });
+
+  it('as only Home has Home off and on again without a trace', async () => {
+    for (const isAtA of [false, true]) {
+      test = await fresh();
+      await one(DEAD, answersOf({ [DEAD]: true }));
+      if (isAtA) await turn('a', true);
+      const [old, before] = [await links(), newBefore(null)];
+      for (let time = 0; time < 2; time++) {
+        await switchPlace(test.store, of(), 'home', false, before);
+        await switchPlace(test.store, of(), 'home', true, before);
+        expect([await links(), await switches()]).toEqual([old, isAtA ? ['a', 'home'] : ['home']]);
+      }
+    }
+  });
+
+  it('as only Home keeps a gym off that was switched on and off around it', async () => {
+    await one(DEAD, answersOf({ [DEAD]: true }));
+    const before = newBefore(null);
+    const change = async (gymId: string, on: boolean) => {
+      await switchPlace(test.store, of(), gymId, on, before);
+      return switches();
+    };
+    expect(await change('a', true)).toEqual(['a', 'home']);
+    expect(await change('home', false)).toEqual(['a']);
+    expect(await change('a', false)).toEqual([]);
+    expect(await change('home', true)).toEqual(['home']);
+    expect(await change('b', true)).toEqual(['b', 'home']);
+  });
+
+  it('as only Home says the same after the list of Home, and its Undo', async () => {
+    await one(DEAD, answersOf({ [DEAD]: true }));
+    await turn('a', true);
+    const old = await links();
+    const hidden = await untick(test.store, { exerciseId: HANG, machineId: null }, 'home');
+    expect([await suggested(), await switches()]).toEqual([['a'], ['a']]);
+    await test.store.undoHide(hidden);
+    expect([await links(), await switches()]).toEqual([old, ['a', 'home']]);
+  });
+
+  it('keeps the other gyms off after Undo when the online backup may have it', async () => {
+    await one(DEAD, answersOf({ [DEAD]: true }));
+    await turn('a', true);
+    await test.db.run("INSERT INTO local (key, value) VALUES ('waiting_since', '1')");
+    await test.store.undoHide(await untick(test.store, { exerciseId: HANG, machineId: null }, 'home'));
+    expect([await suggested(), await switches()]).toEqual([['a', 'home'], ['a', 'home']]);
+    expect((await links()).every((link) => (link as { updated_at: number }).updated_at >= 1000)).toBe(true);
+  });
+});
+
+describe('Home that was switched off by hand before', () => {
+  const off = async () => {
+    await turn('home', true);
+    await turn('home', false);
+  };
+  const over = () => test.db.all("SELECT value FROM local WHERE key = 'fitnotes_placed_over'");
+
+  it.each<[AtHome, string[]]>([[false, ['a', 'b']], [true, ['home']], ['both', ['a', 'b', 'home']]])('gives way to the answer %s', async (home, places) => {
+    await off();
+    await one(DEAD, answersOf({ [DEAD]: home }));
+    expect([await suggested(), await switches()]).toEqual([places, places]);
+    await back(DEAD, answersOf({ [DEAD]: home }));
+    expect([await suggested(), await switches(), await over()]).toEqual([['a', 'b'], ['a', 'b'], []]);
+  });
+
+  it('stays off after a guess, and when it was switched off after the import', async () => {
+    const guessed: FitnotesData = { ...data, exercises: data.exercises.map((exercise) => ({ ...exercise, home: true })) };
+    await off();
+    expect((await row(DEAD, answersOf())).home).toBe(false);
+    await one(DEAD, answersOf(), test, guessed);
+    expect(await switches()).toEqual(['a', 'b']);
+
+    test = await fresh();
+    await one(DEAD, answersOf({ [DEAD]: 'both' }));
+    await turn('home', false);
+    await one(DEAD, answersOf({ [DEAD]: 'both' }), test, { ...data, sets: [...data.sets, { ...data.sets[0], id: 99, date: '2026-03-06' }] });
+    expect(await switches()).toEqual(['a', 'b']);
+  });
+
+  it('comes back when nothing that is left was at home', async () => {
+    const answers = answersOf({ [DEAD]: 'both' });
+    await off();
+    const old = await links();
+    await one(BAR, answers);
+    await one(DEAD, answers);
+    expect(await switches()).toEqual(['a', 'b', 'home']);
+    await back(DEAD, answers);
+    expect([await switches(), (await links()).length, await over()]).toEqual([['a', 'b'], old.length, []]);
+  });
+
+  it('gives the same in any order, and after taking some back', { timeout: 120_000 }, async () => {
+    for (const home of HOMES) {
+      const answers = answersOf(home);
+      const state = async () => [await suggested(), await switches(), await links(), await over()];
+      test = await fresh();
+      await off();
+      await rest(answers);
+      const once = await state();
+      for (const order of orders([DEAD, BAR, LONG])) {
+        test = await fresh();
+        await off();
+        for (const id of order) await one(id, answers);
+        await one(PUSH, answers);
+        expect(await state(), `${JSON.stringify(home)} in order ${order.join()}`).toEqual(once);
+        await back(order[0], answers);
+        const now = await state();
+        test = await fresh();
+        await off();
+        for (const id of [...order.slice(1), PUSH]) await one(id, answers);
+        expect(now.slice(0, 2), `${JSON.stringify(home)} without ${order[0]}`).toEqual((await state()).slice(0, 2));
+      }
+    }
+  });
+
+  it('can be switched off and on again after the answer, without a trace', async () => {
+    await off();
+    await one(DEAD, answersOf({ [DEAD]: true }));
+    const [old, before] = [await links(), newBefore(null)];
+    await switchPlace(test.store, of(), 'home', false, before);
+    await switchPlace(test.store, of(), 'home', true, before);
+    expect([await links(), await switches()]).toEqual([old, ['home']]);
   });
 });

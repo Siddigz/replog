@@ -74,7 +74,7 @@ export interface Reviewed {
   what: string;
   /** Such as "2 sets without reps are not kept", or null. */
   notKept: string | null;
-  /** Said of one whose name says it is assisted, or null. */
+  /** What becomes of the weights of one whose name says it is assisted, or null. */
   help: string | null;
   /** What to show a picture of, or null for nothing. */
   pictured: { exerciseId: string } | { kind: Kind } | null;
@@ -157,12 +157,13 @@ export function reviewOf(
     const home = (!gyms || (!answers.gyms?.[key] && (own?.there ?? 0) > 0)) && (answers.home[key] ?? exercise.home ?? false) === true;
     const both = !gyms && answers.home[key] === 'both';
     const isOpen = isUnsure && (!said || isGone);
-    const isHelp = becomes?.to === 'library' && canHaveHelp(becomes.exerciseId) && isAssisted(exercise.name) && weighted.has(exercise.id);
+    const isAssistedOne = becomes !== null && becomes.to !== 'skip' && isAssisted(exercise.name) && weighted.has(exercise.id);
+    const isHelp = becomes?.to === 'library' && canHaveHelp(becomes.exerciseId);
     return {
       id: exercise.id, key, state, last: own?.last ?? null, name: exercise.name, measure: exercise.measure, sets: exercise.sets, becomes,
       sortName: guess?.to === 'library' ? byId.get(guess.exerciseId)!.name : exercise.name, home, both, gyms, isUnsure, isOpen, onMachine, kind,
       notKept: exercise.notKept ? notKeptText(exercise.notKept, exercise.measure) : null,
-      help: isHelp ? 'Its weights are imported as help, not as added weight' : null,
+      help: !isAssistedOne ? null : isHelp ? 'Its weights are imported as help, not as added weight' : 'Its weights are imported as weight, not as help',
       detail: `${setsText(exercise.sets)}${state === 'some' ? `, ${own!.fresh.toLocaleString('en-US')} of them new` : ''}, last on ${dateText(last.get(exercise.id)!, today)}`,
       pictured: becomes?.to === 'library' ? { exerciseId: becomes.exerciseId } : becomes?.to === 'own' ? { kind: becomes.kind } : null,
     };
@@ -311,7 +312,10 @@ async function bring(
   }));
   const file = data.asksUnit ? inUnit(data, answers.unit!) : data;
   return importFitnotes(
-    db, isAsked(WEIGHTS) ? file : { ...file, bodyWeights: [] }, choices, timeZone, { own, home: await homeOf(db, rows), both: bothOf(rows), at, onShare });
+    db, isAsked(WEIGHTS) ? file : { ...file, bodyWeights: [] }, choices, timeZone, {
+      own, home: await homeOf(db, rows), both: bothOf(rows), at, onShare,
+      homeSaid: new Set(rows.flatMap(({ id, key }) => (id !== WEIGHTS && answers.home[key] !== undefined ? [id] : []))),
+    });
 }
 
 /** Imports all that are left. */

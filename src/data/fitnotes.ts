@@ -11,7 +11,7 @@ import { convert, roundToStep } from '../core/units';
 import { insertRows } from './bulk';
 import type { Db } from './db';
 import { machineGroups } from './machines';
-import { BEFORE_IMPORT, FIRST_BY_HAND, FIRST_PLACED, IS_PLACED, createStore, usesMachines } from './store';
+import { BEFORE_IMPORT, FIRST_BY_HAND, FIRST_PLACED, IS_PLACED, IS_SYNCED, PLACED_OVER, createStore, usesMachines } from './store';
 import { NOT_KNOWN, checkRows } from './transfer';
 import { MAX_TEXT, columnsOf, pairId } from './values';
 
@@ -318,6 +318,8 @@ export interface ImportMore {
   home?: Set<number>;
   /** Those done at home and at a gym, as `home`. What they become goes on the list of Home, and stays at the gyms. */
   both?: Set<number>;
+  /** Those of `home` and `both` that the owner said. With its first sets, one goes over an earlier "not at Home" too. */
+  homeSaid?: Set<number>;
   /**
    * The ids of the gyms, or Home, that the owner said each machine is at. Those that are only at Home are in `home` too. It
    * counts when the machine gets its first sets.
@@ -349,7 +351,7 @@ const PART = 500;
 
 export async function importFitnotes(
   target: Db, data: FitnotesData, choices: Map<number, string | 'new' | 'skip'>, timeZone: string,
-  { own, home, both, at, onShare }: ImportMore = {},
+  { own, home, both, homeSaid, at, onShare }: ImportMore = {},
 ): Promise<ImportResult> {
   const app = idStart(data);
   return target.transaction(async (tx) => {
@@ -544,7 +546,9 @@ export async function importFitnotes(
     }
     const atGym = new Set(rows.sets.filter(({ id }) => !home?.has(inFile.get(id)!.exerciseId)).map((row) => String(row.exercise_id)));
     const had = new Set(oldSets.filter(isImported).map((set) => set.machine_id));
-    const placedHome = new Set<string>();
+    const hadSets = new Set(oldSets.filter(isImported).map(({ id }) => inFile.get(id)?.exerciseId));
+    const placedHome = new Set([...choices].flatMap(([id, choice]) => (
+      homeSaid?.has(id) && (home?.has(id) || both?.has(id)) && !hadSets.has(id) && !machines.get(id) ? [choice === 'new' ? `fn-ex-${app}${id}` : choice] : [])));
     for (const [fitnotesId, machineId] of machines) {
       if (machineId === null || had.has(machineId)) continue;
       const choice = choices.get(fitnotesId)!;
@@ -722,10 +726,9 @@ const storeAt = (tx: Db, time: number) => createStore(tx, { now: () => time, new
 
 // What an import put over a change by hand, such as "not at this gym", has to be dated after that, or a restore would bring the
 // change back. So its date does not tell that it is from an import. That is kept on this phone only, with what was there.
-const PLACED_OVER = 'fitnotes_placed_over';
 
-/** `updatedAt` is that of the new row: dated otherwise, it was changed since. */
-interface PlacedOver { table: 'machine_gyms' | 'exercise_gyms'; id: string; updatedAt: number; was: { deleted: number; available?: number } }
+/** `updatedAt` is that of the new row: dated otherwise, it was changed since. `isOnly` is for Home, when it is done nowhere else. */
+interface PlacedOver { table: 'machine_gyms' | 'exercise_gyms'; id: string; updatedAt: number; was: { deleted: number; available?: number }; isOnly?: true }
 
 async function readPlacedOver(tx: Db): Promise<PlacedOver[]> {
   const [row] = await tx.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [PLACED_OVER]);
@@ -748,6 +751,16 @@ async function place(tx: Db, table: PlacedOver['table'], link: Record<string, st
   if (!held) return;
   const was = { deleted: held.deleted, ...(held.available !== undefined && { available: held.available }) };
   await savePlacedOver(tx, [...(await readPlacedOver(tx)).filter((one) => one.id !== id), { table, id, updatedAt: time, was }]);
+}
+
+/** Says of such a row of Home whether it is done nowhere else. */
+async function markOver(tx: Db, id: string, isOnly: boolean): Promise<void> {
+  const all = await readPlacedOver(tx);
+  const one = all.find((each) => each.id === id);
+  if (!one || (one.isOnly ?? false) === isOnly) return;
+  if (isOnly) one.isOnly = true;
+  else delete one.isOnly;
+  await savePlacedOver(tx, all);
 }
 
 /** What was there before such a row comes back, dated after it, unless the row `isNeeded` by what is still imported, or `stays`. */
@@ -775,6 +788,7 @@ const isUsed = (since = '') => `(EXISTS (SELECT 1 FROM sets s JOIN workouts w ON
   OR EXISTS (SELECT 1 FROM machine_gyms l JOIN machines m ON m.id = l.machine_id
     WHERE m.exercise_id = exercise_gyms.exercise_id AND l.gym_id = exercise_gyms.gym_id AND l.deleted = 0 AND m.deleted = 0))`;
 const IS_USED = isUsed();
+const IS_USED_SINCE = isUsed('s.logged_at > exercise_gyms.updated_at AND ');
 const IS_PLACED_OVER = `id IN (SELECT json_extract(value, '$.id') FROM json_each((SELECT value FROM local WHERE key = '${PLACED_OVER}')))`;
 /** A machine that an import put at the gym of a row of `exercise_gyms`. */
 const HAS_PLACED = `EXISTS (SELECT 1 FROM (SELECT machine_id, gym_id FROM machine_gyms WHERE deleted = 0 AND (${IS_PLACED} OR ${IS_PLACED_OVER})) l
@@ -794,7 +808,9 @@ async function takePlacesBack(tx: Db, made: string[]): Promise<void> {
   await takeBackOver(tx, 'machine_gyms', { isNeeded: `NOT ${isMine}`, stays: isLogged('s.logged_at > machine_gyms.updated_at AND ') });
   await tx.run(`DELETE FROM machine_gyms WHERE ${mine} AND NOT ${isLogged()}`);
   await tx.run(`UPDATE machine_gyms SET updated_at = updated_at + 1, dirty = 1 WHERE ${mine}`);
-  await takeBackOver(tx, 'exercise_gyms', { isNeeded: HAS_PLACED, stays: isUsed('s.logged_at > exercise_gyms.updated_at AND ') });
+  // One without a machine is for `listAtHome`, as long as something of it is imported.
+  const isFreeHome = `gym_id = '${HOME.id}' AND EXISTS (SELECT 1 FROM sets s WHERE s.exercise_id = exercise_gyms.exercise_id AND s.id GLOB 'fn-set-*' AND s.machine_id IS NULL)`;
+  await takeBackOver(tx, 'exercise_gyms', { isNeeded: `(${HAS_PLACED}) OR (${isFreeHome})`, stays: IS_USED_SINCE });
   const over = `gym_id <> '${HOME.id}' AND deleted = 0 AND available = 1 AND ${IS_PLACED} AND NOT ${HAS_PLACED}`;
   await tx.run(`DELETE FROM exercise_gyms WHERE ${over} AND NOT ${IS_USED}`);
   await tx.run(`UPDATE exercise_gyms SET updated_at = updated_at + 1, dirty = 1 WHERE ${over}`);
@@ -839,6 +855,7 @@ async function listAtHome(
     const link = { exercise_id: exerciseId, gym_id: HOME.id };
     const id = pairId('exercise_gyms', link)!;
     const put = (time: number) => storeAt(tx, time).put('exercise_gyms', { ...link, available: 1 });
+    const isFree = !usesMachines(exercise.kind);
     const [present] = await tx.all<{ updated_at: number; isOn: number; isHidden: number; isUsed: number }>(
       `SELECT updated_at, (deleted = 0 AND available = 1) AS isOn, (deleted = 0 AND available = 0) AS isHidden, ${IS_USED} AS isUsed FROM exercise_gyms WHERE id = ?`, [id]);
     // Before gyms were asked, one done at home went on the list without its machine. It stays when another machine comes that is
@@ -850,16 +867,17 @@ async function listAtHome(
         withMachine.add(exerciseId);
       }
     }
+    const over = (await readPlacedOver(tx)).find((one) => one.id === id && one.updatedAt === present?.updated_at);
     const wantedFree = (): number | null => {
-      const isFromImport = present?.isOn === 1 && present.updated_at < FIRST_BY_HAND && present.updated_at % 2 === 0;
-      const isAlsoGym = isFromImport && present.updated_at >= FIRST_PLACED;
+      const isFromImport = present?.isOn === 1 && (over !== undefined || (present.updated_at < FIRST_BY_HAND && present.updated_at % 2 === 0));
+      const isAlsoGym = isFromImport && (over ? !over.isOnly : present.updated_at >= FIRST_PLACED);
       // An import takes nothing off. The answers by which it was put there can be gone, such as after a restore.
       if (atGym && isFromImport) return isAlsoGym || atGym.has(exerciseId) ? FIRST_PLACED : 0;
       const others = hasOthers.has(exerciseId);
       if (!isAtHome.has(exerciseId) && !(others && isFromImport)) return null;
       return isOnlyHome.get(exerciseId) === false || (others && (!isFromImport || isAlsoGym)) ? FIRST_PLACED : 0;
     };
-    const wanted = !usesMachines(exercise.kind) ? wantedFree() : withMachine.has(exerciseId) ? FIRST_PLACED : isOnlyHome.get(exerciseId) ? 0 : null;
+    const wanted = isFree ? wantedFree() : withMachine.has(exerciseId) ? FIRST_PLACED : isOnlyHome.get(exerciseId) ? 0 : null;
     if (!present) {
       if (wanted !== null) await put(wanted);
       continue;
@@ -867,6 +885,9 @@ async function listAtHome(
     const { updated_at: time, isOn, isHidden, isUsed } = present;
     if (time >= FIRST_BY_HAND || isHidden) {
       if (!isOn && placed.has(exerciseId)) await place(tx, 'exercise_gyms', link);
+      if (!isFree) continue;
+      if (wanted !== null) await markOver(tx, id, wanted === 0);
+      else if (over) await takeBackOver(tx, 'exercise_gyms', { isNeeded: `id <> '${id.replaceAll("'", "''")}'`, stays: IS_USED_SINCE });
       continue;
     }
     if (!isOn || time % 2 === 1) {
@@ -928,7 +949,7 @@ async function whatGoes(db: Db, { sets: which, made }: Part): Promise<Going> {
 /** A page can have been sent without an answer. From the first try on, one of these is there. */
 async function isSent(db: Db): Promise<boolean> {
   const [{ sent }] = await db.all<{ sent: number }>(
-    `SELECT EXISTS (SELECT 1 FROM local WHERE key IN ('store', 'last_sync', 'waiting_since'))
+    `SELECT EXISTS (SELECT 1 FROM local WHERE ${IS_SYNCED})
        ${['sets', 'workouts', 'body_weights', 'machines', 'exercises'].map((table) => `OR EXISTS (SELECT 1 FROM ${table} WHERE id GLOB 'fn-*' AND dirty = 0)`).join(' ')} AS sent`);
   return sent === 1;
 }

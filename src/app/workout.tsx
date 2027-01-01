@@ -27,6 +27,7 @@ import { underMessage } from '../ui/still';
 import { useSwipes } from '../ui/swipes';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
+import { takeOut } from '../view/gymList';
 import { noGymText, wordsAt } from '../view/gyms';
 import { nextRows } from '../view/swipes';
 import { dayText, endWorkout, minutesSince, nextHint, readWorkout, setFocus } from '../view/workout';
@@ -80,7 +81,7 @@ export default function WorkoutScreen() {
     close();
     if (!canHide.current || !held || gymId === null || gymName === null) return;
     canHide.current = false;
-    app.store.hideAt(held.exerciseId, held.machineId, gymId)
+    takeOut(app.store, held, gymId)
       .then((rows) => tell(hiddenAt(app, held.title, gymName, rows)), failed);
   };
 

@@ -9,12 +9,13 @@ import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
 import type { HiddenRow, Store } from '../data/store';
 import { searchKey } from './find';
-import { listGyms, placesFor } from './gyms';
+import { listGyms, placesFor, withoutHome } from './gyms';
 import {
   answerSame, apartText, askAbout, askSame, differentAt, differentId, isOld, placeAt, sameNames, settingsOf,
 } from './machines';
 import type { Of, SameQuestion } from './machines';
 import { capital, inFileText, kindText, listText, plain } from './names';
+import { gymsKeptFrom } from './next';
 import { Refused } from './refused';
 import { settings } from './settings';
 
@@ -201,7 +202,24 @@ export function untick(store: Store, { exerciseId, machineId }: Of, gymId: strin
   return store.transaction(async (inside) => {
     if (!(await inside.availableAt(gymId)).some(({ id }) => id === exerciseId)) return [];
     if (machineId !== null && !(await inside.machinesAt(exerciseId, gymId)).some(({ id }) => id === machineId)) return [];
-    return inside.hideAt(exerciseId, machineId, gymId);
+    return takeOut(inside, { exerciseId, machineId }, gymId);
+  });
+}
+
+/**
+ * `hideAt`, which for Home also says no at the gyms that an import kept the exercise away from, when it is at another one.
+ * Without Home they would offer it.
+ */
+export function takeOut(store: Store, { exerciseId, machineId }: Of, gymId: string): Promise<HiddenRow[]> {
+  return store.transaction(async (inside) => {
+    const exercise = await inside.get<{ kind: Kind }>('exercises', exerciseId);
+    const gyms = isHome(gymId) && exercise && !usesMachines(exercise.kind) ? withoutHome(await listGyms(inside)).map(({ id }) => id) : [];
+    const kept = await gymsKeptFrom(inside, exerciseId, gyms);
+    const isOn = async (id: string) => !kept.has(id) && (await inside.availableAt(id)).some((one) => one.id === exerciseId);
+    const isElsewhere = kept.size > 0 && (await Promise.all(gyms.map(isOn))).some(Boolean);
+    const hidden = await inside.hideAt(exerciseId, machineId, gymId);
+    if (isElsewhere) for (const id of kept) hidden.push(...await inside.hideAt(exerciseId, null, id));
+    return hidden;
   });
 }
 
