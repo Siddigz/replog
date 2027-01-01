@@ -24,6 +24,8 @@ import { Heading, Text } from '../ui/Text';
 import { colours } from '../ui/theme';
 import { Toast } from '../ui/Toast';
 import type { Message } from '../ui/Toast';
+import { listGyms } from '../view/gyms';
+import type { Gym } from '../view/gyms';
 import {
   blockedBy, hasBegun, importedText, isLeft, listOf, notKeptOf, partsOf, progressOf, progressText, readLibrary, resultText, resultTitle, saveProgress, setsText,
   startOverText, unitMissing, withUnit,
@@ -44,20 +46,20 @@ export default function Import() {
 function Reading({ review }: { review: Review }) {
   const { db, store } = useApp();
   const { data } = review;
-  const live = useLive(async () => ({ library: await readLibrary(store), here: await readHere(db, data) }));
+  const live = useLive(async () => ({ library: await readLibrary(store), gyms: await listGyms(store), here: await readHere(db, data) }));
   if (!live.value) return live.error ? <Failure error={live.error} onRetry={live.reload} /> : <Start />;
   return <Reviewing review={review} {...live.value} problem={readProblem(live)} />;
 }
 
 type Item = { heading: string } | Reviewed;
 
-function Reviewing({ review, library, here, problem }: { review: Review; library: LibraryExercise[]; here: HereOf; problem: ReturnType<typeof readProblem> }) {
+function Reviewing({ review, library, gyms, here, problem }: { review: Review; library: LibraryExercise[]; gyms: Gym[]; here: HereOf; problem: ReturnType<typeof readProblem> }) {
   const app = useApp();
   const router = useRouter();
   const { data, share, isBusy } = review;
   const answers = useMemo(() => withUnit(review.answers, data, here), [review.answers, data, here]);
   const today = toLocal(app.now(), app.timeZone).date;
-  const rows = useMemo(() => listOf(data, library, answers, today, here), [data, library, answers, today, here]);
+  const rows = useMemo(() => listOf(data, library, answers, today, here, gyms), [data, library, answers, today, here, gyms]);
   const items = useMemo(() => partsOf(rows).flatMap<Item>((part) => [{ heading: part.heading }, ...part.rows]), [rows]);
   // Settings tells it, also after Android closed the app. It is no harm when this fails.
   useEffect(() => { saveProgress(app.db, data, library, review.answers).catch(() => {}); }, [app.db, data, library, review.answers]);
@@ -136,7 +138,7 @@ function Reviewing({ review, library, here, problem }: { review: Review; library
       <Toast message={message} onDone={() => setMessage(null)} />
       <ReviewSheet
         row={rows.find(({ id }) => id === chosen) ?? null} found={found?.of === chosen ? found.one : null}
-        blocked={unitMissing(answers, data)} stays={stays} library={library} open={isOpen && !isImporting} onClose={close}
+        blocked={unitMissing(answers, data)} stays={stays} library={library} gyms={gyms} open={isOpen && !isImporting} onClose={close}
         onAnswer={(change) => answer(app, change)}
         onImport={async (row) => setMessage({ text: importedText(row, await runOne(app, row)), icon: 'tick' })}
         onTakeBack={async (row) => {

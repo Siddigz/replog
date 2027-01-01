@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WEIGHTS } from '../data/fitnotes';
 import type { Found } from '../data/fitnotes';
-import { answersFrom, removalText, searchLibrary } from '../view/review';
+import { placesFor } from '../view/gyms';
+import type { Gym } from '../view/gyms';
+import { answersFrom, removalText, searchLibrary, toggleGym } from '../view/review';
 import type { Answers, LibraryExercise, Reviewed } from '../view/review';
 import { Button } from './Button';
 import { Choices } from './Choices';
 import { ExerciseRow } from './ExerciseRow';
+import { GymChoices } from './GymChoices';
 import { NewExerciseSheet } from './NewExerciseSheet';
 import { useOnce } from './once';
 import { Search } from './Search';
@@ -23,6 +26,7 @@ interface ReviewSheetProps {
   /** What to say when it cannot be taken back after, or null. */
   stays: string | null;
   library: LibraryExercise[];
+  gyms: Gym[];
   open: boolean;
   onClose(): void;
   onAnswer(change: (answers: Answers) => Answers): void;
@@ -37,7 +41,7 @@ const SHOWN = 20;
 export const SENT = 'It can be in your online backup already, so it can’t be taken back any more.';
 
 /** What an exercise of the file becomes, with importing it and taking it back. */
-export function ReviewSheet({ row: now, found, blocked, stays, library, open, onClose, onAnswer, onImport, onTakeBack }: ReviewSheetProps) {
+export function ReviewSheet({ row: now, found, blocked, stays, library, gyms, open, onClose, onAnswer, onImport, onTakeBack }: ReviewSheetProps) {
   // It stays as it was while the sheet closes.
   const held = useRef(now);
   if (open) held.current = now;
@@ -100,7 +104,17 @@ export function ReviewSheet({ row: now, found, blocked, stays, library, open, on
             {canImport && row.help && <Text colour="gold">{row.help}</Text>}
             {row.notKept && <Text colour="gold">{row.notKept}</Text>}
             {sameAs.length > 0 && <Text colour="quiet">{`One history with ${sameAs.join(', ')} in your file`}</Text>}
-            {canChoose && becomes?.to !== 'skip' && (
+            {canChoose && row.gyms && (
+              <View>
+                <Text size={15} colour="quiet" style={styles.label}>Which gyms is it at?</Text>
+                <GymChoices
+                  gyms={placesFor(gyms)} chosen={row.gyms}
+                  onPress={(gymId) => { if (!isBusy()) onAnswer((answers) => toggleGym(answers, row, gymId)); }}
+                />
+                <Text size={15} colour="quiet" style={styles.unsure}>Not sure? Choose none. RepLog asks after your first set.</Text>
+              </View>
+            )}
+            {canChoose && !row.gyms && becomes?.to !== 'skip' && (
               <View>
                 <Text size={15} colour="quiet" style={styles.label}>Done at</Text>
                 <Choices
@@ -145,4 +159,5 @@ export function ReviewSheet({ row: now, found, blocked, stays, library, open, on
 const styles = StyleSheet.create({
   parts: { gap: 10 },
   label: { marginTop: 6, marginBottom: 8 },
+  unsure: { marginTop: 8 },
 });

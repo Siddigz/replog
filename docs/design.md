@@ -110,6 +110,8 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | What a gym has | Built from what is logged, plus a list to tick | Logging only: a machine never used there would never be suggested |
 | Same name at two gyms | Two machines unless said otherwise | Assuming one: mixed numbers are hard to separate |
 | Taking a machine out of a gym | Its history is kept, and ticking it again brings it back | Deleting it: a slip would cost the history |
+| At which gyms an exercise is | A switch for each in its settings, for a machine about that machine. With more than four, one row that opens them. Switching one on never asks whether it is the same machine | Only "Not at this gym": a machine could be put at another gym only from there |
+| Switching off the gym where you are | Goes back to the workout, with Undo. The sets of today stay | Staying on the exercise: it would ask at once which machine this is |
 | Adding a machine with a name that is taken | Asks whether it is the same one | Refusing it: two gyms, or one, can have two of a kind |
 | Two machines with one name at one gym | A new one gets a name of its own, with a free one filled in. Where names are still equal, the lists add what was done last | Leaving them equal: sets would go to the wrong one |
 | Reading a label | An open-source reader inside the app, as a trial | Google's ML Kit: reports usage to Google, and part of that cannot be switched off. Tesseract: more mistakes on photos |
@@ -121,7 +123,8 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Changing an exercise's name | Any exercise. One that came with RepLog is still found by RepLog's name, an import goes by that name, and an empty name brings it back | Only for those added in the app: the owner's own words would not fit. A name beside the first one: a change of the tables for little |
 | Changing an exercise's muscles | Only for exercises added in the app | The library's too: its pictures and suggestions go by them |
 | Corrections of the bundled exercises | Reach an exercise that was never changed on the phone. One that was stays as it is | Always: they would undo the owner's changes. Column by column: more to keep for something rare |
-| Imported machines | Asked about after the first set at a gym is saved | Asked before: a question in the way of logging |
+| Imported machines | The import asks at which gyms each is, with nothing chosen. Not sure is fine: then RepLog asks after the first set at a gym is saved | One gym for the whole file: machines differ. Filling in a likely gym, or Home from the category in the file: it would look like an answer. Asked before the first set: a question in the way of logging |
+| Places said while importing | Dated from 500, which nothing else uses, so that they go when the import is taken back. What a set or a switch put there stays | A list of them beside the rows: lost after a restore. A new column: a change of the tables for little |
 | Double tap on Log set | Saves one set | Two sets, one to delete: easy to miss between sets |
 | Weight and reps | Always at the same place, right above Log set; only the sets above them scroll | Scrolling with the rest: after many sets they would be out of sight |
 | Weight of a machine without plates | When older sets did not include it, it is added to those sets once, with Undo | Adding it each time they are read: it went wrong when machines were joined or a workout moved, and was missing from exports |
@@ -161,7 +164,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Files of Strong and Hevy | Read into the same form as a FitNotes backup, with ids made from the start of the workout, the exercise and the number of the set | An import for each app: three sets of rules. Random ids: a later file would bring every set again |
 | A CSV file whose workouts all began at another time than here | Refused when most of the days here that it spans fit only with the clock moved, with how to take it in: neither app says in which time zone it writes the start. A trip whose moved starts fall on other real workouts is not noticed, and removing the import is the way back | Taking it: every set would come in twice after a trip. Moving it back by a guess. Refusing for one workout that fits: a corrected start would block every later file |
 | What a CSV file leaves unclear | Asked, named as left out, or the file is refused | A guess: pounds taken for kilograms would spoil every suggestion |
-| What an import lacks, such as the gym and the time | Left empty | A likely one: it would look like something that was recorded |
+| What an import lacks, such as the gym and the time of a workout | Left empty, also when the gyms of a machine are known | A likely one: it would look like something that was recorded |
 | Taking an import back | Its rows are deleted for good, told by their ids, and only before the online backup is turned on | Marking them deleted: the marks would get in the way of importing again, or of a restore. Keeping what was changed since: an empty weight entered once would keep half of it |
 | Deleted here, still in a restored file | Stays deleted, and the app says how many | Bringing it back: a restore would undo what was deleted on purpose |
 | Asking about a new gym | Only when the location is surely at none of the others, and never again after a no | Asking at any place without a gym near: a poor reading at a known gym would ask too |
