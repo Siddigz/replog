@@ -9,7 +9,7 @@ import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
 import type { HiddenRow, Store } from '../data/store';
 import { searchKey } from './find';
-import { listGyms } from './gyms';
+import { listGyms, placesFor } from './gyms';
 import {
   answerSame, apartText, askAbout, askSame, differentAt, differentId, isOld, placeAt, sameNames, settingsOf,
 } from './machines';
@@ -130,7 +130,7 @@ export async function readGym(
       const isInFile = !matches(title) && !isNamed;
       if (isInFile && !matches(names.get(id)!.inFile ?? null)) continue;
       if (isInFile) byFile.add(id);
-      const elsewhere = gyms.filter((other) => other.id !== gymId && at.get(other.id)?.has(id)).map((other) => other.name);
+      const elsewhere = placesFor(gyms).filter((other) => other.id !== gymId && at.get(other.id)?.has(id)).map((other) => other.name);
       yours.push(row(id, {
         on: here.has(id) && isShown.has(exerciseId), elsewhere, isOld: isOld({ id }) && elsewhere.length === 0,
         ...(title !== null && { title, ...(plain(title) !== plain(name) && { type: name }) }),

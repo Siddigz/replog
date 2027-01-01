@@ -26,6 +26,9 @@ export async function listGyms(store: Store): Promise<Gym[]> {
 
 export const withoutHome = (gyms: Gym[]): Gym[] => gyms.filter(({ id }) => !isHome(id));
 
+/** The gyms and Home, also before that was ever chosen. Nothing without any of them. */
+export const placesFor = (gyms: Gym[]): Gym[] => (gyms.length === 0 ? [] : [...withoutHome(gyms), HOME]);
+
 const GYM_WORDS = {
   notHere: 'Not at this gym',
   /** The title of its page, instead of its name. */

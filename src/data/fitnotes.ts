@@ -11,7 +11,7 @@ import { convert, roundToStep } from '../core/units';
 import { insertRows } from './bulk';
 import type { Db } from './db';
 import { machineGroups } from './machines';
-import { BEFORE_IMPORT, FIRST_BY_HAND, createStore, usesMachines } from './store';
+import { BEFORE_IMPORT, FIRST_BY_HAND, FIRST_PLACED, IS_PLACED, createStore, usesMachines } from './store';
 import { NOT_KNOWN, checkRows } from './transfer';
 import { MAX_TEXT, columnsOf, pairId } from './values';
 
@@ -316,6 +316,11 @@ export interface ImportMore {
    * done at a gym becomes the same, now or in an earlier import.
    */
   home?: Set<number>;
+  /**
+   * The ids of the gyms, or Home, that the owner said each machine is at. Those that are only at Home are in `home` too. It
+   * counts when the machine gets its first sets.
+   */
+  at?: Map<number, string[]>;
   /** Gets how much is done, up to 1. */
   onShare?(share: number): void;
 }
@@ -342,7 +347,7 @@ const PART = 500;
 
 export async function importFitnotes(
   target: Db, data: FitnotesData, choices: Map<number, string | 'new' | 'skip'>, timeZone: string,
-  { own, home, onShare }: ImportMore = {},
+  { own, home, at, onShare }: ImportMore = {},
 ): Promise<ImportResult> {
   const app = idStart(data);
   return target.transaction(async (tx) => {
@@ -536,7 +541,19 @@ export async function importFitnotes(
       }
     }
     const atGym = new Set(rows.sets.filter(({ id }) => !home?.has(inFile.get(id)!.exerciseId)).map((row) => String(row.exercise_id)));
-    await listAtHome(tx, data, home ?? new Set(), new Set([...choices].map(([id, choice]) => (choice === 'new' ? `fn-ex-${app}${id}` : choice))), atGym);
+    const had = new Set(oldSets.filter(isImported).map((set) => set.machine_id));
+    const placedHome = new Set<string>();
+    for (const [fitnotesId, machineId] of machines) {
+      if (machineId === null || had.has(machineId)) continue;
+      const choice = choices.get(fitnotesId)!;
+      const exerciseId = choice === 'new' ? `fn-ex-${app}${fitnotesId}` : choice;
+      for (const gymId of at?.get(fitnotesId) ?? []) {
+        await place(tx, 'machine_gyms', { machine_id: machineId, gym_id: gymId });
+        if (gymId === HOME.id) placedHome.add(exerciseId);
+        else await place(tx, 'exercise_gyms', { exercise_id: exerciseId, gym_id: gymId });
+      }
+    }
+    await listAtHome(tx, data, home ?? new Set(), new Set([...choices].map(([id, choice]) => (choice === 'new' ? `fn-ex-${app}${id}` : choice))), atGym, placedHome);
     if (all === 0) onShare?.(1);
     return { ...counts, workouts: rows.workouts.length, sets: rows.sets.length, bodyWeights: rows.body_weights.length };
   });
@@ -699,14 +716,54 @@ function partOf(of: PartOfFile | undefined): Part {
   return { sets: like(`fn-set-${mine}`), bodyWeights: data.from ? NONE : like('fn-bw-*'), made: [mine] };
 }
 
+const storeAt = (tx: Db, time: number) => createStore(tx, { now: () => time, newId: () => { throw new Error('An imported row has no id'); } });
+
+/** Puts a machine or an exercise where the owner said it is, also where it was taken out before. */
+async function place(tx: Db, table: 'machine_gyms' | 'exercise_gyms', link: Record<string, string>): Promise<void> {
+  const id = pairId(table, link)!;
+  const [held] = await tx.all<{ deleted: number; available?: number }>(`SELECT * FROM ${table} WHERE id = ?`, [id]);
+  if (held?.deleted === 0 && held.available !== 0) return;
+  // Dated as from the import, or it would stay when that is taken back. Once it is sent, it cannot be.
+  if (held && !await isSent(tx)) await tx.run(`DELETE FROM ${table} WHERE id = ?`, [id]);
+  await storeAt(tx, FIRST_PLACED).put(table, { ...link, ...(table === 'exercise_gyms' && { available: 1 }) });
+}
+
+/** A set logged there by hand, or a machine there, keeps the exercise of a row of `exercise_gyms` at its gym. */
+const IS_USED = `(EXISTS (SELECT 1 FROM sets s JOIN workouts w ON w.id = s.workout_id
+    WHERE s.exercise_id = exercise_gyms.exercise_id AND s.id NOT GLOB 'fn-set-*' AND s.deleted = 0 AND w.gym_id = exercise_gyms.gym_id AND w.deleted = 0)
+  OR EXISTS (SELECT 1 FROM machine_gyms l JOIN machines m ON m.id = l.machine_id
+    WHERE m.exercise_id = exercise_gyms.exercise_id AND l.gym_id = exercise_gyms.gym_id AND l.deleted = 0 AND m.deleted = 0))`;
+/** A machine that an import put at the gym of a row of `exercise_gyms`. */
+const HAS_PLACED = `EXISTS (SELECT 1 FROM (SELECT machine_id, gym_id FROM machine_gyms WHERE deleted = 0 AND ${IS_PLACED}) l
+  JOIN machines m ON m.id = l.machine_id WHERE m.exercise_id = exercise_gyms.exercise_id AND l.gym_id = exercise_gyms.gym_id AND m.deleted = 0)`;
+
 /**
- * Puts those of the given exercises that were only done at home on the list of Home, by the imported sets that are there.
- * `atGym` are those that now got something done at a gym: they are taken off, when an import put them there. What was put there or taken off it by
- * hand stays as it is. What a set logged there had put on it gets an even number, by which `listAt` tells that it is from an
- * import.
+ * Takes the machines of an import that stay out of the gyms they were put at, and then the exercises without such a machine.
+ * What something else needs there stays, and is no longer from an import. For exercises at Home, `listAtHome` does it.
  */
-async function listAtHome(tx: Db, data: FitnotesData, home: Set<number>, exerciseIds: Set<string>, atGym = new Set<string>()): Promise<void> {
-  const store = createStore(tx, { now: () => 0, newId: () => { throw new Error('An imported row has no id'); } });
+async function takePlacesBack(tx: Db, made: string[]): Promise<void> {
+  if (made.length === 0) return;
+  const mine = `deleted = 0 AND ${IS_PLACED} AND (${made.map((end) => `machine_id GLOB 'fn-m-${end}'`).join(' OR ')})`;
+  const isLogged = `EXISTS (SELECT 1 FROM sets s JOIN workouts w ON w.id = s.workout_id
+    WHERE s.machine_id = machine_gyms.machine_id AND s.deleted = 0 AND w.gym_id = machine_gyms.gym_id AND w.deleted = 0)`;
+  await tx.run(`DELETE FROM machine_gyms WHERE ${mine} AND NOT ${isLogged}`);
+  await tx.run(`UPDATE machine_gyms SET updated_at = updated_at + 1, dirty = 1 WHERE ${mine}`);
+  const over = `gym_id <> '${HOME.id}' AND deleted = 0 AND available = 1 AND ${IS_PLACED} AND NOT ${HAS_PLACED}`;
+  await tx.run(`DELETE FROM exercise_gyms WHERE ${over} AND NOT ${IS_USED}`);
+  await tx.run(`UPDATE exercise_gyms SET updated_at = updated_at + 1, dirty = 1 WHERE ${over}`);
+}
+
+/**
+ * Puts those of the given exercises that were only done at home on the list of Home, by the imported sets that are there, and
+ * those with a machine that is at Home among other places, dated as `place` does. `atGym` are those that now got something
+ * done at a gym: they are taken off, when an import put them there. What was put there or taken off it by hand stays as it
+ * is, unless a machine was now said to be there: then it is in `placed`. What a set logged there had put on it gets an even
+ * number, by which `listAt` tells that it is from an import.
+ */
+async function listAtHome(
+  tx: Db, data: FitnotesData, home: Set<number>, exerciseIds: Set<string>, atGym = new Set<string>(), placed = new Set<string>(),
+): Promise<void> {
+  const store = storeAt(tx, 0);
   const start = `fn-set-${idStart(data)}`;
   const exerciseOf = new Map(data.sets.map((set) => [`${start}${set.id}`, set.exerciseId]));
   const isOnlyHome = new Map<string, boolean>();
@@ -714,19 +771,42 @@ async function listAtHome(tx: Db, data: FitnotesData, home: Set<number>, exercis
     const from = exerciseOf.get(id);
     if (from !== undefined && exerciseIds.has(on)) isOnlyHome.set(on, (isOnlyHome.get(on) ?? true) && home.has(from));
   }
-  for (const [exerciseId, isHome] of isOnlyHome) {
+  const withMachine = new Set((await tx.all<{ id: string }>(
+    `SELECT m.exercise_id AS id FROM (SELECT machine_id FROM machine_gyms WHERE gym_id = ? AND deleted = 0 AND ${IS_PLACED}) l
+     JOIN machines m ON m.id = l.machine_id WHERE m.deleted = 0`, [HOME.id])).map(({ id }) => id));
+  for (const exerciseId of exerciseIds) {
     if (!await store.get('exercises', exerciseId)) continue;
     const link = { exercise_id: exerciseId, gym_id: HOME.id };
     const id = pairId('exercise_gyms', link)!;
-    const [present] = await tx.all<{ isOpen: number; isImported: number }>(
-      `SELECT (updated_at < ${FIRST_BY_HAND} AND (deleted = 1 OR (available = 1 AND updated_at % 2 = 1))) AS isOpen,
-         (updated_at < ${FIRST_BY_HAND} AND deleted = 0 AND available = 1 AND updated_at % 2 = 0) AS isImported FROM exercise_gyms WHERE id = ?`, [id]);
-    if (isHome && (!present || present.isOpen)) await store.put('exercise_gyms', { ...link, available: 1 });
-    if (!atGym.has(exerciseId) || !present?.isImported) continue;
-    const [{ isUsed }] = await tx.all<{ isUsed: number }>(
-      `SELECT EXISTS (SELECT 1 FROM sets s JOIN workouts w ON w.id = s.workout_id
-         WHERE s.exercise_id = ? AND s.id NOT GLOB 'fn-set-*' AND s.deleted = 0 AND w.gym_id = ? AND w.deleted = 0) AS isUsed`, [exerciseId, HOME.id]);
-    if (isUsed) await tx.run('UPDATE exercise_gyms SET updated_at = updated_at + 1, dirty = 1 WHERE id = ?', [id]);
+    const put = (time: number) => storeAt(tx, time).put('exercise_gyms', { ...link, available: 1 });
+    const wanted = isOnlyHome.get(exerciseId) ? 0 : withMachine.has(exerciseId) ? FIRST_PLACED : null;
+    const [present] = await tx.all<{ updated_at: number; isOn: number; isHidden: number; isUsed: number }>(
+      `SELECT updated_at, (deleted = 0 AND available = 1) AS isOn, (deleted = 0 AND available = 0) AS isHidden, ${IS_USED} AS isUsed FROM exercise_gyms WHERE id = ?`, [id]);
+    if (!present) {
+      if (wanted !== null) await put(wanted);
+      continue;
+    }
+    const { updated_at: time, isOn, isHidden, isUsed } = present;
+    if (time >= FIRST_BY_HAND || isHidden) {
+      if (!isOn && wanted !== null && placed.has(exerciseId)) {
+        if (!await isSent(tx)) await tx.run('DELETE FROM exercise_gyms WHERE id = ?', [id]);
+        await put(wanted);
+      }
+      continue;
+    }
+    if (!isOn || time % 2 === 1) {
+      // One that is there for a set is only dated anew when it is done nowhere else.
+      if (wanted !== null && (!isOn || wanted === 0)) await put(wanted);
+      continue;
+    }
+    const isPlaced = time >= FIRST_PLACED;
+    if (wanted === null ? !isPlaced && !atGym.has(exerciseId) : isPlaced === (wanted === FIRST_PLACED)) continue;
+    if (wanted !== null) {
+      // The online backup would keep the later date.
+      if (wanted === 0 && await isSent(tx)) continue;
+      if (wanted === 0) await tx.run('DELETE FROM exercise_gyms WHERE id = ?', [id]);
+      await put(wanted);
+    } else if (isUsed) await tx.run('UPDATE exercise_gyms SET updated_at = updated_at + 1, dirty = 1 WHERE id = ?', [id]);
     // The online backup would bring back a row that is gone for good.
     else if (await isSent(tx)) await store.remove('exercise_gyms', id);
     else await tx.run('DELETE FROM exercise_gyms WHERE id = ?', [id]);
@@ -861,7 +941,7 @@ export async function readHere(db: Db, data: FitnotesData): Promise<HereOf> {
  */
 export function removeFitnotes(db: Db, of?: PartOfFile): Promise<void> {
   const part = partOf(of);
-  const { sets, bodyWeights } = part;
+  const { sets, bodyWeights, made } = part;
   return db.transaction(async (tx) => {
     const [{ any }] = await tx.all<{ any: number }>(
       `SELECT EXISTS (SELECT 1 FROM sets WHERE id ${sets.are}) OR EXISTS (SELECT 1 FROM body_weights WHERE id ${bodyWeights.are}) AS "any"`, [...sets.params, ...bodyWeights.params]);
@@ -874,14 +954,23 @@ export function removeFitnotes(db: Db, of?: PartOfFile): Promise<void> {
     await tx.run(`DELETE FROM settings WHERE id GLOB 'includes-empty|fn-set-*' AND substr(id, ${'includes-empty|'.length + 1}) ${sets.are}`, sets.params);
     await tx.run(`DELETE FROM sets WHERE id ${sets.are}`, sets.params);
 
+    await tx.run('DELETE FROM workouts WHERE id IN (SELECT value FROM json_each(?))', [workouts]);
+    await tx.run('DELETE FROM exercises WHERE id IN (SELECT value FROM json_each(?))', [exercises]);
+    await tx.run('DELETE FROM exercise_gyms WHERE exercise_id IN (SELECT value FROM json_each(?))', [exercises]);
+    await tx.run('DELETE FROM machines WHERE id IN (SELECT value FROM json_each(?))', [machines]);
+    await tx.run('DELETE FROM machine_gyms WHERE machine_id IN (SELECT value FROM json_each(?))', [machines]);
+    // One of the owner's that was joined with such a machine stands for itself again.
+    await tx.run(
+      'UPDATE machines SET merged_into = NULL, updated_at = updated_at + 1, dirty = 1 WHERE merged_into IN (SELECT value FROM json_each(?))', [machines]);
+    await takePlacesBack(tx, made);
+
     const stillImported = new Set((await tx.all<{ id: string }>("SELECT DISTINCT exercise_id AS id FROM sets WHERE id GLOB 'fn-set-*'")).map(({ id }) => id));
     const over = JSON.stringify(touched.filter((id) => !stillImported.has(id)));
     await tx.run(
       `DELETE FROM exercise_gyms WHERE gym_id = ? AND exercise_id IN (SELECT value FROM json_each(?))
          AND (updated_at < ${FIRST_BY_HAND} OR deleted = 1 OR available = 0)
-         AND exercise_id NOT IN (SELECT s.exercise_id FROM sets s JOIN workouts w ON w.id = s.workout_id WHERE s.deleted = 0 AND w.gym_id = ? AND w.deleted = 0)`,
-      [HOME.id, over, HOME.id]);
-    // What stays for a set logged at Home is no longer from an import.
+         AND NOT ${IS_USED}`, [HOME.id, over]);
+    // What stays for a set logged at Home, or a machine there, is no longer from an import.
     await tx.run(
       `UPDATE exercise_gyms SET updated_at = updated_at + 1, dirty = 1
        WHERE gym_id = ? AND deleted = 0 AND available = 1 AND updated_at < ${FIRST_BY_HAND} AND updated_at % 2 = 0
@@ -893,14 +982,6 @@ export function removeFitnotes(db: Db, of?: PartOfFile): Promise<void> {
     await tx.run(
       `UPDATE body_weights SET id = 'bw-' || lower(hex(randomblob(16))) WHERE id ${bodyWeights.are} AND deleted = 0 AND updated_at >= ${FIRST_BY_HAND}`, bodyWeights.params);
     await tx.run(`DELETE FROM body_weights WHERE id ${bodyWeights.are}`, bodyWeights.params);
-    await tx.run('DELETE FROM workouts WHERE id IN (SELECT value FROM json_each(?))', [workouts]);
-    await tx.run('DELETE FROM exercises WHERE id IN (SELECT value FROM json_each(?))', [exercises]);
-    await tx.run('DELETE FROM exercise_gyms WHERE exercise_id IN (SELECT value FROM json_each(?))', [exercises]);
-    await tx.run('DELETE FROM machines WHERE id IN (SELECT value FROM json_each(?))', [machines]);
-    await tx.run('DELETE FROM machine_gyms WHERE machine_id IN (SELECT value FROM json_each(?))', [machines]);
-    // One of the owner's that was joined with such a machine stands for itself again.
-    await tx.run(
-      'UPDATE machines SET merged_into = NULL, updated_at = updated_at + 1, dirty = 1 WHERE merged_into IN (SELECT value FROM json_each(?))', [machines]);
   });
 }
 

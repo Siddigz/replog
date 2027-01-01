@@ -1,6 +1,7 @@
 // Looking through the exercises of a file of another app, and importing them one at a time or all that are left. Which of
 // them are imported is read from the rows themselves, and those say then what an exercise became.
 import { canHaveHelp } from '../core/help';
+import { HOME, isHome } from '../core/home';
 import { likeness, words } from '../core/likeness';
 import { bothNames, byName } from '../core/names';
 import type { Kind, LocalDate, Measure, Unit } from '../core/types';
@@ -11,7 +12,9 @@ import { usesMachines } from '../data/store';
 import { checkClock, inUnit } from '../data/workoutCsv';
 import type { Store } from '../data/store';
 import { searchKey } from './find';
-import { capital, dateText, kindText } from './names';
+import { placesFor } from './gyms';
+import type { Gym } from './gyms';
+import { capital, dateText, kindText, listText } from './names';
 import { Refused } from './refused';
 
 /** An exercise that RepLog has, of the library or added by the owner. */
@@ -23,6 +26,8 @@ export type Becomes = { to: 'library'; exerciseId: string } | { to: 'own' } & Ow
 export interface Answers {
   becomes: Record<string, Becomes>;
   home: Record<string, boolean>;
+  /** The ids of the gyms, or Home, that a machine is at. Version 4 did not ask, so its answers lack this. */
+  gyms?: Record<string, string[]>;
   /** What the weights are in, for a file that does not say so. */
   unit?: Unit;
 }
@@ -53,7 +58,10 @@ export interface Reviewed {
   detail: string;
   /** Null when nothing like it was found. While it is open this is only a guess. */
   becomes: Becomes | null;
+  /** It was done at home and nowhere else. */
   home: boolean;
+  /** Where its machine is said to be, which can be nowhere. Null when that is not asked. */
+  gyms: string[] | null;
   /** Such as "Machine, gym". */
   text: string;
   /** Such as "2 sets without reps are not kept", or null. */
@@ -92,12 +100,22 @@ const stateOf = (here: Here | undefined): Reviewed['state'] => {
   return here.there > 0 ? 'imported' : 'nothing';
 };
 
-const isHome = (exercise: FitnotesExercise, answers: Answers): boolean => answers.home[keyOf(exercise)] ?? exercise.home ?? false;
-const homeOf = (data: FitnotesData, answers: Answers): Set<number> =>
-  new Set(data.exercises.filter((exercise) => isHome(exercise, answers)).map(({ id }) => id));
+/**
+ * Where the owner said that a machine is, without what was deleted since. Null for what is no machine, or without a gym to
+ * choose. The category of the file says nothing here, so that no place is ever filled in.
+ */
+function placesOf(key: string, answers: Answers, onMachine: boolean, gyms: Gym[]): string[] | null {
+  if (!onMachine || !gyms.some(({ id }) => !isHome(id))) return null;
+  const said = answers.gyms?.[key] ?? (answers.home[key] ? [HOME.id] : []);
+  return said.filter((id) => isHome(id) || gyms.some((gym) => gym.id === id));
+}
+const homeOf = (rows: Reviewed[]): Set<number> =>
+  new Set(rows.flatMap(({ id, home }) => (home && id !== WEIGHTS ? [id] : [])));
 
-/** The exercises. `here` is what was imported of them. */
-export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers: Answers, today: LocalDate, here?: HereOf): Reviewed[] {
+/** The exercises. `here` is what was imported of them, and `gyms` are those that are saved. */
+export function reviewOf(
+  data: FitnotesData, library: LibraryExercise[], answers: Answers, today: LocalDate, here?: HereOf, saved: Gym[] = [],
+): Reviewed[] {
   const byId = new Map(library.map((exercise) => [exercise.id, exercise]));
   const matches = new Map(matchExercises(data, library).map((match) => [match.fitnotesId, match]));
   const last = new Map<number, LocalDate>();
@@ -120,12 +138,13 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
     const isUnsure = !isOver && onNow === null && (!match.sure || isGone || state === 'some');
     const kind = becomes?.to === 'library' ? byId.get(becomes.exerciseId)!.kind : becomes?.to === 'own' ? becomes.kind : null;
     const onMachine = kind !== null && usesMachines(kind);
-    const home = isHome(exercise, answers);
+    const gyms = placesOf(key, answers, onMachine, saved);
+    const home = gyms ? gyms.length === 1 && isHome(gyms[0]) : answers.home[key] ?? exercise.home ?? false;
     const isOpen = isUnsure && (!said || isGone);
     const isHelp = becomes?.to === 'library' && canHaveHelp(becomes.exerciseId) && isAssisted(exercise.name) && weighted.has(exercise.id);
     return {
       id: exercise.id, key, state, last: own?.last ?? null, name: exercise.name, measure: exercise.measure, sets: exercise.sets, becomes,
-      sortName: guess?.to === 'library' ? byId.get(guess.exerciseId)!.name : exercise.name, home, isUnsure, isOpen, onMachine, kind,
+      sortName: guess?.to === 'library' ? byId.get(guess.exerciseId)!.name : exercise.name, home, gyms, isUnsure, isOpen, onMachine, kind,
       hasSets: exercise.sets > (exercise.notKept?.sets ?? 0), notKept: exercise.notKept ? notKeptText(exercise.notKept, exercise.measure) : null,
       help: isHelp ? 'Its weights are imported as help, not as added weight' : null,
       detail: `${setsText(exercise.sets)}${state === 'some' ? `, ${own!.fresh.toLocaleString('en-US')} of them new` : ''}, last on ${dateText(last.get(exercise.id)!, today)}`,
@@ -141,7 +160,9 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
     const called = becomes.to === 'library' ? byId.get(becomes.exerciseId)!.name : becomes.name;
     const kindWord = onMachine ? kindText(kind!).toLowerCase() : '';
     const isAtHome = row.home && !(becomes.to === 'library' && atGym.has(becomes.exerciseId));
-    const place = [...(called.toLowerCase().includes(kindWord) ? [] : [kindWord]), isAtHome ? 'home' : 'gym'];
+    // Once it is imported, its settings say where it is.
+    const at = row.gyms === null ? [isAtHome ? 'home' : 'gym'] : isLeft(row) && row.gyms.length > 0 ? [`at ${listText(placesFor(saved).filter(({ id }) => row.gyms!.includes(id)).map(({ name }) => name))}`] : [];
+    const place = [...(called.toLowerCase().includes(kindWord) ? [] : [kindWord]), ...at];
     return {
       ...row, called, title: `${isOpen ? 'Maybe ' : ''}${called}`, text: capital([...(becomes.to === 'own' ? ['your own'] : []), ...place].join(', ')),
       detail: called === row.name ? row.detail : `${row.name} in your file, ${row.detail}`,
@@ -158,6 +179,8 @@ export function reviewOf(data: FitnotesData, library: LibraryExercise[], answers
   return rows.map((row) => ({ ...row, sameAs: (same.get(sharedBy(row) ?? '') ?? []).filter((name) => name !== row.name) }));
 }
 
+const savedGyms = (db: Db): Promise<Gym[]> => db.all('SELECT id, name FROM gyms WHERE deleted = 0');
+
 /** The body weights of the file, like an exercise, or null when it has none that can be imported. */
 function weightsOf({ bodyWeights }: FitnotesData, today: LocalDate, { weights }: HereOf): Reviewed | null {
   const state = stateOf(weights);
@@ -167,14 +190,14 @@ function weightsOf({ bodyWeights }: FitnotesData, today: LocalDate, { weights }:
   return {
     id: WEIGHTS, key: WEIGHTS, state, last: weights.last, name, title: name, called: name, sortName: name, measure: 'reps', sets: 0,
     detail: `${bodyWeights.length.toLocaleString('en-US')} in your file${state === 'some' ? `, ${weights.fresh.toLocaleString('en-US')} of them new` : ''}, last on ${dateText(last, today)}`,
-    becomes: null, home: false, text: '', notKept: null, help: null, pictured: null, isUnsure: false, isOpen: false, onMachine: false, sameAs: [],
+    becomes: null, home: false, gyms: null, text: '', notKept: null, help: null, pictured: null, isUnsure: false, isOpen: false, onMachine: false, sameAs: [],
   };
 }
 
 /** All of a file: its exercises, and its body weights. */
-export function listOf(data: FitnotesData, library: LibraryExercise[], answers: Answers, today: LocalDate, here: HereOf): Reviewed[] {
+export function listOf(data: FitnotesData, library: LibraryExercise[], answers: Answers, today: LocalDate, here: HereOf, gyms: Gym[] = []): Reviewed[] {
   const weights = weightsOf(data, today, here);
-  return [...reviewOf(data, library, answers, today, here), ...(weights ? [weights] : [])];
+  return [...reviewOf(data, library, answers, today, here, gyms), ...(weights ? [weights] : [])];
 }
 
 /** Whether "Import the rest" brings it, once it is answered. */
@@ -203,11 +226,18 @@ export function partsOf(rows: Reviewed[]): { heading: string; rows: Reviewed[] }
   ].filter((part) => part.rows.length > 0);
 }
 
-export const answersFrom = (answers: Answers, { key }: Reviewed, { becomes, home }: { becomes?: Becomes | null; home?: boolean }): Answers => ({
+export const answersFrom = (answers: Answers, { key }: Reviewed, { becomes, home, gyms }: { becomes?: Becomes | null; home?: boolean; gyms?: string[] }): Answers => ({
   ...answers,
   ...(becomes && { becomes: { ...answers.becomes, [key]: becomes } }),
   ...(home !== undefined && { home: { ...answers.home, [key]: home } }),
+  ...(gyms && { gyms: { ...answers.gyms, [key]: gyms } }),
 });
+
+/** Chooses a place where a machine is, or takes the choice back. Two quick taps both count. */
+export function toggleGym(answers: Answers, row: Reviewed, gymId: string): Answers {
+  const now = answers.gyms?.[row.key] ?? row.gyms ?? [];
+  return answersFrom(answers, row, { gyms: now.includes(gymId) ? now.filter((id) => id !== gymId) : [...now, gymId] });
+}
 
 /** The guess is right. */
 export const answerRight = (answers: Answers, row: Reviewed): Answers => answersFrom(answers, row, { becomes: row.becomes });
@@ -238,7 +268,7 @@ async function bring(
 ): Promise<ImportResult> {
   const here = await readHere(db, data);
   const answers = withUnit(said, data, here);
-  const rows = reviewOf(data, library, answers, '', here);
+  const rows = reviewOf(data, library, answers, '', here, await savedGyms(db));
   const isAsked = (id: Reviewed['id']): boolean => only === null || only === id;
   const isUnanswered = only !== null && rows.some(({ id, becomes }) => id === only && (becomes === null || becomes.to === 'skip'));
   const blocked = only === null ? blockedBy(rows, answers, data) : unitMissing(answers, data) ?? (isUnanswered ? 'Choose an exercise for it first' : null);
@@ -254,9 +284,10 @@ async function bring(
     if (becomes?.to === 'own') own.set(id, becomes);
     choices.set(id, !isAsked(id) || !becomes || becomes.to === 'skip' ? 'skip' : becomes.to === 'library' ? becomes.exerciseId : 'new');
   }
+  const at = new Map(rows.flatMap(({ id, gyms }) => (gyms && id !== WEIGHTS ? [[id, gyms] as const] : [])));
   const file = data.asksUnit ? inUnit(data, answers.unit!) : data;
   return importFitnotes(
-    db, isAsked(WEIGHTS) ? file : { ...file, bodyWeights: [] }, choices, timeZone, { own, home: homeOf(data, answers), onShare });
+    db, isAsked(WEIGHTS) ? file : { ...file, bodyWeights: [] }, choices, timeZone, { own, home: homeOf(rows), at, onShare });
 }
 
 /** Imports all that are left. */
@@ -279,13 +310,16 @@ export async function importOne(
 export const importedText = ({ called, id }: Pick<Reviewed, 'called' | 'id'>, { sets, bodyWeights }: Imported): string =>
   (id === WEIGHTS ? `${count(bodyWeights, 'body weight')} imported` : `${called}: ${setsText(sets)} imported`);
 
-export const takeBack = (db: Db, data: FitnotesData, answers: Answers, id: Reviewed['id']): Promise<void> =>
-  removeFitnotes(db, { data, only: id, home: homeOf(data, answers) });
+export async function takeBack(db: Db, data: FitnotesData, answers: Answers, id: Reviewed['id']): Promise<void> {
+  const library = await db.all<LibraryExercise>('SELECT id, name, kind, measure, common FROM exercises WHERE deleted = 0 ORDER BY rowid');
+  const rows = reviewOf(data, library, answers, '', await readHere(db, data), await savedGyms(db));
+  await removeFitnotes(db, { data, only: id, home: homeOf(rows) });
+}
 
 /** For one that was taken back, so that it is answered anew. */
 export function withoutAnswer(answers: Answers, { key }: Pick<Reviewed, 'key'>): Answers {
   const without = <T>(of: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(of).filter(([one]) => one !== key));
-  return { ...answers, becomes: without(answers.becomes), home: without(answers.home) };
+  return { ...answers, becomes: without(answers.becomes), home: without(answers.home), ...(answers.gyms && { gyms: without(answers.gyms) }) };
 }
 
 /** Every set of the file is in one of the numbers. */
@@ -337,10 +371,10 @@ export async function readAnswers(db: Db, data: FitnotesData): Promise<Answers> 
   if (!row) return nothingYet;
   try {
     // Version 3 also kept whether the others were looked through, which nothing asks any more.
-    const { becomes, home, unit } = JSON.parse(row.value) as Answers;
+    const { becomes, home, gyms, unit } = JSON.parse(row.value) as Answers;
     const keys = new Set(data.exercises.map(keyOf));
     const own = <T>(of: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(of).filter(([key]) => keys.has(key)));
-    return { becomes: own(becomes), home: own(home), ...(unit && { unit }) };
+    return { becomes: own(becomes), home: own(home), ...(gyms && { gyms: own(gyms) }), ...(unit && { unit }) };
   } catch {
     return nothingYet;
   }
@@ -362,8 +396,8 @@ export const startOverText = (found: Found | null): string =>
   `This forgets your answers. ${found ? removalText(found) : 'Nothing is imported yet, so nothing else changes.'}`;
 
 /** Whether anything was answered or imported, so that there is something to start over. */
-export const hasBegun = (rows: Reviewed[], { becomes, home, unit }: Answers): boolean =>
-  unit !== undefined || Object.keys(becomes).length + Object.keys(home).length > 0 || rows.some(({ state }) => state === 'imported' || state === 'some');
+export const hasBegun = (rows: Reviewed[], { becomes, home, gyms = {}, unit }: Answers): boolean =>
+  unit !== undefined || [becomes, home, gyms].some((of) => Object.keys(of).length > 0) || rows.some(({ state }) => state === 'imported' || state === 'some');
 
 /** Once something was begun. Writes only what is new, since every write makes the screens read again. */
 export async function saveProgress(db: Db, data: FitnotesData, library: LibraryExercise[], answers: Answers): Promise<void> {

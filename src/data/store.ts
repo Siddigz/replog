@@ -1,4 +1,4 @@
-import { gymName, isHome } from '../core/home';
+import { HOME, gymName, isHome } from '../core/home';
 import { byName } from '../core/names';
 import type { Candidate, DoneExercise } from '../core/next';
 import { shareMuscle } from '../core/suggest';
@@ -116,9 +116,10 @@ export interface Store extends Past {
   machineNames(): Promise<Map<string, MachineName>>;                                       // by id, also of deleted ones
   availableAt(gymId: string | null): Promise<Candidate[]>;                                 // without a gym, what is everywhere; at Home, only what was added
   /**
-   * What the owner decided about a place, by the ids of the exercises: those they put on its list by hand, those they
+   * What the owner decided about a place, by the ids of the exercises: those they put on its list by hand or while importing, those they
    * marked as not there, and those they made, which are the same everywhere. What logging a set put there is in none.
-   * For Home, `added` has everything on the list, and `imported` what an import put there and nobody changed since.
+   * For Home, `added` has everything on the list, and `imported` what an import put there as only done at home and nobody
+   * changed since.
    */
   listAt(gymId: string | null): Promise<{ added: Set<string>; hidden: Set<string>; made: Set<string>; imported: Set<string> }>;
   /**
@@ -178,6 +179,13 @@ interface SetRow {
 
 /** What a set adds to a gym is dated 0, and a little later each time it changes. Any real time is after this. */
 export const FIRST_BY_HAND = 1000;
+
+/**
+ * Where the owner said a machine is when it was imported is dated from here, so that it can be taken back with the import. An
+ * even number tells that nothing else needs it there. What a set adds never gets this far.
+ */
+export const FIRST_PLACED = 500;
+export const IS_PLACED = `updated_at >= ${FIRST_PLACED} AND updated_at < ${FIRST_BY_HAND} AND updated_at % 2 = 0`;
 
 /** Whether a machine was made by using one that nobody had chosen or added. */
 export const isMadeByUse = (machineId: string): boolean => machineId.startsWith('um|');
@@ -689,8 +697,9 @@ function createSteps(db: Db, deps: Deps): Steps {
 
     async machineNames() {
       const links = await db.all<{ machine_id: string; id: string; name: string }>(
-        `SELECT l.machine_id, g.id, g.name FROM machine_gyms l JOIN gyms g ON g.id = l.gym_id
-         WHERE l.deleted = 0 AND g.deleted = 0 ORDER BY g.rowid`);
+        // A machine can be at Home before Home was ever chosen, which makes its row.
+        `SELECT l.machine_id, l.gym_id AS id, g.name FROM machine_gyms l LEFT JOIN gyms g ON g.id = l.gym_id
+         WHERE l.deleted = 0 AND (g.deleted = 0 OR l.gym_id = '${HOME.id}') ORDER BY g.id IS NULL, g.rowid`);
       const names = new Map<string, MachineName>();
       for (const { end, machines } of new Set((await machineGroups(db)).values())) {
         const ids = machines.map(({ id }) => id);
@@ -749,11 +758,11 @@ function createSteps(db: Db, deps: Deps): Steps {
       const links = await db.all<{ exercise_id: string; available: number; updated_at: number }>(
         'SELECT exercise_id, available, updated_at FROM exercise_gyms WHERE gym_id = ? AND deleted = 0', [gymId]);
       // Home has nothing by itself, so all that is there was put there.
-      const byHand = links.filter((link) => link.available === 1 && (isHome(gymId) || link.updated_at >= FIRST_BY_HAND));
+      const byHand = links.filter((link) => link.available === 1 && (isHome(gymId) || link.updated_at >= FIRST_PLACED));
       return {
         made: new Set(made.map(({ id }) => id)),
         added: new Set(byHand.map((link) => link.exercise_id)),
-        imported: new Set(links.filter((link) => link.available === 1 && link.updated_at < FIRST_BY_HAND && link.updated_at % 2 === 0).map((link) => link.exercise_id)),
+        imported: new Set(links.filter((link) => link.available === 1 && link.updated_at < FIRST_PLACED && link.updated_at % 2 === 0).map((link) => link.exercise_id)),
         hidden: new Set(links.filter((link) => link.available === 0).map((link) => link.exercise_id)),
       };
     },
