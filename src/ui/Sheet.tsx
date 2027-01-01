@@ -26,10 +26,12 @@ interface SheetProps {
   open: boolean; onClose(): void; children: ReactNode;
   /** Scrolls down when it becomes true, for when only the button at the end is left to press. */
   atEnd?: boolean;
+  /** Scrolls up when it becomes true, for when something at the top has to be seen. */
+  atStart?: boolean;
 }
 
 /** Comes up over a screen. It closes with X, the back button and a tap outside. */
-export function Sheet({ name, title, subtitle, onRename, open, onClose, children, atEnd = false }: SheetProps) {
+export function Sheet({ name, title, subtitle, onRename, open, onClose, children, atEnd = false, atStart = false }: SheetProps) {
   const { top, bottom } = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   const { buttons, space } = useNavigationBar();
@@ -52,6 +54,7 @@ export function Sheet({ name, title, subtitle, onRename, open, onClose, children
     const timer = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 300);
     return () => clearTimeout(timer);
   }, [atEnd]);
+  useEffect(() => { if (atStart) scroll.current?.scrollTo({ y: 0, animated: true }); }, [atStart]);
 
   useEffect(() => {
     if (!open) return;

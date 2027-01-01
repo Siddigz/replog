@@ -41,7 +41,7 @@ made up.
     <td valign="top">
       <img src="docs/images/progress.webp" width="270" alt="Charts of the progress on the bench press, the workouts each week and the usual days"><br>
       <b>Stats</b><br>
-      Progress on each exercise, workouts each week, usual days, body weight and every earlier workout.
+      Progress on each exercise, workouts each week, usual days, body weight, and a calendar of every workout.
     </td>
     <td valign="top">
       <img src="docs/images/rested.webp" width="270" alt="Arms opened from the days rested: biceps 2 days ago, triceps 4 days ago"><br>

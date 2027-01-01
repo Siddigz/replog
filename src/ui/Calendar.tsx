@@ -45,7 +45,7 @@ export function Calendar() {
     return (
       <Screen problem={readProblem(live)}>
         {header}
-        <Text colour="quiet">No earlier workouts yet. They show here once they have ended.</Text>
+        <Text colour="quiet">No workouts yet.</Text>
       </Screen>
     );
   }

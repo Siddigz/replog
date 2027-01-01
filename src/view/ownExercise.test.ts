@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { Muscle } from '../core/types';
 import { addExercise, readExerciseSettings } from './exerciseSettings';
 import { find } from './find';
 import { addGym } from './gyms';
 import { startWorkout } from './home';
-import { bringBackExercise, changeExercise, deleteExercise, saveNames } from './ownExercise';
+import { bringBackExercise, changeExercise, deleteExercise, greyName, namesToSave, saveNames } from './ownExercise';
 import { Refused } from './refused';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
@@ -99,5 +100,35 @@ describe('the names of a machine and its exercise', () => {
     expect(await save(null, { name: 'Press', machineName: '' })).toBeNull();
     const added = await save(null, { name: 'Press', machineName: 'Blue one' });
     expect(await names(added!)).toEqual(['Press', 'Blue one']);
+  });
+});
+
+describe('what the sheet with the names saves', () => {
+  const BENCH = 'Barbell_Bench_Press_-_Medium_Grip';
+  const start = { name: 'Flat bench', muscles: ['chest'] as Muscle[], machineName: 'Red one' };
+  const changes = (typed: Partial<typeof start>, id = 'mine', from = start) => namesToSave(id, from, { ...from, ...typed });
+
+  it('is nothing when nothing was changed, also with untidy spaces in what is stored', () => {
+    expect(changes({})).toBeNull();
+    const untidy = { ...start, name: 'Flat  bench ', machineName: ' Red  one' };
+    expect(changes({}, 'mine', untidy)).toBeNull();
+    expect(changes({ name: 'Flat bench', machineName: 'Red one ' }, 'mine', untidy)).toBeNull();
+  });
+
+  it('is only what was changed', () => {
+    expect(changes({ name: ' Press ' })).toEqual({ name: 'Press' });
+    expect(changes({ machineName: 'Blue  one' })).toEqual({ machineName: 'Blue one' });
+    expect(changes({ muscles: ['chest', 'triceps'] })).toEqual({ muscles: ['chest', 'triceps'] });
+  });
+
+  it('is what the grey name says for an emptied one', () => {
+    expect([greyName('mine', start.name), greyName(BENCH, start.name)]).toEqual(['Flat bench', 'Barbell Bench Press']);
+    expect(changes({ name: ' ' })).toBeNull();
+    expect(changes({ name: ' ' }, BENCH)).toEqual({ name: 'Barbell Bench Press' });
+    expect(changes({ machineName: '' })).toBeNull();
+  });
+
+  it('leaves the muscles when none is chosen', () => {
+    expect(changes({ name: 'Press', muscles: [] })).toEqual({ name: 'Press' });
   });
 });
