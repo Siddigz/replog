@@ -111,6 +111,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Same name at two gyms | Two machines unless said otherwise | Assuming one: mixed numbers are hard to separate |
 | Taking a machine out of a gym | Its history is kept, and ticking it again brings it back | Deleting it: a slip would cost the history |
 | At which gyms an exercise is | A switch for each in its settings, for a machine about that machine. With more than four, one row that opens them. Switching one on never asks whether it is the same machine | Only "Not at this gym": a machine could be put at another gym only from there |
+| The switches of an exercise whose imported machine is at no gym | Are about that machine, which is then the one to go on with | A new machine: the imported history would stay apart until the first set |
 | Switching off the gym where you are | Goes back to the workout, with Undo. The sets of today stay | Staying on the exercise: it would ask at once which machine this is |
 | Adding a machine with a name that is taken | Asks whether it is the same one | Refusing it: two gyms, or one, can have two of a kind |
 | Two machines with one name at one gym | A new one gets a name of its own, with a free one filled in. Where names are still equal, the lists add what was done last | Leaving them equal: sets would go to the wrong one |

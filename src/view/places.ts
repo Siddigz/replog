@@ -18,15 +18,30 @@ export interface Places {
   isAnywhere: boolean;
 }
 
-/** The machine, or null for an exercise without machines or one whose machine is not added yet. */
-async function readOf(store: Store, { exerciseId, machineId }: SettingsOf): Promise<{ onMachine: boolean; machineId: string | null }> {
+interface Which {
+  onMachine: boolean;
+  machineId: string | null;
+  /** It is imported and at no gym, or its exercise has several of those. */
+  isOld: boolean;
+}
+
+/**
+ * The machine, or null for an exercise without machines or one whose machine is not added yet. Before there is one here, it is
+ * about the imported one, when that is the only one without a gym.
+ */
+async function readOf(store: Store, { exerciseId, machineId, gymId }: SettingsOf): Promise<Which> {
   const exercise = await store.get<{ kind: Kind }>('exercises', exerciseId);
   if (!exercise) throw new Error('This exercise was deleted');
   const onMachine = usesMachines(exercise.kind);
-  if (!onMachine || machineId === null || machineId === UNNAMED) return { onMachine, machineId: null };
+  if (!onMachine || machineId === UNNAMED) return { onMachine, machineId: null, isOld: false };
+  if (machineId === null) {
+    const old = (await store.machinesAt(exerciseId, null)).filter(isOld);
+    const isNone = (await store.machinesAt(exerciseId, gymId)).length === 0;
+    return { onMachine, machineId: isNone && old.length === 1 ? old[0].id : null, isOld: isNone && old.length > 0 };
+  }
   const machine = (await store.machineNames()).get(machineId);
   if (!machine || machine.deleted) throw new Error('This machine was deleted');
-  return { onMachine, machineId: machine.id };
+  return { onMachine, machineId: machine.id, isOld: isOld(machine) };
 }
 
 /**
@@ -41,7 +56,7 @@ async function isOnList(store: Store, { exerciseId, machineId }: { exerciseId: s
 
 export async function readPlaces(store: Store, of: SettingsOf): Promise<Places> {
   const { exerciseId } = of;
-  const { onMachine, machineId } = await readOf(store, of);
+  const { onMachine, machineId, isOld: canBeAnywhere } = await readOf(store, of);
   const isOn = async (gymId: string): Promise<boolean> => {
     // One that is not added yet can only be here.
     if (onMachine && machineId === null && (gymId !== of.gymId || of.machineId === UNNAMED)) return false;
@@ -50,7 +65,7 @@ export async function readPlaces(store: Store, of: SettingsOf): Promise<Places> 
   };
   const gyms = placesFor(await listGyms(store));
   const all = await Promise.all(gyms.map(async ({ id, name }) => ({ id, name, on: await isOn(id) })));
-  if (machineId === null || !isOld({ id: machineId }) || all.some(({ on }) => on)) return { all, isAnywhere: false };
+  if (!canBeAnywhere || all.some(({ on }) => on)) return { all, isAnywhere: false };
   const lists = await Promise.all(gyms.map(async ({ id }) => ({ id, list: await store.listAt(id) })));
   return { all, isAnywhere: !lists.some(({ id, list }) => (isHome(id) ? list.imported : list.hidden).has(exerciseId)) };
 }

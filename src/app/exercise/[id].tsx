@@ -355,9 +355,10 @@ export default function ExerciseScreen() {
           }}
         />
       )}
+      {/* A switch in the settings can put the machine at another gym only. */}
       {same && (
         <SameMachineSheet
-          exerciseId={id} question={same} open failed={failed} onAnswer={answer}
+          exerciseId={id} question={same} open={sheet !== 'settings'} failed={failed} onAnswer={answer}
           onClose={() => { if (!isBusy()) router.back(); }}
         />
       )}

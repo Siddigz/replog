@@ -122,6 +122,22 @@ describe('an imported machine', () => {
     expect([await offered(a), await offered(b)]).toEqual([false, true]);
   });
 
+  it('is what the switches are about before there is a machine here, and then the one to go on with', async () => {
+    expect(await readPlaces(test.store, of(null))).toMatchObject({ isAnywhere: true });
+    expect(await turn(of(null), b, true)).toEqual({ machineId: 'fn-m-1', hidden: [] });
+    expect(await names(of('fn-m-1'))).toEqual(['Gym B']);
+    const workoutId = await startWorkout(test.store, NOW, ZONE);
+    expect((await readExercise(test.store, { ...of('fn-m-1'), workoutId }, NOW, ZONE))?.same).toMatchObject({ gym: 'Gym B' });
+  });
+
+  it('that is one of several is not chosen by itself', async () => {
+    await machine('fn-m-2', null, { model: 'Older Press' });
+    expect(await readPlaces(test.store, of(null))).toMatchObject({ isAnywhere: true });
+    expect(await turn(of(null), a, true)).toEqual({ machineId: null, hidden: [] });
+    expect(await names(of(null))).toEqual(['Gym A']);
+    expect((await test.store.machinesAt('press', null)).map(({ id }) => id)).toEqual(['fn-m-1', 'fn-m-2']);
+  });
+
   it('that version 4 put on the list of Home is on there, and can be switched off', async () => {
     await test.db.run("INSERT INTO exercise_gyms (id, updated_at, exercise_id, gym_id, available) VALUES ('eg|press|home', 0, 'press', 'home', 1)");
     expect([await names(of('fn-m-1')), await isAnywhere()]).toEqual([['Home'], false]);
