@@ -84,11 +84,12 @@ export function fileSetsOf(data: FitnotesData, id: Reviewed['id'], unit: Unit | 
 
   // One of 0 reps failed.
   const good = workouts.flatMap(([, sets]) => sets).filter(({ reps, seconds }) => (reps ?? seconds ?? 0) > 0);
-  const best = bestOf(good.filter(({ weight, seconds }) => weight !== null || seconds !== null));
+  const isWeighted = good.some(({ weight }) => weight !== null);
+  const best = bestOf(good.filter(({ weight, seconds }) => weight !== null || seconds !== null || (isHelp && isWeighted)));
   const last = bestOf(good.filter(({ date }) => date === good[0].date));
   const bestText = best && (best.seconds !== null
     ? `Longest: ${[inWords(best), ...(best.weight === null ? [] : [best.weight])].join(', ')}`
-    : `${isHelp ? 'Least help' : 'Heaviest'}: ${best.weight}, ${best.reps} ${best.reps === 1 ? 'rep' : 'reps'}`);
+    : `${isHelp ? 'Least help' : 'Heaviest'}: ${best.weight ?? 'no help'}, ${best.reps} ${best.reps === 1 ? 'rep' : 'reps'}`);
   const lastText = last && (last.weight === null ? inWords(last) : `${last.weight}${isHelp ? ' of help' : ''} for ${inShort(last)}`);
   return {
     best: bestText ?? null, rows, all: `See all ${rows.length.toLocaleString('en-US')} workouts`,

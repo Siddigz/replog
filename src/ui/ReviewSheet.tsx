@@ -109,6 +109,7 @@ export function ReviewSheet({ data, unit, today, row: now, found, blocked, stays
     still.hold();
     setStep(next);
   }
+  const back = () => goTo(isLarge ? large.from : 'main');
   const enlarge = (next: Large) => {
     setLarge(next);
     goTo('picture');
@@ -122,13 +123,13 @@ export function ReviewSheet({ data, unit, today, row: now, found, blocked, stays
     <>
       <Sheet
         name="review" title={isLarge ? large.name : row.title} subtitle={isLarge ? undefined : row.detail} open={open && step !== 'own'} onClose={close}
-        page={isLarge ? `picture of ${large.name}` : step}
+        onBack={step === 'main' ? undefined : back} page={isLarge ? `picture of ${large.name}` : step}
         rows={step === 'sets' ? {
           data: inFile.rows, keyExtractor: ({ key }) => key, initialNumToRender: FILLS, renderItem: ({ item, index }) => <InFile row={item} isFirst={index === 0} />,
         } : undefined}
         footer={(step === 'sets' || isLarge) && (
           <View style={styles.footer} {...still.catcher}>
-            <Button kind="other" text="Back" style={styles.half} onPress={() => goTo(isLarge ? large.from : 'main')} />
+            <Button kind="other" text="Back" style={styles.half} onPress={back} />
             {offered && <Button kind="main" text="Choose this" style={styles.half} onPress={() => choose({ becomes: { to: 'library', ...offered } })} />}
           </View>
         )}
@@ -145,7 +146,7 @@ export function ReviewSheet({ data, unit, today, row: now, found, blocked, stays
             ))}
             {results.length === 0 && <Text colour="quiet">Nothing found. Only exercises measured the same way are listed.</Text>}
             {results.length > SHOWN && <Text colour="quiet">Type a part of the name to see others.</Text>}
-            <Button kind="other" text="Back" onPress={() => goTo('main')} />
+            <Button kind="other" text="Back" onPress={back} />
           </View>
         ) : (
           <View style={styles.parts} {...still.catcher}>

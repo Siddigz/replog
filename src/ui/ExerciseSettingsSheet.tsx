@@ -171,7 +171,7 @@ export function ExerciseSettingsSheet(
 
   if (page === 'kind') {
     return (
-      <Sheet name="exercise kind" title="Kind of exercise" subtitle={title} open={open} onClose={onClose}>
+      <Sheet name="exercise kind" title="Kind of exercise" subtitle={title} open={open} onClose={onClose} onBack={() => setPage('all')}>
         <Choices
           options={KINDS} chosen={[shown.kind]}
           onChoose={(kind) => {
@@ -249,7 +249,7 @@ export function ExerciseSettingsSheet(
   };
   if (page === 'gyms') {
     return (
-      <Sheet name="exercise gyms" title="Gyms" subtitle={title} open={open} onClose={onClose}>
+      <Sheet name="exercise gyms" title="Gyms" subtitle={title} open={open} onClose={onClose} onBack={() => setPage('all')}>
         {failed}
         <GymSwitches places={places} onSwitch={switchAt} />
         <Button kind="other" text="Back" style={styles.back} onPress={() => setPage('all')} />

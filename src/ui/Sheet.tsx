@@ -24,6 +24,8 @@ interface SheetProps<Item> {
   /** Puts a pencil beside the title, which changes it. */
   onRename?(): void;
   open: boolean; onClose(): void; children?: ReactNode;
+  /** What the back button of the phone does instead of closing, on a page that came from another one. */
+  onBack?(): void;
   /** For one that shows several pages in turn. Each starts at its top, or where it was left while the sheet is open. */
   page?: string;
   /** In place of the children: a long list, of which only what is near to sight is drawn. */
@@ -38,8 +40,8 @@ interface SheetProps<Item> {
 
 type ScrollEvent = Parameters<NonNullable<ScrollViewProps['onScroll']>>[0];
 
-/** Comes up over a screen. It closes with X, the back button and a tap outside. */
-export function Sheet<Item = never>({ name, title, subtitle, onRename, open, onClose, children, page, rows, footer, atEnd = false, atStart = false }: SheetProps<Item>) {
+/** Comes up over a screen. It closes with X, a tap outside and the back button, unless that goes back a page. */
+export function Sheet<Item = never>({ name, title, subtitle, onRename, open, onClose, onBack, children, page, rows, footer, atEnd = false, atStart = false }: SheetProps<Item>) {
   const { top, bottom } = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   const { buttons, space } = useNavigationBar();
@@ -101,7 +103,7 @@ export function Sheet<Item = never>({ name, title, subtitle, onRename, open, onC
   return (
     <Modal
       visible={isShown} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent
-      onShow={() => note({ what: 'sheet', name, step: 'on screen' })} onRequestClose={closeBy('closing by back')}
+      onShow={() => note({ what: 'sheet', name, step: 'on screen' })} onRequestClose={onBack ?? closeBy('closing by back')}
     >
       <KeyboardAvoidingView
         behavior="padding" keyboardVerticalOffset={-bottom} style={[styles.shade, { paddingTop: top + 24 }]} {...still.catcher} {...taps}

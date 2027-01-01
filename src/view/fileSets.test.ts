@@ -73,6 +73,14 @@ describe('the workouts of an exercise in the file', () => {
     expect(whats(data)).toEqual(['2 sets of 8 with 50 lb of help', 'Help 30 lb × 5, Help 40 lb × 5', 'Help 40 lb: 5, 4']);
     expect(of(data)).toMatchObject({ best: 'Least help: 30\u00a0lb, 5 reps', last: 'Assisted Pull Up, last 50\u00a0lb of help for 8' });
   });
+
+  it('say no help when a set of an assisted one had none', () => {
+    const best = (...sets: Parameters<typeof fileOf>[0]) => of(fileOf(sets, { name: 'Assisted Pull Up' })).best;
+    expect(best(s('2026-03-02', 50, 8), s('2026-03-02', 0, 3), s('2026-02-20', 0, 5))).toBe('Least help: no help, 5 reps');
+    // One that failed does not count, and without any help in the file there is nothing to compare.
+    expect(best(s('2026-03-02', 50, 8), s('2026-03-02', 0, 0))).toBe('Least help: 50\u00a0lb, 8 reps');
+    expect(best(s('2026-03-02', 0, 8))).toBeNull();
+  });
 });
 
 describe('the best set in the file', () => {
