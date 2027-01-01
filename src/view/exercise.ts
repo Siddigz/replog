@@ -15,7 +15,7 @@ import type { Store } from '../data/store';
 import { amountText, inUnit, round, shown } from './amounts';
 import { loadOf, nextSide, onSide, sidesIn } from './help';
 import type { NextSides, Side, Sides } from './help';
-import { UNNAMED, askSame, chooseMachine, machineToSet, readMachines, setsOn } from './machines';
+import { UNNAMED, askSame, chooseMachine, isOld, machineToSet, readMachines, setsOn } from './machines';
 import type { MachineOption, Of, SameQuestion } from './machines';
 import { dateText, listText, machineNamer } from './names';
 import type { Title } from './names';
@@ -99,15 +99,20 @@ export async function readExercise(
   ]);
   const { machineId, mustPick } = onMachine
     ? await chooseMachine(store, { exerciseId, machineId: wanted }, gymId, names) : { machineId: null, mustPick: false };
-  const machine = machineId === null ? null : await store.get<Machine>('machines', machineId);
+  // A new machine has no history yet, but it can start from another one.
+  const isNew = onMachine && machineId === null;
+  // What is set before the first set is set on this one, so it shows. Whether it is the one here is asked after that set.
+  const toSet = isNew && wanted !== UNNAMED ? await machineToSet(store, exerciseId, gymId, names) : { machineId: null, mustPick: false };
+  const machineSet = machineId ?? toSet.machineId;
+  const machine = machineSet === null ? null : await store.get<Machine>('machines', machineSet);
 
   const of = { exerciseId, machineId, exceptWorkoutId: workoutId };
   const setup = setupFor(exercise, machine, defaultUnit);
   const { unit } = setup;
   const options = onMachine ? await readMachines(store, { exerciseId, gymId }, names, unit) : null;
+  // An imported one that was picked may not be the one here after all.
+  const isNowhere = machineId !== null && isOld({ id: machineId }) && !names.get(machineId)?.gyms.length;
   const own = setsOn(sets, of, onMachine, names);
-  // A new machine has no history yet, but it can start from another one.
-  const isNew = onMachine && machineId === null;
   const history = isNew ? [] : await store.history(of, unit);
   const holds = !isNew && (exercise.measure === 'time' || own.some(({ seconds }) => seconds !== null)) ? await store.holds(of) : [];
   const marked = withRecords(own, history, holds, unit);
@@ -149,8 +154,9 @@ export async function readExercise(
     ...machineNamer(names)(exercise.name, machineId),
     gymId, measure: exercise.measure, noWeight,
     startWeight, sides: start && { start, other: onOther(nextOn(start === 'help' ? 'added' : 'help')) },
-    machineId, machines: options?.all ?? [], canPick: options !== null && options.known + Number(machineId === null) > 1, mustPick,
-    mustPickToSet: isNew && wanted !== UNNAMED && (await machineToSet(store, exerciseId, gymId, names)).mustPick,
+    machineId, machines: options?.all ?? [], mustPick,
+    canPick: options !== null && (options.known + Number(machineId === null) > 1 || isNowhere),
+    mustPickToSet: toSet.mustPick,
     same: machineId === null || own.length > 0 ? null : await askSame(store, { exerciseId, machineId }, gymId, names, unit),
     muscles, note: machine?.note ?? exercise.note, setup,
     rows: Array.from({ length: count }, (_, i) => ({

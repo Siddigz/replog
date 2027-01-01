@@ -1,6 +1,7 @@
 import { HOME, gymName, isHome } from '../core/home';
 import { byName } from '../core/names';
 import type { Candidate, DoneExercise } from '../core/next';
+import type { MachineSetup } from '../core/setup';
 import { shareMuscle } from '../core/suggest';
 import type { PastSession } from '../core/suggest';
 import type { Kind, LocalDate, Muscle, Unit } from '../core/types';
@@ -8,7 +9,7 @@ import { convert } from '../core/units';
 import { closeStale } from '../core/visits';
 import library from '../library/exercises.json';
 import type { Db, SqlValue } from './db';
-import { lastSetTimes, machineGroups } from './machines';
+import { lastSetTimes, machineGroups, setupOf } from './machines';
 import type { Machine, MachineGroup } from './machines';
 import { SINCE, isImported, readsPast } from './past';
 import type { Past } from './past';
@@ -24,6 +25,8 @@ export interface LogSet {
   reps: number | null;               // null for a timed set
   seconds: number | null;            // null for a set counted in reps
   suggestedReps: number | null;
+  /** For the machine that the set makes, if it makes one. */
+  start?: MachineSetup;
 }
 
 /** `revised` counts its corrections, and is missing before the first one. */
@@ -112,7 +115,7 @@ export interface Store extends Past {
   /** The machine that sets logged without one go to, or null when the next such set makes it. */
   unnamedAt(exerciseId: string, gymId: string | null): Promise<string | null>;
   /** The same machine, made if needed. */
-  unnamedMachine(exerciseId: string, gymId: string | null): Promise<string>;
+  unnamedMachine(exerciseId: string, gymId: string | null, start?: MachineSetup): Promise<string>;
   machineNames(): Promise<Map<string, MachineName>>;                                       // by id, also of deleted ones
   availableAt(gymId: string | null): Promise<Candidate[]>;                                 // without a gym, what is everywhere; at Home, only what was added
   /**
@@ -236,7 +239,7 @@ interface Steps extends Store {
   write(table: string, row: { id?: string } & Record<string, SqlValue>, updatedAt: number): Promise<string>;
   /** Everything a set needs before it is saved. Without a machine it takes the unnamed one if `usesMachine`. */
   useAt(
-    of: { exerciseId: string; machineId: string | null; usesMachine: boolean }, gymId: string | null,
+    of: { exerciseId: string; machineId: string | null; usesMachine: boolean; start?: MachineSetup }, gymId: string | null,
   ): Promise<string | null>;
   /** What the steps above have added so far. */
   added: Added[];
@@ -359,15 +362,15 @@ function createSteps(db: Db, deps: Deps): Steps {
    * The machine for sets logged without one, made if needed. Its id comes from the exercise and gym, so
    * that two phones make the same one. Once the owner has named or deleted it, another takes its place.
    */
-  async function unnamedMachine(exerciseId: string, gymId: string | null): Promise<string> {
+  async function unnamedMachine(exerciseId: string, gymId: string | null, start?: MachineSetup): Promise<string> {
     const held = await unnamedAt(exerciseId, gymId);
     if (held !== null) return held;
     const usual = usualUnnamed(exerciseId, gymId);
     const groups = await machineGroups(db, exerciseId);
     const id = groups.has(usual)
-      ? await put('machines', { id: `${usual}|${deps.newId()}`, exercise_id: exerciseId })
+      ? await put('machines', { id: `${usual}|${deps.newId()}`, exercise_id: exerciseId, ...start })
       // Older than any edit, so that a phone that is out of date cannot blank a machine the owner has named or merged.
-      : await write('machines', { id: usual, exercise_id: exerciseId }, 0);
+      : await write('machines', { id: usual, exercise_id: exerciseId, ...start }, 0);
     await noteAdded('machines', id);
     return id;
   }
@@ -402,8 +405,8 @@ function createSteps(db: Db, deps: Deps): Steps {
     await noteAdded('exercise_gyms', id, held?.available === 0);
   }
 
-  const useAt: Steps['useAt'] = async ({ exerciseId, machineId: given, usesMachine }, gymId) => {
-    const machineId = given === null && usesMachine ? await unnamedMachine(exerciseId, gymId) : given;
+  const useAt: Steps['useAt'] = async ({ exerciseId, machineId: given, usesMachine, start }, gymId) => {
+    const machineId = given === null && usesMachine ? await unnamedMachine(exerciseId, gymId, start) : given;
     if (gymId !== null) {
       if (machineId !== null) await linkMachine(machineId, gymId);
       await makeAvailable(exerciseId, gymId);
@@ -646,7 +649,11 @@ function createSteps(db: Db, deps: Deps): Steps {
           if (group?.end.deleted) continue;
           const unnamed = group !== undefined && group.end.name === null
             && group.machines.find((machine) => machine.id === machineId)?.name === null;
-          const now = await useAt({ exerciseId, machineId: unnamed ? null : machineId, usesMachine: unnamed }, gymId);
+          // What this workout's first set gave it goes along. One that the owner set something on stays, as it is.
+          const made = old.rows.find((row) => row.table === 'machines' && row.id === machineId);
+          const isMade = made !== undefined && (await get<{ updated_at: number }>('machines', made.id))?.updated_at === made.updatedAt;
+          const start = unnamed && isMade ? setupOf(group.end) : undefined;
+          const now = await useAt({ exerciseId, machineId: unnamed ? null : machineId, usesMachine: unnamed, start }, gymId);
           if (now === machineId) continue;
           // A deleted one is dated just after its last change, so that an Undo on another phone wins.
           if (deleted) await write('sets', { id, machine_id: now, deleted }, 0);

@@ -14,6 +14,10 @@ export interface Machine extends MachineSetup {
   deleted: number;
 }
 
+/** What another machine in place of this one is loaded with. */
+export const setupOf = ({ unit, step, step_unit, plates, empty_weight, empty_unit }: MachineSetup): MachineSetup => (
+  { unit, step, step_unit, plates, empty_weight, empty_unit });
+
 /** Machines that count as one, known by the end machine. If that one is deleted, they all are. */
 export interface MachineGroup { end: Machine; machines: Machine[] }
 

@@ -9,7 +9,7 @@ import { UNNAMED } from '../view/machines';
 import { KINDS, capital, kindText } from '../view/names';
 import { formatNumber } from '../view/numbers';
 import { bringBackExercise } from '../view/ownExercise';
-import { placesText, readPlaces, switchPlace } from '../view/places';
+import { newBefore, placesText, readPlaces, switchPlace } from '../view/places';
 import type { Before, Places } from '../view/places';
 import { useApp } from './app';
 import { Button } from './Button';
@@ -40,8 +40,8 @@ interface ExerciseSettingsSheetProps extends SettingsOf {
   /** Only the name of the exercise, and for one that the owner added its muscles and deleting it. */
   onlyOwn?: boolean;
   onClose(): void;
-  /** The machine to go on with, after a setting added it or it was joined with another one. */
-  onMachine(id: string): void;
+  /** The machine to go on with, after a setting added it, a switch chose it or it was joined with another one. Null for none again. */
+  onMachine(id: string | null): void;
   /** To close this and tell what was done. `isGone` is for a machine or exercise that is not here any more. */
   onDone(done: Done, isGone: boolean): void;
   /** For something typed that could not be saved after the sheet was closed. */
@@ -70,7 +70,7 @@ export function ExerciseSettingsSheet(
   const isHiding = useRef(false);
   // Since this opening, so that a slip can be put right.
   const switchedOn = useRef(new Set<string>());
-  const before = useRef<Before>(new Map());
+  const before = useRef<Before>(newBefore(machineId));
 
   const show = (settings: Shown) => {
     latest.current = settings;
@@ -86,7 +86,8 @@ export function ExerciseSettingsSheet(
   const save = async (work: () => Promise<Pick<Saved, 'machineId'> & Partial<Saved>>) => {
     try {
       const { machineId: id, added } = await work();
-      if (id !== null && id !== machine.current) {
+      // Another one that was picked but not added yet stays picked.
+      if (id !== machine.current && !(id === null && machine.current === UNNAMED)) {
         machine.current = id;
         onMachine(id);
       }
@@ -135,7 +136,7 @@ export function ExerciseSettingsSheet(
     machine.current = machineId;
     latest.current = null;
     switchedOn.current = new Set();
-    before.current = new Map();
+    before.current = newBefore(machineId);
     setRead(false);
     setPage(onlyOwn ? 'own' : 'all');
     setProblem(null);

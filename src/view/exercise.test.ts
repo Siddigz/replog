@@ -7,6 +7,7 @@ import type { ExerciseChanges } from './exerciseSettings';
 import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
 import { attachOld } from './joining';
+import { newBefore, switchPlace } from './places';
 import { deleteSet, editSet, logNext, undoDelete } from './logging';
 import type { Logged, NextSet } from './logging';
 import { UNNAMED, answerSame } from './machines';
@@ -682,17 +683,95 @@ describe('machines', () => {
     });
   });
 
-  it('a setting before the first set is about the only imported one, which the set then goes to without a question', async () => {
-    await oldMachine('fn-m-1', 'Chest Fly', [[70, 12]]);
-    const of = { exerciseId: 'press', machineId: null, gymId: gymA };
-    // The same on every machine, so it chooses none.
-    expect((await saveExerciseSettings(test.store, of, { rest: 60 })).machineId).toBeNull();
-    expect((await saveExerciseSettings(test.store, of, { note: 'Seat 4', step: 10, unit: 'lb', plates: true })).machineId).toBe('fn-m-1');
-    expect(await readExerciseSettings(test.store, of)).toMatchObject({ note: 'Seat 4', step: 10, plates: true, machineSets: 1 });
-    expect(await read('press', 'fn-m-1')).toMatchObject({ title: 'Chest Fly', note: 'Seat 4', same: null, rows: [{ last: '70 × 12' }] });
-    expect(await press('press', { machineId: 'fn-m-1', weight: 70, reps: 12 })).toMatchObject({ old: [] });
-    expect(await test.store.list('machines')).toHaveLength(1);
-    expect(await read('press')).toMatchObject({ machineId: 'fn-m-1', note: 'Seat 4' });
+  describe('the only imported one, set before the first set here', () => {
+    const of = () => ({ exerciseId: 'press', machineId: null, gymId: gymA });
+    const set = (changes: ExerciseChanges) => saveExerciseSettings(test.store, of(), changes);
+    const logged = async (more: Partial<NextSet> = {}) => {
+      const result = await press('press', more);
+      if (typeof result === 'string') throw new Error(result);
+      return { setId: result.id, old: result.old.map((one) => one.id) };
+    };
+    const machines = () => test.store.list<Record<string, unknown>>('machines');
+    const all = { note: 'Seat 4', unit: 'kg', step: 1.25, plates: true, emptyWeight: 20, earlierIncluded: true } as const;
+    beforeEach(() => oldMachine('fn-m-1', 'Chest Fly', [[70, 12]]));
+
+    it('shows what was set, also after the page was left, and not its history', async () => {
+      for (const changes of [{ rest: 60 }, all]) expect((await set(changes)).machineId).toBeNull();
+      expect(await readExerciseSettings(test.store, of())).toMatchObject({ note: 'Seat 4', unit: 'kg', step: 1.25, plates: true, emptyWeight: 20, machineSets: 1 });
+      expect(await read('press')).toMatchObject({
+        machineId: null, note: 'Seat 4', setup: { unit: 'kg', step: 1.25, plates: true, emptyWeight: 20 }, rows: [{ last: null }], mustPickToSet: false,
+      });
+      // Another machine has none of it.
+      expect(await read('press', UNNAMED)).toMatchObject({ machineId: null, note: null, setup: { unit: 'lb', plates: false } });
+      expect(await machines()).toHaveLength(1);
+    });
+
+    it('is asked about after that set, and Yes makes it one with the setting, without a second question', async () => {
+      await set(all);
+      const { setId, old } = await logged({ weight: 40, reps: 8 });
+      expect(old).toEqual(['fn-m-1']);
+      expect(await attachOld(test.store, { setId, oldId: 'fn-m-1' })).toMatchObject({ machineId: 'fn-m-1', undo: { added: null } });
+      const view = await read('press');
+      expect(view).toMatchObject({ machineId: 'fn-m-1', note: 'Seat 4', setup: { unit: 'kg', step: 1.25, plates: true, emptyWeight: 20 } });
+      expect(view.today.map(({ text, unit }) => [text, unit])).toEqual([['40 × 8', 'kg']]);
+      expect(await test.store.history({ exerciseId: 'press', machineId: 'fn-m-1' }, 'lb')).toHaveLength(2);
+    });
+
+    it('stays apart after No, and the new one goes on with the same settings', async () => {
+      await set(all);
+      const { setId } = await logged({ weight: 40, reps: 8 });
+      const view = await read('press');
+      expect(view).toMatchObject({ note: null, setup: { unit: 'kg', step: 1.25, plates: true, emptyWeight: 20 }, rows: [{ last: null }] });
+      expect(view.machineId).not.toBe('fn-m-1');
+      expect(view.today.map(({ id: key, text, unit }) => [key, text, unit])).toEqual([[setId, '40 × 8', 'kg']]);
+      expect((await read('press', 'fn-m-1')).today).toEqual([]);
+      const weights = async (machineId: string) => (await test.store.history({ exerciseId: 'press', machineId }, 'kg')).map(({ sets }) => sets.length);
+      expect([await weights('fn-m-1'), await weights(view.machineId!)]).toEqual([[1], [1]]);
+      expect((await machines()).find((one) => one.id === view.machineId)).toMatchObject({ name: null, model: null, brand: null, note: null });
+      expect((await logged({ weight: 40, reps: 8 })).old).toEqual([]);
+    });
+
+    it('gives nothing to the new one when nothing was set on it', async () => {
+      await set({ note: 'Seat 4' });
+      expect((await logged()).old).toEqual(['fn-m-1']);
+      const { machineId } = await read('press');
+      expect((await machines()).find((one) => one.id === machineId)).toMatchObject({ unit: null, step: null, step_unit: null, plates: null, empty_weight: null });
+    });
+
+    it('moves with its settings to another gym, and leaves nothing at the first', async () => {
+      await set(all);
+      await logged({ weight: 40, reps: 8 });
+      const gymB = await test.store.put('gyms', { name: 'Gym B' });
+      await test.store.moveWorkout(id, gymB);
+      expect(await read('press')).toMatchObject({ gymId: gymB, setup: { unit: 'kg', step: 1.25, plates: true, emptyWeight: 20 }, today: [{ text: '40 × 8' }] });
+      expect(await test.store.machinesAt('press', gymA)).toEqual([]);
+    });
+
+    it('is not asked about once it was switched on here, and is after it was switched off again', async () => {
+      const gymB = await test.store.put('gyms', { name: 'Gym B' });
+      for (const gymIds of [[gymA], [gymB], [gymA, gymB]]) {
+        const before = newBefore(null);
+        let machineId: string | null = null;
+        for (const gymId of gymIds) ({ machineId } = await switchPlace(test.store, { ...of(), machineId }, gymId, true, before));
+        expect(machineId).toBe('fn-m-1');
+        for (const gymId of gymIds) ({ machineId } = await switchPlace(test.store, { ...of(), machineId }, gymId, false, before));
+        expect(machineId).toBeNull();
+      }
+      // One that was picked stays.
+      const picked = newBefore('fn-m-1');
+      await switchPlace(test.store, { ...of(), machineId: 'fn-m-1' }, gymB, true, picked);
+      expect(await switchPlace(test.store, { ...of(), machineId: 'fn-m-1' }, gymB, false, picked)).toMatchObject({ machineId: 'fn-m-1' });
+      const setHere = await logged();
+      expect(setHere.old).toEqual(['fn-m-1']);
+      await test.store.remove('sets', setHere.setId);
+      await test.store.remove('machines', (await read('press')).machineId!);
+      const { machineId } = await switchPlace(test.store, of(), gymA, true, newBefore(null));
+      expect((await logged({ machineId })).old).toEqual([]);
+    });
+
+    it('can be left for another one from the title, when it was picked', async () => {
+      expect(await read('press', 'fn-m-1')).toMatchObject({ canPick: true, machines: [{ id: 'fn-m-1' }, { id: UNNAMED }] });
+    });
   });
 
   it('has to be picked before a setting when it is not clear which one is meant', async () => {

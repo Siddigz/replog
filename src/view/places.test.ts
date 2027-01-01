@@ -7,8 +7,7 @@ import { addGym } from './gyms';
 import { startWorkout } from './home';
 import { saveExerciseSettings } from './exerciseSettings';
 import { UNNAMED } from './machines';
-import { placesText, readPlaces, switchPlace } from './places';
-import type { Before } from './places';
+import { newBefore, placesText, readPlaces, switchPlace } from './places';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
 import { readWorkout } from './workout';
@@ -93,6 +92,18 @@ describe('the switches', () => {
     expect(await names(of(machineId))).toEqual(['Gym B', 'Gym A']);
   });
 
+  it('of a machine that is not added yet, on and off again, leave nothing at the gym where it was added', async () => {
+    for (const given of [null, UNNAMED]) {
+      const before = newBefore(given);
+      const was = (await test.store.availableAt(a)).map(({ id }) => id);
+      const { machineId } = await switchPlace(test.store, of(given), b, true, before);
+      await switchPlace(test.store, of(machineId), b, false, before);
+      expect(await names(of(machineId))).toEqual([]);
+      expect((await test.store.availableAt(a)).map(({ id }) => id)).toEqual(was);
+      for (const gymId of [a, b]) expect((await test.store.listAt(gymId)).hidden.size).toBe(0);
+    }
+  });
+
   it('are not there without a gym', async () => {
     for (const id of [a, b]) await test.store.remove('gyms', id);
     expect((await readPlaces(test.store, of(null, 'bench', null))).all).toEqual([]);
@@ -160,7 +171,7 @@ describe('an imported machine', () => {
   it('keeps one machine when another setting comes before the switch, also without a gym', async () => {
     for (const gymId of [a, null]) {
       const { machineId } = await saveExerciseSettings(test.store, of(null, 'press', gymId), { note: 'Seat 4', step: 10, unit: 'kg', plates: true });
-      expect(machineId).toBe('fn-m-1');
+      expect(machineId).toBeNull();
       expect(await readPlaces(test.store, of(null, 'press', gymId))).toMatchObject({ isAnywhere: true });
     }
     expect(await turn(of(null, 'press', null), b, true)).toEqual({ machineId: 'fn-m-1', hidden: [] });
@@ -171,7 +182,7 @@ describe('an imported machine', () => {
     await machine('red', 'Red');
     await turn(of('red'), b, true);
     await test.store.hideAt('press', null, b);
-    const before: Before = new Map();
+    const before = newBefore('fn-m-1');
     for (const gymId of [a, b, 'home']) {
       const was = [await names(of('fn-m-1')), await isAnywhere(), await offered(gymId), await shown(gymId)];
       await switchPlace(test.store, of('fn-m-1'), gymId, true, before);
@@ -179,7 +190,7 @@ describe('an imported machine', () => {
       expect(await switchPlace(test.store, of('fn-m-1'), gymId, false, before)).toEqual({ machineId: 'fn-m-1', hidden: [] });
       expect([await names(of('fn-m-1')), await isAnywhere(), await offered(gymId), await shown(gymId)], gymId).toEqual(was);
     }
-    expect(before.size).toBe(0);
+    expect(before.places.size).toBe(0);
   });
 
   it('that version 4 put on the list of Home is on there, and can be switched off', async () => {

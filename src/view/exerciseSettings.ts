@@ -70,7 +70,10 @@ export interface ExerciseChanges {
 }
 
 export interface Saved {
-  /** The one the settings are on. Null for an exercise without machines, or when it is not added yet. */
+  /**
+   * The one to go on with. Null for an exercise without machines, when it is not added yet, and for an imported one that nobody
+   * said is here: a setting does not say that, so the first set is still asked about.
+   */
   machineId: string | null;
   added: AddedWeight | null;
 }
@@ -148,13 +151,13 @@ export function saveExerciseSettings(store: Store, of: SettingsOf, changes: Exer
     const { rest, reps, kind, earlierIncluded, ...own } = changes;
     let { exercise, machine, view, loaded } = await readCurrent(inside, of);
     const { exerciseId } = of;
+    const isImplied = of.machineId === null && machine !== null;
     if (kind !== undefined && kind !== view.kind) await changeKind(inside, of, kind, view);
     // Set to what the app has, it follows that.
     if (rest !== undefined) await setOwnRest(inside, exerciseId, rest === view.usualRest ? null : rest);
     if (reps) await inside.put('exercises', { id: exerciseId, rep_min: reps.min, rep_max: reps.max });
     if (Object.values(own).every((value) => value === undefined)) {
-      // None is chosen by what is the same on every machine.
-      return { machineId: of.machineId === null ? null : machine?.id ?? null, added: null };
+      return { machineId: isImplied ? null : machine?.id ?? null, added: null };
     }
 
     const { name, unit = view.unit, note, step, plates, emptyWeight } = own;
@@ -182,10 +185,11 @@ export function saveExerciseSettings(store: Store, of: SettingsOf, changes: Exer
       });
     }
     const machineId = machine?.id ?? null;
-    if (!emptyWeight || !view.asksEarlier || earlierIncluded !== false) return { machineId, added: null };
+    const goesOn = isImplied ? null : machineId;
+    if (!emptyWeight || !view.asksEarlier || earlierIncluded !== false) return { machineId: goesOn, added: null };
     const known = (await allSetsOn(inside, { exerciseId, machineId }, view.onMachine, await inside.machineNames())).map(({ id }) => id);
     const sets = await addToSets(inside, loaded, emptyWeight, unit);
-    return { machineId, added: { exerciseId, machineId, weight: emptyWeight, unit, sets, known } };
+    return { machineId: goesOn, added: { exerciseId, machineId, weight: emptyWeight, unit, sets, known } };
   });
 }
 

@@ -1,9 +1,11 @@
 // Logging the next set of an exercise, and changing or deleting one of today.
 import { canHaveHelp } from '../core/help';
 import type { Kind, LocalDate } from '../core/types';
+import { setupOf } from '../data/machines';
+import type { Machine } from '../data/machines';
 import { usesMachines } from '../data/store';
 import type { LogSet, Store } from '../data/store';
-import { canBeOld, chooseMachine, oldMachines, setsOn, UNNAMED } from './machines';
+import { canBeOld, chooseMachine, machineToSet, oldMachines, setsOn, UNNAMED } from './machines';
 import type { OldMachine } from './machines';
 import { MAX } from './numbers';
 import { stillOpen } from './openWorkout';
@@ -48,7 +50,10 @@ export function logNext(store: Store, { number, ...set }: NextSet, now: number):
       ? await oldMachines(inside, exerciseId, set.unit, date) : [];
     // The one that takes sets without a machine can count as a named one by now, or be taken out of this gym. This is another.
     if (onMachine && set.machineId === UNNAMED) machineId ??= await inside.put('machines', { exercise_id: exerciseId });
-    return { id: await inside.logSet({ ...set, machineId }), old };
+    // What was set before this set went to the imported one. It is how this set was logged, so the one here starts with it too.
+    const implied = onMachine && machineId === null ? (await machineToSet(inside, exerciseId, workout.gym_id, names)).machineId : null;
+    const start = implied === null ? undefined : setupOf((await inside.get<Machine>('machines', implied))!);
+    return { id: await inside.logSet({ ...set, machineId, start }), old };
   });
 }
 
