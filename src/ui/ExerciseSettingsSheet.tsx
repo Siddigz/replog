@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { note as log } from '../device/trace';
 import { nextReps, nextRest, nextStep, readExerciseSettings, saveExerciseSettings } from '../view/exerciseSettings';
-import type { ExerciseChanges, ExerciseSettings, SettingsOf } from '../view/exerciseSettings';
+import type { ExerciseChanges, ExerciseSettings, Saved, SettingsOf } from '../view/exerciseSettings';
 import { addedText, undoEmptyWeight } from '../view/emptyWeight';
-import { wordsAt } from '../view/gyms';
 import { bringBack } from '../view/joining';
 import { UNNAMED } from '../view/machines';
 import { KINDS, capital, kindText } from '../view/names';
 import { formatNumber } from '../view/numbers';
 import { bringBackExercise } from '../view/ownExercise';
+import { placesText, readPlaces, switchPlace } from '../view/places';
+import type { Places } from '../view/places';
 import { useApp } from './app';
 import { Button } from './Button';
 import { Row } from './Card';
@@ -18,6 +19,7 @@ import { hiddenAt, joinedWith } from './done';
 import type { Done } from './done';
 import { EmptyWeight } from './EmptyWeight';
 import { Field } from './Field';
+import { GymSwitches } from './GymSwitches';
 import { MergeSheet } from './MergeSheet';
 import { OwnExerciseSheet } from './OwnExerciseSheet';
 import { Sheet } from './Sheet';
@@ -26,7 +28,11 @@ import { Switch } from './Switch';
 import { Text } from './Text';
 import { Units } from './Units';
 
-type Page = 'all' | 'empty' | 'kind' | 'join' | 'delete' | 'own';
+/** With more places than this they get a page of their own. */
+const MOST_SWITCHES = 4;
+
+type Shown = ExerciseSettings & { places: Places };
+type Page = 'all' | 'empty' | 'gyms' | 'kind' | 'join' | 'delete' | 'own';
 
 interface ExerciseSettingsSheetProps extends SettingsOf {
   title: string;
@@ -48,10 +54,10 @@ export function ExerciseSettingsSheet(
 ) {
   const app = useApp();
   // What is on screen, which can be ahead of what is saved.
-  const [shown, setShown] = useState<ExerciseSettings | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
   // Read for this opening. Without it the next one would first show the last one for a moment.
   const [isRead, setRead] = useState(false);
-  const latest = useRef<ExerciseSettings | null>(null);
+  const latest = useRef<Shown | null>(null);
   const [note, setNote] = useState('');
   const [page, setPage] = useState<Page>('all');
   const [problem, setProblem] = useState<'read' | 'save' | null>(null);
@@ -63,15 +69,20 @@ export function ExerciseSettingsSheet(
   const waiting = useRef(0);
   const isHiding = useRef(false);
 
-  const show = (settings: ExerciseSettings) => {
+  const show = (settings: Shown) => {
     latest.current = settings;
     setShown(settings);
   };
   const of = () => ({ exerciseId, machineId: machine.current, gymId });
 
-  const save = async (changes: ExerciseChanges) => {
+  const read = async (): Promise<Shown> => {
+    const [settings, places] = await Promise.all([readExerciseSettings(app.store, of()), readPlaces(app.store, of())]);
+    return { ...settings, places };
+  };
+
+  const save = async (work: () => Promise<Pick<Saved, 'machineId'> & Partial<Saved>>) => {
     try {
-      const { machineId: id, added } = await saveExerciseSettings(app.store, of(), changes);
+      const { machineId: id, added } = await work();
       if (id !== null && id !== machine.current) {
         machine.current = id;
         onMachine(id);
@@ -84,15 +95,17 @@ export function ExerciseSettingsSheet(
     waiting.current--;
     // Read again only after the last one, or an earlier number would come back for a moment.
     if (waiting.current > 0) return;
-    const saved = await readExerciseSettings(app.store, of()).catch(() => null);
+    const saved = await read().catch(() => null);
     if (saved && waiting.current === 0) show(saved);
   };
-  const change = (changes: ExerciseChanges) => {
-    if (!latest.current) return;
+  const begin = (now: Shown, work: Parameters<typeof save>[0]) => {
     setProblem(null);
-    show({ ...latest.current, ...changes });
+    show(now);
     waiting.current++;
-    saving.current = saving.current.then(() => save(changes));
+    saving.current = saving.current.then(() => save(work));
+  };
+  const change = (changes: ExerciseChanges) => {
+    if (latest.current) begin({ ...latest.current, ...changes }, () => saveExerciseSettings(app.store, of(), changes));
   };
 
   const keepTyped = () => {
@@ -123,7 +136,7 @@ export function ExerciseSettingsSheet(
     setProblem(null);
     log({ what: 'sheet', name: 'exercise settings', step: 'reads' });
     // Something typed the last time can still be on its way.
-    saving.current.then(() => readExerciseSettings(app.store, of())).then((settings) => {
+    saving.current.then(read).then((settings) => {
       log({ what: 'sheet', name: 'exercise settings', step: 'was read' });
       if (!current) return;
       show(settings);
@@ -146,7 +159,7 @@ export function ExerciseSettingsSheet(
     );
   }
 
-  const { unit, step, plates, emptyWeight, onMachine: hasMachine, gymName } = shown;
+  const { unit, step, plates, emptyWeight, onMachine: hasMachine, gymName, places } = shown;
   const isTimed = shown.measure === 'time';
   const failed = problem === 'save' && <Text style={styles.space}>That was not saved. Try again.</Text>;
 
@@ -210,14 +223,31 @@ export function ExerciseSettingsSheet(
     keepTyped();
     void saving.current.then(() => setPage(next));
   };
+  // The screen behind this is about the exercise at this gym, so it closes too.
   const hide = () => {
     if (isHiding.current || gymId === null || gymName === null) return;
     isHiding.current = true;
     keepTyped();
-    saving.current.then(() => app.store.hideAt(exerciseId, machine.current, gymId))
-      .then((rows) => onDone(hiddenAt(app, title, gymName, rows), true), () => setProblem('save'))
+    saving.current.then(() => switchPlace(app.store, of(), gymId, false))
+      .then(({ hidden }) => onDone(hiddenAt(app, title, gymName, hidden), true), () => setProblem('save'))
       .finally(() => { isHiding.current = false; });
   };
+  const switchAt = (id: string, on: boolean) => {
+    if (id === gymId && !on) return hide();
+    const now = latest.current;
+    if (!now || isHiding.current) return;
+    const all = now.places.all.map((place) => (place.id === id ? { ...place, on } : place));
+    begin({ ...now, places: { all, isAnywhere: false } }, () => switchPlace(app.store, of(), id, on));
+  };
+  if (page === 'gyms') {
+    return (
+      <Sheet name="exercise gyms" title="Gyms" subtitle={title} open={open} onClose={onClose}>
+        {failed}
+        <GymSwitches places={places} onSwitch={switchAt} />
+        <Button kind="other" text="Back" style={styles.back} onPress={() => setPage('all')} />
+      </Sheet>
+    );
+  }
 
   const place = [shown.name && shown.name !== shown.exerciseName ? shown.exerciseName : '', gymName ? `at ${gymName}` : ''];
   return (
@@ -260,13 +290,17 @@ export function ExerciseSettingsSheet(
       {shown.canChangeKind && !isTimed && (
         <Row title="Kind of exercise" value={kindText(shown.kind)} onPress={() => setPage('kind')} />
       )}
-      {gymName && machineId !== UNNAMED && (
-        <Row title={wordsAt(gymId).notHere} onPress={hide} />
-      )}
+      {places.all.length > MOST_SWITCHES && <Row title="Gyms" value={placesText(places)} onPress={() => openPage('gyms')} />}
       {hasMachine && machineId !== null && machineId !== UNNAMED && (
         <>
           <Row title="Join with another machine" onPress={() => openPage('join')} />
           <Row title="Delete this machine" onPress={() => openPage('delete')} />
+        </>
+      )}
+      {places.all.length > 0 && places.all.length <= MOST_SWITCHES && (
+        <>
+          <Text size={15} colour="quiet" style={styles.gyms}>Gyms</Text>
+          <GymSwitches places={places} onSwitch={switchAt} />
         </>
       )}
     </Sheet>
@@ -276,4 +310,6 @@ export function ExerciseSettingsSheet(
 const styles = StyleSheet.create({
   space: { marginBottom: 14 },
   explain: { marginTop: 14 },
+  gyms: { marginTop: 18, marginBottom: 6 },
+  back: { marginTop: 14 },
 });

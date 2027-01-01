@@ -123,7 +123,7 @@ export async function readExerciseSettings(store: Store, of: SettingsOf): Promis
 }
 
 /** The machine that the first set would make, or the one it would go to. */
-async function makeMachine(store: Store, { exerciseId, machineId, gymId }: SettingsOf): Promise<string> {
+export async function makeMachine(store: Store, { exerciseId, machineId, gymId }: SettingsOf): Promise<string> {
   const names = await store.machineNames();
   if (machineId !== UNNAMED && (await chooseMachine(store, { exerciseId, machineId: null }, gymId, names)).mustPick) {
     throw new Error('Choose first which machine this is');
