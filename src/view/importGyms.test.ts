@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { readHere, removeFitnotes } from '../data/fitnotes';
 import type { FitnotesData } from '../data/fitnotes';
 import { TABLES } from '../data/schema';
+import { exportJson, importJson } from '../data/transfer';
 import { readGym } from './gymList';
 import type { Gym } from './gyms';
 import { askSame, oldMachines } from './machines';
@@ -56,6 +57,7 @@ const links = async (table: 'machine_gyms' | 'exercise_gyms') =>
   (await test.db.all<{ id: string }>(`SELECT id FROM ${table} WHERE deleted = 0${table === 'exercise_gyms' ? ' AND available = 1' : ''} ORDER BY id`)).map(({ id }) => id);
 const isOn = async (gymId: string, machineId = 'fn-m-1') =>
   (await readGym(test.store, gymId, { text: '', group: null }))?.yours.find((each) => each.machineId === machineId)?.on;
+const isAt = async (gymId: string, machineId = 'fn-m-1') => (await test.store.machinesAt(ROW, gymId)).some(({ id }) => id === machineId);
 const same = async (gymId: string, machineId = 'fn-m-1') => askSame(test.store, { exerciseId: ROW, machineId }, gymId, await test.store.machineNames(), 'lb');
 /** Whether the row is suggested at a gym, and without "If your gym has it". */
 async function suggested(gymId: string, exerciseId = ROW): Promise<'yes' | 'maybe' | 'no'> {
@@ -143,9 +145,9 @@ describe('importing it', () => {
     expect(await same('c')).toMatchObject({ gym: 'Gym A and Gym B' });
   });
 
-  it('at Home alone is suggested only there, and with a gym it is at both', async () => {
+  it('at Home alone can still be suggested at a gym, as one switched on there is, and with a gym it is at both', async () => {
     await one(BLUE, answersOf({ [BLUE]: ['home'] }));
-    expect([await suggested('home'), await suggested('a')]).toEqual(['yes', 'no']);
+    expect([await suggested('home'), await suggested('a')]).toEqual(['yes', 'maybe']);
     expect(await same('a')).toMatchObject({ gym: 'Home' });
     test = await fresh();
     await one(BLUE, answersOf({ [BLUE]: ['home', 'a'] }));
@@ -158,6 +160,55 @@ describe('importing it', () => {
     expect(await isOn('a')).toBe(true);
     await takeBack(test.db, data, answersOf({ [BLUE]: ['a'] }), BLUE);
     expect(await links('exercise_gyms')).toEqual([]);
+  });
+
+  it('wins over an older "not at this gym" also after a restore, and taken back leaves that', async () => {
+    const answers = answersOf({ [BLUE]: ['a', 'home'], [RED]: ['a'] });
+    for (const gymId of ['a', 'home']) await test.store.hideAt(ROW, null, gymId);
+    const old = await exportJson(test.db);
+    await one(BLUE, answers);
+    await importJson(test.db, old);
+    expect([await isOn('a'), await isAt('home'), await suggested('a'), await suggested('home')]).toEqual([true, true, 'yes', 'yes']);
+    await one(RED, answers);
+    await takeBack(test.db, data, answers, BLUE);
+    expect([await links('exercise_gyms'), await suggested('a')]).toEqual([[`eg|${ROW}|a`], 'yes']);
+    await takeBack(test.db, data, answers, RED);
+    await importJson(test.db, old);
+    expect([await links('exercise_gyms'), await suggested('a'), await suggested('home')]).toEqual([[], 'no', 'no']);
+    // Again, and now a set needs it there.
+    await one(BLUE, answers);
+    test.clock.now = NOW + 60_000;
+    await logAt('a');
+    await takeBack(test.db, data, answers, BLUE);
+    expect([await links('machine_gyms'), await links('exercise_gyms')]).toEqual([['mg|fn-m-1|a'], [`eg|${ROW}|a`]]);
+  });
+
+  it('wins over a machine of its own that was taken out, which is out again after', async () => {
+    await one(BLUE, answersOf());
+    await logAt('b');
+    await test.store.hideAt(ROW, 'fn-m-1', 'b');
+    const answers = answersOf({ [BLUE]: ['b'] });
+    await takeBack(test.db, data, answers, BLUE);
+    const old = await exportJson(test.db);
+    await one(BLUE, answers);
+    await importJson(test.db, old);
+    expect(await isOn('b')).toBe(true);
+    await takeBack(test.db, data, answers, BLUE);
+    expect([await isOn('b'), await suggested('b')]).toEqual([false, 'no']);
+  });
+
+  it('leaves one that version 4 put at Home there, when another for the same exercise comes', async () => {
+    const answers = answersOf({ [RED]: ['a'] }, { [BLUE]: true });
+    for (const { id } of await gyms()) await test.store.remove('gyms', id);
+    await one(BLUE, answers);
+    for (const id of ['a', 'b']) await test.store.put('gyms', { id, name: `Gym ${id}` });
+    expect([await suggested('home'), await suggested('b')]).toEqual(['yes', 'no']);
+    await one(RED, answers);
+    expect([await suggested('home'), await isAt('home'), await isAt('home', 'fn-m-2'), await isOn('a', 'fn-m-2')]).toEqual(['yes', true, false, true]);
+    await takeBack(test.db, data, answers, RED);
+    expect([await suggested('home'), await links('machine_gyms')]).toEqual(['yes', ['mg|fn-m-1|home']]);
+    await takeBack(test.db, data, answers, BLUE);
+    expect([await links('machine_gyms'), await links('exercise_gyms')]).toEqual([[], []]);
   });
 
   it('leaves a place the owner switched off since, when a newer file has more', async () => {

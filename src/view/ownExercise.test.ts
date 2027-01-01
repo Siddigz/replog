@@ -4,6 +4,7 @@ import { addExercise, readExerciseSettings } from './exerciseSettings';
 import { find } from './find';
 import { addGym } from './gyms';
 import { startWorkout } from './home';
+import { UNNAMED } from './machines';
 import { bringBackExercise, changeExercise, deleteExercise, greyName, namesToSave, saveNames } from './ownExercise';
 import { Refused } from './refused';
 import { at, openTestStore, ZONE } from './testStore';
@@ -98,7 +99,7 @@ describe('the names of a machine and its exercise', () => {
 
   it('a machine that is not added yet is added by its name, but not by that of the exercise', async () => {
     expect(await save(null, { name: 'Press', machineName: '' })).toBeNull();
-    const added = await save(null, { name: 'Press', machineName: 'Blue one' });
+    const added = await save(UNNAMED, { name: 'Press', machineName: 'Blue one' });
     expect(await names(added!)).toEqual(['Press', 'Blue one']);
   });
 });

@@ -10,14 +10,17 @@ import { usesMachines } from '../data/store';
 import type { LoggedSet, Store } from '../data/store';
 import { addToSets, loadedSets } from './emptyWeight';
 import type { AddedWeight } from './emptyWeight';
-import { UNNAMED, allSetsOn, chooseMachine, setsOn } from './machines';
+import { UNNAMED, allSetsOn, machineToSet, setsOn } from './machines';
 import { cleanName, plain } from './names';
 import { ownRest, setOwnRest } from './rest';
 import { settings } from './settings';
 
 export interface Reps { min: number; max: number }
 
-/** `machineId` is null for an exercise without machines, or when its machine is not added yet. It can be UNNAMED. */
+/**
+ * `machineId` is null for an exercise without machines, or when there is none here: then `machineToSet` says what it is about. It
+ * can be UNNAMED.
+ */
 export interface SettingsOf { exerciseId: string; machineId: string | null; gymId: string | null }
 
 export interface ExerciseSettings {
@@ -86,11 +89,11 @@ interface Current {
 }
 
 async function readCurrent(store: Store, { exerciseId, machineId: given, gymId }: SettingsOf): Promise<Current> {
-  const machineId = given === UNNAMED ? null : given;
   const exercise = await store.get<ExerciseRow>('exercises', exerciseId);
   if (!exercise) throw new Error('This exercise was deleted');
   const onMachine = usesMachines(exercise.kind);
   const names = await store.machineNames();
+  const machineId = given === UNNAMED || !onMachine ? null : given ?? (await machineToSet(store, exerciseId, gymId, names)).machineId;
   const endOf = (id: string) => names.get(id)?.id ?? id;
   const machine = onMachine && machineId !== null ? await store.get<Machine>('machines', endOf(machineId)) : null;
   if (onMachine && machineId !== null && !machine) throw new Error('This machine was deleted');
@@ -125,7 +128,7 @@ export async function readExerciseSettings(store: Store, of: SettingsOf): Promis
 /** The machine that the first set would make, or the one it would go to. */
 export async function makeMachine(store: Store, { exerciseId, machineId, gymId }: SettingsOf): Promise<string> {
   const names = await store.machineNames();
-  if (machineId !== UNNAMED && (await chooseMachine(store, { exerciseId, machineId: null }, gymId, names)).mustPick) {
+  if (machineId !== UNNAMED && (await machineToSet(store, exerciseId, gymId, names)).mustPick) {
     throw new Error('Choose first which machine this is');
   }
   const taken = await store.unnamedAt(exerciseId, gymId);
@@ -149,7 +152,10 @@ export function saveExerciseSettings(store: Store, of: SettingsOf, changes: Exer
     // Set to what the app has, it follows that.
     if (rest !== undefined) await setOwnRest(inside, exerciseId, rest === view.usualRest ? null : rest);
     if (reps) await inside.put('exercises', { id: exerciseId, rep_min: reps.min, rep_max: reps.max });
-    if (Object.values(own).every((value) => value === undefined)) return { machineId: machine?.id ?? null, added: null };
+    if (Object.values(own).every((value) => value === undefined)) {
+      // None is chosen by what is the same on every machine.
+      return { machineId: of.machineId === null ? null : machine?.id ?? null, added: null };
+    }
 
     const { name, unit = view.unit, note, step, plates, emptyWeight } = own;
     if (emptyWeight !== undefined && view.kind === 'barbell') {

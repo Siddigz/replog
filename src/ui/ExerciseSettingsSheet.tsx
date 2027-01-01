@@ -10,7 +10,7 @@ import { KINDS, capital, kindText } from '../view/names';
 import { formatNumber } from '../view/numbers';
 import { bringBackExercise } from '../view/ownExercise';
 import { placesText, readPlaces, switchPlace } from '../view/places';
-import type { Places } from '../view/places';
+import type { Before, Places } from '../view/places';
 import { useApp } from './app';
 import { Button } from './Button';
 import { Row } from './Card';
@@ -68,6 +68,9 @@ export function ExerciseSettingsSheet(
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const waiting = useRef(0);
   const isHiding = useRef(false);
+  // Since this opening, so that a slip can be put right.
+  const switchedOn = useRef(new Set<string>());
+  const before = useRef<Before>(new Map());
 
   const show = (settings: Shown) => {
     latest.current = settings;
@@ -131,6 +134,8 @@ export function ExerciseSettingsSheet(
     let current = true;
     machine.current = machineId;
     latest.current = null;
+    switchedOn.current = new Set();
+    before.current = new Map();
     setRead(false);
     setPage(onlyOwn ? 'own' : 'all');
     setProblem(null);
@@ -233,11 +238,13 @@ export function ExerciseSettingsSheet(
       .finally(() => { isHiding.current = false; });
   };
   const switchAt = (id: string, on: boolean) => {
-    if (id === gymId && !on) return hide();
+    if (id === gymId && !on && !switchedOn.current.has(id)) return hide();
     const now = latest.current;
     if (!now || isHiding.current) return;
+    if (on) switchedOn.current.add(id);
+    else switchedOn.current.delete(id);
     const all = now.places.all.map((place) => (place.id === id ? { ...place, on } : place));
-    begin({ ...now, places: { all, isAnywhere: false } }, () => switchPlace(app.store, of(), id, on));
+    begin({ ...now, places: { all, isAnywhere: false } }, () => switchPlace(app.store, of(), id, on, before.current));
   };
   if (page === 'gyms') {
     return (

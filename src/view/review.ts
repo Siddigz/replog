@@ -8,7 +8,7 @@ import type { Kind, LocalDate, Measure, Unit } from '../core/types';
 import type { Db } from '../data/db';
 import { WEIGHTS, importFitnotes, isAssisted, matchExercises, readHere, removeFitnotes } from '../data/fitnotes';
 import type { FitnotesData, Found, Here, HereOf, Imported, ImportResult, NotKept, OwnExercise } from '../data/fitnotes';
-import { usesMachines } from '../data/store';
+import { createStore, usesMachines } from '../data/store';
 import { checkClock, inUnit } from '../data/workoutCsv';
 import type { Store } from '../data/store';
 import { searchKey } from './find';
@@ -58,7 +58,7 @@ export interface Reviewed {
   detail: string;
   /** Null when nothing like it was found. While it is open this is only a guess. */
   becomes: Becomes | null;
-  /** It was done at home and nowhere else. */
+  /** It was done at home and nowhere else. With gyms to choose, only what was imported before they were asked. */
   home: boolean;
   /** Where its machine is said to be, which can be nowhere. Null when that is not asked. */
   gyms: string[] | null;
@@ -111,8 +111,12 @@ function placesOf(key: string, answers: Answers, onMachine: boolean, gyms: Gym[]
   const said = answers.gyms?.[key] ?? (answers.home[key] ? [HOME.id] : []);
   return said.filter((id) => isHome(id) || gyms.some((gym) => gym.id === id));
 }
-const homeOf = (rows: Reviewed[]): Set<number> =>
-  new Set(rows.flatMap(({ id, home }) => (home && id !== WEIGHTS ? [id] : [])));
+/** Those that were only done at home. Of the machines with gyms to choose, only what was imported as that before gyms were asked. */
+async function homeOf(db: Db, rows: Reviewed[]): Promise<Set<number>> {
+  const { imported } = await createStore(db, { now: () => 0, newId: () => { throw new Error('Nothing is saved here'); } }).listAt(HOME.id);
+  return new Set(rows.flatMap(({ id, home, gyms, becomes }) => (
+    id !== WEIGHTS && home && (gyms === null || (becomes?.to === 'library' && imported.has(becomes.exerciseId))) ? [id] : [])));
+}
 
 /** The exercises. `here` is what was imported of them, and `gyms` are those that are saved. */
 export function reviewOf(
@@ -141,7 +145,7 @@ export function reviewOf(
     const kind = becomes?.to === 'library' ? byId.get(becomes.exerciseId)!.kind : becomes?.to === 'own' ? becomes.kind : null;
     const onMachine = kind !== null && usesMachines(kind);
     const gyms = placesOf(key, answers, onMachine, saved);
-    const home = gyms ? gyms.length === 1 && isHome(gyms[0]) : answers.home[key] ?? exercise.home ?? false;
+    const home = (!gyms || (!answers.gyms?.[key] && (own?.there ?? 0) > 0)) && (answers.home[key] ?? exercise.home ?? false);
     const isOpen = isUnsure && (!said || isGone);
     const isHelp = becomes?.to === 'library' && canHaveHelp(becomes.exerciseId) && isAssisted(exercise.name) && weighted.has(exercise.id);
     return {
@@ -289,7 +293,7 @@ async function bring(
   const at = new Map(rows.flatMap(({ id, gyms }) => (gyms && id !== WEIGHTS ? [[id, gyms] as const] : [])));
   const file = data.asksUnit ? inUnit(data, answers.unit!) : data;
   return importFitnotes(
-    db, isAsked(WEIGHTS) ? file : { ...file, bodyWeights: [] }, choices, timeZone, { own, home: homeOf(rows), at, onShare });
+    db, isAsked(WEIGHTS) ? file : { ...file, bodyWeights: [] }, choices, timeZone, { own, home: await homeOf(db, rows), at, onShare });
 }
 
 /** Imports all that are left. */
@@ -315,7 +319,7 @@ export const importedText = ({ called, id }: Pick<Reviewed, 'called' | 'id'>, { 
 export async function takeBack(db: Db, data: FitnotesData, answers: Answers, id: Reviewed['id']): Promise<void> {
   const library = await db.all<LibraryExercise>('SELECT id, name, kind, measure, common FROM exercises WHERE deleted = 0 ORDER BY rowid');
   const rows = reviewOf(data, library, answers, '', await readHere(db, data), await savedGyms(db));
-  await removeFitnotes(db, { data, only: id, home: homeOf(rows) });
+  await removeFitnotes(db, { data, only: id, home: await homeOf(db, rows) });
 }
 
 /** For one that was taken back, so that it is answered anew. */

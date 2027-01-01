@@ -138,7 +138,7 @@ export default function ExerciseScreen() {
   const key = keyOf(view);
   const own = typed?.key === key ? typed : null;
   // A setting is for one machine, so that has to be chosen first.
-  const openSettings = () => setSheet(view.mustPick ? 'machine' : 'settings');
+  const openSettings = () => setSheet(view.mustPickToSet ? 'machine' : 'settings');
   const isHold = view.measure === 'time';
   const side = own?.side ?? sides?.start ?? null;
   const { suggestedReps, ...suggested } = suggestedOn(view, side);

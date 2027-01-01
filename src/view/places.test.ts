@@ -5,7 +5,10 @@ import { readExercise } from './exercise';
 import { readGym } from './gymList';
 import { addGym } from './gyms';
 import { startWorkout } from './home';
+import { saveExerciseSettings } from './exerciseSettings';
+import { UNNAMED } from './machines';
 import { placesText, readPlaces, switchPlace } from './places';
+import type { Before } from './places';
 import { at, openTestStore, ZONE } from './testStore';
 import type { TestStore } from './testStore';
 import { readWorkout } from './workout';
@@ -104,6 +107,8 @@ describe('an imported machine', () => {
     await test.store.put('workouts', { id: 'fn-w-1', date: '2026-02-01', started_at: 1, ended_at: 2 });
     await test.store.put('sets', { id: 'fn-set-1', workout_id: 'fn-w-1', exercise_id: 'press', machine_id: 'fn-m-1', position: 0, weight: 50, unit: 'lb', reps: 8, logged_at: 1 });
   });
+  const rows = async () => Promise.all(['machines', 'machine_gyms', 'exercise_gyms'].map((table) => test.db.all(`SELECT * FROM ${table} ORDER BY id`)));
+  const shown = async (gymId: string) => (await test.store.machinesAt('press', gymId)).map(({ id }) => id);
   const offered = async (gymId: string) => {
     await test.store.put('workouts', { id: 'now', gym_id: gymId, date: '2026-03-05', started_at: NOW });
     return (await readWorkout(test.store, 'now', NOW, ZONE))?.next.some(({ exerciseId }) => exerciseId === 'press');
@@ -117,7 +122,7 @@ describe('an imported machine', () => {
     expect(await isAnywhere()).toBe(false);
     expect([await offered(a), await offered(b)]).toEqual([true, true]);
     await turn(of('fn-m-1'), a, false);
-    // It was taken out of one.
+    // Hidden there, since the settings were opened again meanwhile.
     expect(await isAnywhere()).toBe(false);
     expect([await offered(a), await offered(b)]).toEqual([false, true]);
   });
@@ -132,10 +137,49 @@ describe('an imported machine', () => {
 
   it('that is one of several is not chosen by itself', async () => {
     await machine('fn-m-2', null, { model: 'Older Press' });
-    expect(await readPlaces(test.store, of(null))).toMatchObject({ isAnywhere: true });
-    expect(await turn(of(null), a, true)).toEqual({ machineId: null, hidden: [] });
-    expect(await names(of(null))).toEqual(['Gym A']);
-    expect((await test.store.machinesAt('press', null)).map(({ id }) => id)).toEqual(['fn-m-1', 'fn-m-2']);
+    const before = await rows();
+    for (const gymId of [a, b, null]) {
+      expect(await readPlaces(test.store, of(null, 'press', gymId))).toMatchObject({ isAnywhere: false });
+      for (const on of [true, false]) await expect(turn(of(null, 'press', gymId), a, on)).rejects.toThrow('which machine');
+      await expect(saveExerciseSettings(test.store, of(null, 'press', gymId), { note: 'Seat 4' })).rejects.toThrow('which machine');
+    }
+    expect(await rows()).toEqual(before);
+    await turn(of('fn-m-2'), a, true);
+    expect([await names(of('fn-m-1')), await names(of('fn-m-2'))]).toEqual([[], ['Gym A']]);
+  });
+
+  it('that is at another gym is not chosen by itself either', async () => {
+    await turn(of('fn-m-1'), a, true);
+    const before = await rows();
+    for (const gymId of [b, null]) await expect(turn(of(null, 'press', gymId), b, true)).rejects.toThrow('which machine');
+    expect(await rows()).toEqual(before);
+    expect(await names(of('fn-m-1', 'press', b))).toEqual(['Gym A']);
+    expect(await turn(of(UNNAMED, 'press', b), b, true)).not.toMatchObject({ machineId: 'fn-m-1' });
+  });
+
+  it('keeps one machine when another setting comes before the switch, also without a gym', async () => {
+    for (const gymId of [a, null]) {
+      const { machineId } = await saveExerciseSettings(test.store, of(null, 'press', gymId), { note: 'Seat 4', step: 10, unit: 'kg', plates: true });
+      expect(machineId).toBe('fn-m-1');
+      expect(await readPlaces(test.store, of(null, 'press', gymId))).toMatchObject({ isAnywhere: true });
+    }
+    expect(await turn(of(null, 'press', null), b, true)).toEqual({ machineId: 'fn-m-1', hidden: [] });
+    expect(await test.store.list('machines')).toHaveLength(1);
+  });
+
+  it('is as before after a switch on and off again, until the settings are opened anew', async () => {
+    await machine('red', 'Red');
+    await turn(of('red'), b, true);
+    await test.store.hideAt('press', null, b);
+    const before: Before = new Map();
+    for (const gymId of [a, b, 'home']) {
+      const was = [await names(of('fn-m-1')), await isAnywhere(), await offered(gymId), await shown(gymId)];
+      await switchPlace(test.store, of('fn-m-1'), gymId, true, before);
+      await switchPlace(test.store, of('fn-m-1'), gymId, true, before);
+      expect(await switchPlace(test.store, of('fn-m-1'), gymId, false, before)).toEqual({ machineId: 'fn-m-1', hidden: [] });
+      expect([await names(of('fn-m-1')), await isAnywhere(), await offered(gymId), await shown(gymId)], gymId).toEqual(was);
+    }
+    expect(before.size).toBe(0);
   });
 
   it('that version 4 put on the list of Home is on there, and can be switched off', async () => {

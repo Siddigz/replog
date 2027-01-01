@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { LogSet } from '../data/store';
 import { markedRow, platesFor, readExercise, reasonText } from './exercise';
 import type { ExerciseView } from './exercise';
-import { saveExerciseSettings } from './exerciseSettings';
+import { readExerciseSettings, saveExerciseSettings } from './exerciseSettings';
 import type { ExerciseChanges } from './exerciseSettings';
 import { addGym, chooseGym } from './gyms';
 import { startWorkout } from './home';
@@ -625,9 +625,12 @@ describe('machines', () => {
     expect(await press('press')).toMatchObject({ old: [] });
   });
 
+  // Version 4 made one beside an imported one.
   describe('one that a setting made before the first set', () => {
-    const set = async (changes: ExerciseChanges, machineId: string | null = null) =>
-      (await saveExerciseSettings(test.store, { exerciseId: 'press', machineId, gymId: gymA }, changes)).machineId!;
+    const set = async (changes: ExerciseChanges, machineId?: string) => {
+      if (machineId === undefined) await machine(`um|press|${gymA}`, null);
+      return (await saveExerciseSettings(test.store, { exerciseId: 'press', machineId: machineId ?? `um|press|${gymA}`, gymId: gymA }, changes)).machineId!;
+    };
     const offered = async (machineId: string | null, more: Partial<NextSet> = {}) => {
       const logged = await press('press', { machineId, weight: 50, reps: 5, ...more });
       if (typeof logged === 'string') throw new Error(logged);
@@ -677,6 +680,41 @@ describe('machines', () => {
       await attachOld(test.store, { setId, oldId: 'fn-m-1' });
       expect(await read('press', 'fn-m-1')).toMatchObject({ machineId: 'fn-m-2', title: 'Pec Deck', note: 'Seat 4' });
     });
+  });
+
+  it('a setting before the first set is about the only imported one, which the set then goes to without a question', async () => {
+    await oldMachine('fn-m-1', 'Chest Fly', [[70, 12]]);
+    const of = { exerciseId: 'press', machineId: null, gymId: gymA };
+    // The same on every machine, so it chooses none.
+    expect((await saveExerciseSettings(test.store, of, { rest: 60 })).machineId).toBeNull();
+    expect((await saveExerciseSettings(test.store, of, { note: 'Seat 4', step: 10, unit: 'lb', plates: true })).machineId).toBe('fn-m-1');
+    expect(await readExerciseSettings(test.store, of)).toMatchObject({ note: 'Seat 4', step: 10, plates: true, machineSets: 1 });
+    expect(await read('press', 'fn-m-1')).toMatchObject({ title: 'Chest Fly', note: 'Seat 4', same: null, rows: [{ last: '70 × 12' }] });
+    expect(await press('press', { machineId: 'fn-m-1', weight: 70, reps: 12 })).toMatchObject({ old: [] });
+    expect(await test.store.list('machines')).toHaveLength(1);
+    expect(await read('press')).toMatchObject({ machineId: 'fn-m-1', note: 'Seat 4' });
+  });
+
+  it('has to be picked before a setting when it is not clear which one is meant', async () => {
+    const shown = async (picked: string | null = null) => {
+      const { mustPickToSet, machines } = (await read('press', picked))!;
+      return [mustPickToSet, machines.map(({ name, detail }) => [name, detail])];
+    };
+    expect((await shown())[0]).toBe(false);
+    await oldMachine('fn-m-1', 'Chest Fly');
+    expect((await shown())[0]).toBe(false);
+    const gymB = await test.store.put('gyms', { name: 'Gym B' });
+    await machine('there', 'Blue Press', gymB);
+    const all = [['Chest Fly', 'Imported'], ['Blue Press', 'At Gym B'], ['Another machine', 'Not added yet']];
+    expect(await shown()).toEqual([true, all]);
+    for (const picked of ['fn-m-1', 'there', UNNAMED]) expect(await shown(picked)).toEqual([false, all]);
+    expect((await read('press', 'there'))!.same).toMatchObject({ gym: 'Gym B' });
+    // A set needs no answer first.
+    expect((await read('press'))!.mustPick).toBe(false);
+    await test.store.put('workouts', { id, gym_id: null });
+    expect(await shown()).toEqual([true, all]);
+    await test.store.remove('machines', 'fn-m-1');
+    expect((await shown())[0]).toBe(true);
   });
 
   it('asks about old ones only for a machine that nobody chose', async () => {

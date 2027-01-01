@@ -64,6 +64,27 @@ export async function chooseMachine(
   return { machineId: usual?.id ?? null, mustPick: !usual && (await store.machinesAt(exerciseId, gymId)).length > 1 };
 }
 
+/**
+ * What a setting is about when no machine was opened or picked. Nothing of the owner's is passed over silently: the only
+ * imported machine, when that is at no gym, and otherwise they have to say which one it is. With null and nothing to pick
+ * it is one that is not added yet, or the one that a set would go to.
+ */
+export async function machineToSet(
+  store: Store, exerciseId: string, gymId: string | null, names: Map<string, MachineName>,
+): Promise<{ machineId: string | null; mustPick: boolean }> {
+  const usual = await chooseMachine(store, { exerciseId, machineId: null }, gymId, names);
+  if (usual.machineId !== null || usual.mustPick) return { machineId: null, mustPick: usual.mustPick };
+  const all = await everyMachine(store, exerciseId, names);
+  const taken = await store.unnamedAt(exerciseId, gymId);
+  if (all.every((id) => id === taken)) return { machineId: null, mustPick: false };
+  const [first] = all;
+  return all.length === 1 && isOld({ id: first }) && names.get(first)!.gyms.length === 0 ? { machineId: first, mustPick: false } : { machineId: null, mustPick: true };
+}
+
+/** Those of an exercise, at any gym or none. One joined with another is not one of its own. */
+const everyMachine = async (store: Store, exerciseId: string, names: Map<string, MachineName>): Promise<string[]> =>
+  (await store.list<Machine>('machines')).filter(({ id, exercise_id }) => exercise_id === exerciseId && names.get(id)?.id === id).map(({ id }) => id);
+
 /** The sets of a workout that belong to an exercise, or to one of its machines. */
 export function setsOn<S extends LoggedSet>(sets: S[], { exerciseId, machineId }: Of, onMachine: boolean, names: Map<string, MachineName>): S[] {
   const endOf = (id: string | null) => id && (names.get(id)?.id ?? id);
@@ -78,19 +99,25 @@ export const allSetsOn = async (store: Store, of: Of, onMachine: boolean, names:
 /** The import gives them these ids. One that was only taken out of its gym is in no gym either. */
 export const isOld = ({ id }: Pick<MachineChoice, 'id'>): boolean => id.startsWith('fn-m-');
 
-/** The machines to pick from. `known` leaves out the one still to be made. */
+/** The machines to pick from, with those of other gyms when none is here. `known` leaves out the one still to be made. */
 export async function readMachines(
   store: Store, { exerciseId, gymId }: { exerciseId: string; gymId: string | null }, names: Map<string, MachineName>, unit: Unit,
 ): Promise<{ all: MachineOption[]; known: number }> {
   const here = await store.machinesAt(exerciseId, gymId);
   const old = gymId === null ? [] : (await store.machinesAt(exerciseId, null)).filter(isOld);
   const gym = gymId === null ? null : await store.get<{ id: string; name: string }>('gyms', gymId);
-  const twins = sameNames([...here, ...old].map(({ name }) => name ?? ''));
-  const options = await Promise.all([...here, ...old].map(async (machine): Promise<MachineOption> => {
+  const near: { id: string; name: string | null }[] = [...here, ...old];
+  const away = gymId !== null && here.length > 0 ? []
+    : (await everyMachine(store, exerciseId, names)).filter((id) => !near.some((one) => one.id === id)).map((id) => names.get(id)!);
+  const twins = sameNames([...near, ...away].map(({ name }) => name ?? ''));
+  const options = await Promise.all([...near, ...away].map(async (machine): Promise<MachineOption> => {
     const { id, name } = machine;
-    const parts = old.includes(machine) ? ['imported'] : [];
-    if (twins.has(plain(name ?? ''))) {
-      parts.push(await apartText(store, { exerciseId, machineId: id }, names.get(id)!.gyms.filter((other) => !gym || other !== gymName(gym)), unit, names.get(id)));
+    // One made while this is read is not in the names.
+    const gyms = names.get(id)?.gyms ?? [];
+    const isNamesake = twins.has(plain(name ?? ''));
+    const parts = isOld(machine) && gyms.length === 0 ? ['imported'] : !isNamesake && away.some((one) => one.id === id) && gyms.length > 0 ? [`at ${listText(gyms)}`] : [];
+    if (isNamesake) {
+      parts.push(await apartText(store, { exerciseId, machineId: id }, gyms.filter((other) => !gym || other !== gymName(gym)), unit, names.get(id)));
     }
     return { id, name: name ?? 'Without a name', detail: capital(parts.join(', ')) || null };
   }));

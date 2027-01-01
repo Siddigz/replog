@@ -718,23 +718,64 @@ function partOf(of: PartOfFile | undefined): Part {
 
 const storeAt = (tx: Db, time: number) => createStore(tx, { now: () => time, newId: () => { throw new Error('An imported row has no id'); } });
 
+// What an import put over a change by hand, such as "not at this gym", has to be dated after that, or a restore would bring the
+// change back. So its date does not tell that it is from an import. That is kept on this phone only, with what was there.
+const PLACED_OVER = 'fitnotes_placed_over';
+
+/** `updatedAt` is that of the new row: dated otherwise, it was changed since. */
+interface PlacedOver { table: 'machine_gyms' | 'exercise_gyms'; id: string; updatedAt: number; was: { deleted: number; available?: number } }
+
+async function readPlacedOver(tx: Db): Promise<PlacedOver[]> {
+  const [row] = await tx.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [PLACED_OVER]);
+  return row ? JSON.parse(row.value) as PlacedOver[] : [];
+}
+
+async function savePlacedOver(tx: Db, all: PlacedOver[]): Promise<void> {
+  await tx.run('DELETE FROM local WHERE key = ?', [PLACED_OVER]);
+  if (all.length > 0) await tx.run('INSERT INTO local (key, value) VALUES (?, ?)', [PLACED_OVER, JSON.stringify(all)]);
+}
+
 /** Puts a machine or an exercise where the owner said it is, also where it was taken out before. */
-async function place(tx: Db, table: 'machine_gyms' | 'exercise_gyms', link: Record<string, string>): Promise<void> {
+async function place(tx: Db, table: PlacedOver['table'], link: Record<string, string>): Promise<void> {
   const id = pairId(table, link)!;
-  const [held] = await tx.all<{ deleted: number; available?: number }>(`SELECT * FROM ${table} WHERE id = ?`, [id]);
+  const [held] = await tx.all<{ updated_at: number; deleted: number; available?: number }>(`SELECT * FROM ${table} WHERE id = ?`, [id]);
   if (held?.deleted === 0 && held.available !== 0) return;
-  // Dated as from the import, or it would stay when that is taken back. Once it is sent, it cannot be.
-  if (held && !await isSent(tx)) await tx.run(`DELETE FROM ${table} WHERE id = ?`, [id]);
-  await storeAt(tx, FIRST_PLACED).put(table, { ...link, ...(table === 'exercise_gyms' && { available: 1 }) });
+  // Even, as IS_PLACED has it.
+  const time = held ? Math.max(FIRST_PLACED, held.updated_at + 1 + (held.updated_at + 1) % 2) : FIRST_PLACED;
+  await storeAt(tx, time).put(table, { ...link, ...(table === 'exercise_gyms' && { available: 1 }) });
+  if (!held) return;
+  const was = { deleted: held.deleted, ...(held.available !== undefined && { available: held.available }) };
+  await savePlacedOver(tx, [...(await readPlacedOver(tx)).filter((one) => one.id !== id), { table, id, updatedAt: time, was }]);
+}
+
+/** What was there before such a row comes back, dated after it, unless the row `isNeeded` by what is still imported, or `stays`. */
+async function takeBackOver(tx: Db, table: PlacedOver['table'], { isNeeded, stays }: { isNeeded: string; stays: string }): Promise<void> {
+  const kept: PlacedOver[] = [];
+  const all = await readPlacedOver(tx);
+  if (all.length === 0) return;
+  for (const one of all) {
+    if (one.table !== table) {
+      kept.push(one);
+      continue;
+    }
+    const [row] = await tx.all<{ updated_at: number; isNeeded: number; stays: number }>(
+      `SELECT updated_at, (${isNeeded}) AS isNeeded, (${stays}) AS stays FROM ${table} WHERE id = ?`, [one.id]);
+    if (row?.updated_at !== one.updatedAt) continue;
+    if (row.isNeeded) kept.push(one);
+    else if (!row.stays) await storeAt(tx, 0).put(table, { id: one.id, ...one.was });
+  }
+  await savePlacedOver(tx, kept);
 }
 
 /** A set logged there by hand, or a machine there, keeps the exercise of a row of `exercise_gyms` at its gym. */
-const IS_USED = `(EXISTS (SELECT 1 FROM sets s JOIN workouts w ON w.id = s.workout_id
-    WHERE s.exercise_id = exercise_gyms.exercise_id AND s.id NOT GLOB 'fn-set-*' AND s.deleted = 0 AND w.gym_id = exercise_gyms.gym_id AND w.deleted = 0)
+const isUsed = (since = '') => `(EXISTS (SELECT 1 FROM sets s JOIN workouts w ON w.id = s.workout_id
+    WHERE ${since}s.exercise_id = exercise_gyms.exercise_id AND s.id NOT GLOB 'fn-set-*' AND s.deleted = 0 AND w.gym_id = exercise_gyms.gym_id AND w.deleted = 0)
   OR EXISTS (SELECT 1 FROM machine_gyms l JOIN machines m ON m.id = l.machine_id
     WHERE m.exercise_id = exercise_gyms.exercise_id AND l.gym_id = exercise_gyms.gym_id AND l.deleted = 0 AND m.deleted = 0))`;
+const IS_USED = isUsed();
+const IS_PLACED_OVER = `id IN (SELECT json_extract(value, '$.id') FROM json_each((SELECT value FROM local WHERE key = '${PLACED_OVER}')))`;
 /** A machine that an import put at the gym of a row of `exercise_gyms`. */
-const HAS_PLACED = `EXISTS (SELECT 1 FROM (SELECT machine_id, gym_id FROM machine_gyms WHERE deleted = 0 AND ${IS_PLACED}) l
+const HAS_PLACED = `EXISTS (SELECT 1 FROM (SELECT machine_id, gym_id FROM machine_gyms WHERE deleted = 0 AND (${IS_PLACED} OR ${IS_PLACED_OVER})) l
   JOIN machines m ON m.id = l.machine_id WHERE m.exercise_id = exercise_gyms.exercise_id AND l.gym_id = exercise_gyms.gym_id AND m.deleted = 0)`;
 
 /**
@@ -743,11 +784,15 @@ const HAS_PLACED = `EXISTS (SELECT 1 FROM (SELECT machine_id, gym_id FROM machin
  */
 async function takePlacesBack(tx: Db, made: string[]): Promise<void> {
   if (made.length === 0) return;
-  const mine = `deleted = 0 AND ${IS_PLACED} AND (${made.map((end) => `machine_id GLOB 'fn-m-${end}'`).join(' OR ')})`;
-  const isLogged = `EXISTS (SELECT 1 FROM sets s JOIN workouts w ON w.id = s.workout_id
-    WHERE s.machine_id = machine_gyms.machine_id AND s.deleted = 0 AND w.gym_id = machine_gyms.gym_id AND w.deleted = 0)`;
-  await tx.run(`DELETE FROM machine_gyms WHERE ${mine} AND NOT ${isLogged}`);
+  const isMine = `(${made.map((end) => `machine_id GLOB 'fn-m-${end}'`).join(' OR ')})`;
+  const mine = `deleted = 0 AND ${IS_PLACED} AND ${isMine}`;
+  const isLogged = (since = '') => `EXISTS (SELECT 1 FROM sets s JOIN workouts w ON w.id = s.workout_id
+    WHERE ${since}s.machine_id = machine_gyms.machine_id AND s.deleted = 0 AND w.gym_id = machine_gyms.gym_id AND w.deleted = 0)`;
+  // What was hidden had its earlier sets there too.
+  await takeBackOver(tx, 'machine_gyms', { isNeeded: `NOT ${isMine}`, stays: isLogged('s.logged_at > machine_gyms.updated_at AND ') });
+  await tx.run(`DELETE FROM machine_gyms WHERE ${mine} AND NOT ${isLogged()}`);
   await tx.run(`UPDATE machine_gyms SET updated_at = updated_at + 1, dirty = 1 WHERE ${mine}`);
+  await takeBackOver(tx, 'exercise_gyms', { isNeeded: HAS_PLACED, stays: isUsed('s.logged_at > exercise_gyms.updated_at AND ') });
   const over = `gym_id <> '${HOME.id}' AND deleted = 0 AND available = 1 AND ${IS_PLACED} AND NOT ${HAS_PLACED}`;
   await tx.run(`DELETE FROM exercise_gyms WHERE ${over} AND NOT ${IS_USED}`);
   await tx.run(`UPDATE exercise_gyms SET updated_at = updated_at + 1, dirty = 1 WHERE ${over}`);
@@ -767,31 +812,42 @@ async function listAtHome(
   const start = `fn-set-${idStart(data)}`;
   const exerciseOf = new Map(data.sets.map((set) => [`${start}${set.id}`, set.exerciseId]));
   const isOnlyHome = new Map<string, boolean>();
-  for (const { id, on } of await tx.all<{ id: string; on: string }>(`SELECT id, exercise_id AS "on" FROM sets WHERE id GLOB '${start}*'`)) {
+  const homeMachines = new Map<string, Set<string>>();
+  for (const { id, on, machine } of await tx.all<{ id: string; on: string; machine: string | null }>(
+    `SELECT id, exercise_id AS "on", machine_id AS machine FROM sets WHERE id GLOB '${start}*'`)) {
     const from = exerciseOf.get(id);
-    if (from !== undefined && exerciseIds.has(on)) isOnlyHome.set(on, (isOnlyHome.get(on) ?? true) && home.has(from));
+    if (from === undefined || !exerciseIds.has(on)) continue;
+    isOnlyHome.set(on, (isOnlyHome.get(on) ?? true) && home.has(from));
+    if (machine !== null && home.has(from)) homeMachines.set(on, (homeMachines.get(on) ?? new Set()).add(machine));
   }
   const withMachine = new Set((await tx.all<{ id: string }>(
-    `SELECT m.exercise_id AS id FROM (SELECT machine_id FROM machine_gyms WHERE gym_id = ? AND deleted = 0 AND ${IS_PLACED}) l
+    `SELECT m.exercise_id AS id FROM (SELECT machine_id FROM machine_gyms WHERE gym_id = ? AND deleted = 0 AND (${IS_PLACED} OR ${IS_PLACED_OVER})) l
      JOIN machines m ON m.id = l.machine_id WHERE m.deleted = 0`, [HOME.id])).map(({ id }) => id));
+  const asksGyms = (await store.list<{ id: string }>('gyms')).some(({ id }) => id !== HOME.id);
   for (const exerciseId of exerciseIds) {
     if (!await store.get('exercises', exerciseId)) continue;
     const link = { exercise_id: exerciseId, gym_id: HOME.id };
     const id = pairId('exercise_gyms', link)!;
     const put = (time: number) => storeAt(tx, time).put('exercise_gyms', { ...link, available: 1 });
-    const wanted = isOnlyHome.get(exerciseId) ? 0 : withMachine.has(exerciseId) ? FIRST_PLACED : null;
     const [present] = await tx.all<{ updated_at: number; isOn: number; isHidden: number; isUsed: number }>(
       `SELECT updated_at, (deleted = 0 AND available = 1) AS isOn, (deleted = 0 AND available = 0) AS isHidden, ${IS_USED} AS isUsed FROM exercise_gyms WHERE id = ?`, [id]);
+    // Before gyms were asked, one done at home went on the list without its machine. It stays when another machine comes that is
+    // elsewhere.
+    const isListed = present?.isOn === 1 && present.updated_at < FIRST_PLACED && present.updated_at % 2 === 0;
+    if (asksGyms && isListed && (!isOnlyHome.get(exerciseId) || withMachine.has(exerciseId))) {
+      for (const machineId of homeMachines.get(exerciseId) ?? []) {
+        await place(tx, 'machine_gyms', { machine_id: machineId, gym_id: HOME.id });
+        withMachine.add(exerciseId);
+      }
+    }
+    const wanted = withMachine.has(exerciseId) ? FIRST_PLACED : isOnlyHome.get(exerciseId) ? 0 : null;
     if (!present) {
       if (wanted !== null) await put(wanted);
       continue;
     }
     const { updated_at: time, isOn, isHidden, isUsed } = present;
     if (time >= FIRST_BY_HAND || isHidden) {
-      if (!isOn && wanted !== null && placed.has(exerciseId)) {
-        if (!await isSent(tx)) await tx.run('DELETE FROM exercise_gyms WHERE id = ?', [id]);
-        await put(wanted);
-      }
+      if (!isOn && placed.has(exerciseId)) await place(tx, 'exercise_gyms', link);
       continue;
     }
     if (!isOn || time % 2 === 1) {

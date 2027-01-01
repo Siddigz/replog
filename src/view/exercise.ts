@@ -15,7 +15,7 @@ import type { Store } from '../data/store';
 import { amountText, inUnit, round, shown } from './amounts';
 import { loadOf, nextSide, onSide, sidesIn } from './help';
 import type { NextSides, Side, Sides } from './help';
-import { askSame, chooseMachine, readMachines, setsOn } from './machines';
+import { UNNAMED, askSame, chooseMachine, machineToSet, readMachines, setsOn } from './machines';
 import type { MachineOption, Of, SameQuestion } from './machines';
 import { dateText, listText, machineNamer } from './names';
 import type { Title } from './names';
@@ -60,6 +60,8 @@ export interface ExerciseView extends Title {
   canPick: boolean;
   /** There are several here and none was used yet. */
   mustPick: boolean;
+  /** There is none here, and a setting could be about one from elsewhere. A set needs no answer to that. */
+  mustPickToSet: boolean;
   /** To ask before anything else, for a machine that is at another gym only. */
   same: SameQuestion | null;
   muscles: { primary: Muscle[]; secondary: Muscle[] };
@@ -148,6 +150,7 @@ export async function readExercise(
     gymId, measure: exercise.measure, noWeight,
     startWeight, sides: start && { start, other: onOther(nextOn(start === 'help' ? 'added' : 'help')) },
     machineId, machines: options?.all ?? [], canPick: options !== null && options.known + Number(machineId === null) > 1, mustPick,
+    mustPickToSet: isNew && wanted !== UNNAMED && (await machineToSet(store, exerciseId, gymId, names)).mustPick,
     same: machineId === null || own.length > 0 ? null : await askSame(store, { exerciseId, machineId }, gymId, names, unit),
     muscles, note: machine?.note ?? exercise.note, setup,
     rows: Array.from({ length: count }, (_, i) => ({
