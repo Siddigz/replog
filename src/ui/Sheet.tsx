@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ScrollViewInstance } from 'react-native';
-import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import type { ScrollViewInstance, TextLayoutEvent } from 'react-native';
+import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { note, noteWindows } from '../device/trace';
 import { createSheets } from '../view/sheets';
@@ -31,6 +31,7 @@ interface SheetProps {
 /** Comes up over a screen. It closes with X, the back button and a tap outside. */
 export function Sheet({ name, title, subtitle, onRename, open, onClose, children, atEnd = false }: SheetProps) {
   const { top, bottom } = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const { buttons, space } = useNavigationBar();
   const [below] = useState(() => new Animated.Value(0));
   // React Native makes the window of a Modal ahead of time. When the Modal is taken away again before it was put on
@@ -89,7 +90,9 @@ export function Sheet({ name, title, subtitle, onRename, open, onClose, children
           <View style={styles.top}>
             <View style={styles.names}>
               <View style={styles.title}>
-                <View accessible accessibilityRole="header" style={styles.text}><Text kind="title" size={32} lines={3}>{title}</Text></View>
+                <View accessible accessibilityRole="header" style={styles.text}>
+                  {onRename ? <SnugTitle key={`${title} ${fontScale}`}>{title}</SnugTitle> : <Text kind="title" size={32} lines={3}>{title}</Text>}
+                </View>
                 {onRename && (
                   <Press name="pencil" onPress={onRename} accessibilityLabel="Change the name" style={styles.pencil}>
                     <Icon name="pencil" size={22} colour="quiet" />
@@ -113,6 +116,16 @@ export function Sheet({ name, title, subtitle, onRename, open, onClose, children
   );
 }
 
+/** As wide as its words, to keep the pencil beside them. Android makes a title of two lines as wide as it can be. */
+function SnugTitle({ children }: { children: string }) {
+  const [width, setWidth] = useState<number>();
+  const fit = ({ nativeEvent: { lines } }: TextLayoutEvent) => {
+    // With the room that Text keeps at the end.
+    if (width === undefined && lines.length > 1) setWidth(Math.ceil(Math.max(...lines.map((line) => line.width))) + 5);
+  };
+  return <Text kind="title" size={32} lines={3} onTextLayout={fit} style={{ width }}>{children}</Text>;
+}
+
 const styles = StyleSheet.create({
   shade: { flex: 1, justifyContent: 'flex-end', backgroundColor: SHADE },
   sheet: { flexShrink: 1, backgroundColor: colours.card, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
@@ -121,6 +134,6 @@ const styles = StyleSheet.create({
   title: { flexDirection: 'row', alignItems: 'center' },
   text: { flexShrink: 1 },
   // The area to press is larger than what is seen, and makes the title no taller.
-  pencil: { width: 48, height: 48, marginVertical: -6, alignItems: 'center', justifyContent: 'center' },
+  pencil: { width: 48, height: 48, marginVertical: -6, marginLeft: -6, alignItems: 'center', justifyContent: 'center' },
   scroll: { flexGrow: 0, flexShrink: 1 },
 });

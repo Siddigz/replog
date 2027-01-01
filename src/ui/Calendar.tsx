@@ -79,7 +79,7 @@ function Months({ months, problem, header, onDay }: MonthsProps) {
               {DOT_GROUPS.map((group) => (
                 <View key={group} style={styles.group}>
                   <View style={[styles.dot, { backgroundColor: colours[GROUP_COLOURS[group]] }]} />
-                  <Text size={14} colour="quiet" lines={1}>{group}</Text>
+                  <Text size={13} colour="quiet" lines={1}>{group}</Text>
                 </View>
               ))}
             </View>
@@ -149,8 +149,9 @@ function Day({ day: { date, day, when, groups, label }, onDay }: { day: Calendar
 
 const styles = StyleSheet.create({
   fixed: { gap: 10, paddingTop: 8, paddingBottom: 6 },
-  legend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 6 },
-  group: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  // On one line also with the largest text.
+  legend: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 4 },
+  group: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   // Half of the space between two days is on each side of them, so that the first and the last are in line with the rest.
   week: { flexDirection: 'row', marginHorizontal: -GAP / 2 },
   days: { height: TILE + GAP },
