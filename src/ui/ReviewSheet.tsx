@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import type { LocalDate, Unit } from '../core/types';
 import { WEIGHTS } from '../data/fitnotes';
-import type { Found } from '../data/fitnotes';
+import type { FitnotesData, Found } from '../data/fitnotes';
+import { fileSetsOf } from '../view/fileSets';
+import type { FileRow } from '../view/fileSets';
 import { placesFor } from '../view/gyms';
 import type { Gym } from '../view/gyms';
 import { answersFrom, removalText, searchLibrary, toggleGym } from '../view/review';
 import type { Answers, LibraryExercise, Reviewed } from '../view/review';
 import { Button } from './Button';
+import { Row } from './Card';
 import { Choices } from './Choices';
 import { ExerciseRow } from './ExerciseRow';
 import { GymChoices } from './GymChoices';
@@ -16,8 +20,13 @@ import { Search } from './Search';
 import { Sheet } from './Sheet';
 import { useStill } from './still';
 import { Text } from './Text';
+import { colours } from './theme';
 
 interface ReviewSheetProps {
+  data: FitnotesData;
+  /** What the owner said that its weights are in. */
+  unit: Unit | undefined;
+  today: LocalDate;
   row: Reviewed | null;
   /** What is imported of it, or null when that is nothing or not known yet. */
   found: Found | null;
@@ -37,17 +46,20 @@ interface ReviewSheetProps {
 
 /** More are found by typing. */
 const SHOWN = 20;
+/** The workouts that show at first, and how many fill the sheet. */
+const NEWEST = 3;
+const FILLS = 20;
 
 export const SENT = 'It can be in your online backup already, so it can’t be taken back any more.';
 
 /** What an exercise of the file becomes, with importing it and taking it back. */
-export function ReviewSheet({ row: now, found, blocked, stays, library, gyms, open, onClose, onAnswer, onImport, onTakeBack }: ReviewSheetProps) {
+export function ReviewSheet({ data, unit, today, row: now, found, blocked, stays, library, gyms, open, onClose, onAnswer, onImport, onTakeBack }: ReviewSheetProps) {
   // It stays as it was while the sheet closes.
   const held = useRef(now);
   if (open) held.current = now;
   const row = held.current;
   const { failed, refusal, clear, once, isBusy } = useOnce();
-  const [step, setStep] = useState<'main' | 'choose' | 'own'>('main');
+  const [step, setStep] = useState<'main' | 'sets' | 'choose' | 'own'>('main');
   const still = useStill();
   const [text, setText] = useState('');
   useEffect(() => {
@@ -58,7 +70,9 @@ export function ReviewSheet({ row: now, found, blocked, stays, library, gyms, op
     setText('');
   }, [open, row?.key]);
   const results = useMemo(() => (row && step === 'choose' ? searchLibrary(library, row, text) : []), [library, row, step, text]);
-  if (!row) return null;
+  const id = row?.id;
+  const inFile = useMemo(() => (id === undefined ? null : fileSetsOf(data, id, unit, today)), [data, id, unit, today]);
+  if (!row || !inFile) return null;
 
   const { becomes, sameAs, state } = row;
   const answer = (change: Parameters<typeof answersFrom>[2]) => {
@@ -89,9 +103,16 @@ export function ReviewSheet({ row: now, found, blocked, stays, library, gyms, op
   }
   return (
     <>
-      <Sheet name="review" title={row.title} subtitle={row.detail} open={open && step !== 'own'} onClose={close}>
+      <Sheet
+        name="review" title={row.title} subtitle={row.detail} open={open && step !== 'own'} onClose={close} page={step}
+        rows={step === 'sets' ? {
+          data: inFile.rows, keyExtractor: ({ key }) => key, initialNumToRender: FILLS, renderItem: ({ item, index }) => <InFile row={item} isFirst={index === 0} />,
+        } : undefined}
+        footer={step === 'sets' && <View {...still.catcher}><Button kind="other" text="Back" onPress={() => goTo('main')} /></View>}
+      >
         {step === 'choose' ? (
           <View style={styles.parts} {...still.catcher}>
+            <Text colour="quiet">{inFile.last}</Text>
             <Search value={text} onChange={setText} placeholder="Search exercises" />
             {results.slice(0, SHOWN).map(({ id, name }) => (
               <ExerciseRow key={id} exerciseId={id} title={name} lines={[]} onPress={() => choose({ becomes: { to: 'library', exerciseId: id } })} />
@@ -102,6 +123,13 @@ export function ReviewSheet({ row: now, found, blocked, stays, library, gyms, op
           </View>
         ) : (
           <View style={styles.parts} {...still.catcher}>
+            {inFile.rows.length > 0 && (
+              <View style={styles.inFile}>
+                {inFile.best && <Text size={19} style={styles.best}>{inFile.best}</Text>}
+                {inFile.rows.slice(0, NEWEST).map((one, i) => <InFile key={one.key} row={one} isFirst={i === 0} />)}
+                {inFile.rows.length > NEWEST && <Row title={inFile.all} onPress={() => goTo('sets')} />}
+              </View>
+            )}
             {summary !== '' && <Text size={19}>{summary}</Text>}
             {canImport && row.help && <Text colour="gold">{row.help}</Text>}
             {row.notKept && <Text colour="gold">{row.notKept}</Text>}
@@ -158,7 +186,21 @@ export function ReviewSheet({ row: now, found, blocked, stays, library, gyms, op
   );
 }
 
+/** A workout in the file, or a body weight. */
+function InFile({ row: { day, what }, isFirst }: { row: FileRow; isFirst: boolean }) {
+  return (
+    <View accessible style={[styles.row, !isFirst && styles.line]}>
+      <Text size={15} colour="quiet">{day}</Text>
+      <Text>{what}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  inFile: { marginTop: -6 },
+  best: { marginBottom: 4 },
+  row: { paddingVertical: 7, borderTopWidth: 1.5, borderTopColor: 'transparent' },
+  line: { borderTopColor: colours.line },
   parts: { gap: 10 },
   label: { marginTop: 6, marginBottom: 8 },
   unsure: { marginTop: 8 },

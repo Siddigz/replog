@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ScrollViewInstance, TextLayoutEvent } from 'react-native';
-import { Animated, Easing, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import type { FlatListProps, ScrollViewInstance, ScrollViewProps, TextLayoutEvent } from 'react-native';
+import { Animated, Easing, FlatList, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { note, noteWindows } from '../device/trace';
 import { createSheets } from '../view/sheets';
@@ -17,21 +17,29 @@ import { EDGE, SHADE, colours } from './theme';
 /** Those that are open. They cover every screen, so they close before one opens from outside them. */
 export const sheets = createSheets();
 
-interface SheetProps {
+interface SheetProps<Item> {
   /** For the log of what happened last, which must not have the title: that can be the name of an exercise. */
   name: SheetName;
   title: string; subtitle?: string;
   /** Puts a pencil beside the title, which changes it. */
   onRename?(): void;
-  open: boolean; onClose(): void; children: ReactNode;
+  open: boolean; onClose(): void; children?: ReactNode;
+  /** For one that shows several pages in turn. Each starts at its top, or where it was left while the sheet is open. */
+  page?: string;
+  /** In place of the children: a long list, of which only what is near to sight is drawn. */
+  rows?: Pick<FlatListProps<Item>, 'data' | 'renderItem' | 'keyExtractor' | 'initialNumToRender'>;
+  /** Stays below what scrolls. */
+  footer?: ReactNode;
   /** Scrolls down when it becomes true, for when only the button at the end is left to press. */
   atEnd?: boolean;
   /** Scrolls up when it becomes true, for when something at the top has to be seen. */
   atStart?: boolean;
 }
 
+type ScrollEvent = Parameters<NonNullable<ScrollViewProps['onScroll']>>[0];
+
 /** Comes up over a screen. It closes with X, the back button and a tap outside. */
-export function Sheet({ name, title, subtitle, onRename, open, onClose, children, atEnd = false, atStart = false }: SheetProps) {
+export function Sheet<Item = never>({ name, title, subtitle, onRename, open, onClose, children, page, rows, footer, atEnd = false, atStart = false }: SheetProps<Item>) {
   const { top, bottom } = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
   const { buttons, space } = useNavigationBar();
@@ -54,6 +62,13 @@ export function Sheet({ name, title, subtitle, onRename, open, onClose, children
     const timer = setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 300);
     return () => clearTimeout(timer);
   }, [atEnd]);
+  const offsets = useRef(new Map<string, number>());
+  useEffect(() => offsets.current.clear(), [open]);
+  // The same for as long as the page shows, since a new one would scroll there again.
+  const paged = useMemo(() => (page === undefined ? {} : {
+    contentOffset: { x: 0, y: offsets.current.get(page) ?? 0 }, scrollEventThrottle: 16,
+    onScroll: ({ nativeEvent }: ScrollEvent) => { offsets.current.set(page, nativeEvent.contentOffset.y); },
+  }), [page, isShown]);
   useEffect(() => { if (atStart) scroll.current?.scrollTo({ y: 0, animated: true }); }, [atStart]);
 
   useEffect(() => {
@@ -79,6 +94,10 @@ export function Sheet({ name, title, subtitle, onRename, open, onClose, children
     return screens.hold;
   }, [isShown, below, still]);
 
+  const frame = {
+    keyboardShouldPersistTaps: 'handled', showsVerticalScrollIndicator: false, style: styles.scroll,
+    contentContainerStyle: { paddingHorizontal: EDGE, paddingTop: 16, paddingBottom: footer ? 16 : space + 20 },
+  } as const;
   return (
     <Modal
       visible={isShown} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent
@@ -106,12 +125,8 @@ export function Sheet({ name, title, subtitle, onRename, open, onClose, children
             </View>
             <IconButton icon="close" label="Close" colour="button" onPress={closeBy('closing by its button')} />
           </View>
-          <ScrollView
-            ref={scroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
-            style={styles.scroll} contentContainerStyle={{ paddingHorizontal: EDGE, paddingTop: 16, paddingBottom: space + 20 }}
-          >
-            {children}
-          </ScrollView>
+          {rows ? <FlatList key={page} {...frame} {...rows} /> : <ScrollView key={page} ref={scroll} {...frame} {...paged}>{children}</ScrollView>}
+          {footer && <View style={{ paddingHorizontal: EDGE, paddingBottom: space + 20 }}>{footer}</View>}
           <View style={{ height: buttons }} />
         </Animated.View>
       </KeyboardAvoidingView>

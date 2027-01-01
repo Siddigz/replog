@@ -137,7 +137,7 @@ function Reviewing({ review, library, gyms, here, problem }: { review: Review; l
       </Screen>
       <Toast message={message} onDone={() => setMessage(null)} />
       <ReviewSheet
-        row={rows.find(({ id }) => id === chosen) ?? null} found={found?.of === chosen ? found.one : null}
+        data={data} unit={answers.unit} today={today} row={rows.find(({ id }) => id === chosen) ?? null} found={found?.of === chosen ? found.one : null}
         blocked={unitMissing(answers, data)} stays={stays} library={library} gyms={gyms} open={isOpen && !isImporting} onClose={close}
         onAnswer={(change) => answer(app, change)}
         onImport={async (row) => setMessage({ text: importedText(row, await runOne(app, row)), icon: 'tick' })}
