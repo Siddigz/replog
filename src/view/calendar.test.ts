@@ -140,8 +140,8 @@ describe('a day', () => {
 it('has the place of each month before it is drawn', async () => {
   await pastWorkout(test, '2026-01-10');
   // Five weeks, four and five.
-  expect(monthPlaces(await read(), { top: 12, title: 40, week: 50 })).toEqual([
-    { length: 290, offset: 12 }, { length: 240, offset: 302 }, { length: 290, offset: 542 },
+  expect(monthPlaces(await read(), { title: 40, week: 50 })).toEqual([
+    { length: 290, offset: 0 }, { length: 240, offset: 290 }, { length: 290, offset: 530 },
   ]);
 });
 

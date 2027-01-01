@@ -123,7 +123,7 @@ describe('the new name', () => {
       await test.store.put('sets', { workout_id: workoutId, exercise_id: BENCH, position: 0, weight, unit: 'lb', reps: 8, logged_at: time });
     }
     const past = async () => JSON.stringify([
-      await readDay(test.store, { date: '2026-03-01' }, NOW, ZONE), await readPast(test.store, { limit: 9 }, NOW, ZONE),
+      await readDay(test.store, { date: '2026-03-01' }, NOW, ZONE),
       await readPast(test.store, { limit: 9, of: { exerciseId: BENCH, machineId: null } }, NOW, ZONE),
     ]);
     const before = await past();

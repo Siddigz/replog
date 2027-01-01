@@ -101,9 +101,9 @@ function dayOf(date: LocalDate, trained: Trained | undefined, today: LocalDate):
 
 /** Where each month is in the list, so that it can open at the last one without drawing those before it. */
 export function monthPlaces(
-  months: readonly Month[], { top, title, week }: { top: number; title: number; week: number },
+  months: readonly Month[], { title, week }: { title: number; week: number },
 ): { length: number; offset: number }[] {
-  let offset = top;
+  let offset = 0;
   return months.map(({ weeks }) => {
     const place = { length: title + weeks.length * week, offset };
     offset += place.length;

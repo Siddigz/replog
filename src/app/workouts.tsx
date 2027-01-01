@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useApp } from '../ui/app';
 import { Press } from '../ui/Button';
+import { Calendar } from '../ui/Calendar';
 import { useGo } from '../ui/go';
 import { Header } from '../ui/Header';
 import { useLive } from '../ui/live';
@@ -11,20 +12,25 @@ import { Screen } from '../ui/Screen';
 import { Failure, Start } from '../ui/Start';
 import { Text } from '../ui/Text';
 import { colours } from '../ui/theme';
+import type { Of } from '../view/machines';
 import { readPast } from '../view/past';
 
 /** More than fill the screen, so that the next part is there before the end is reached. */
 const PART = 30;
 
-/** Every earlier workout, or those with one exercise. */
+/** Every workout on a calendar, or a list of the earlier ones with one exercise. */
 export default function WorkoutsScreen() {
   const { exerciseId, machineId = null } = useLocalSearchParams<{ exerciseId?: string; machineId?: string }>();
+  return exerciseId === undefined ? <Calendar /> : <Earlier exerciseId={exerciseId} machineId={machineId} />;
+}
+
+function Earlier({ exerciseId, machineId }: Of) {
   const app = useApp();
   const router = useRouter();
   const go = useGo();
   const [limit, setLimit] = useState(PART);
   const live = useLive(
-    () => readPast(app.store, { limit, of: exerciseId === undefined ? undefined : { exerciseId, machineId } }, app.now(), app.timeZone),
+    () => readPast(app.store, { limit, of: { exerciseId, machineId } }, app.now(), app.timeZone),
     String(limit));
 
   const { value, error } = live;
@@ -50,7 +56,7 @@ export default function WorkoutsScreen() {
     >
       <Header title={title} onBack={() => router.back()} />
       <Text colour="quiet" style={styles.hint}>
-        {rows.length === 0 ? 'No earlier workouts yet. They show here once they have ended.' : exerciseId === undefined ? 'Newest first' : 'Earlier workouts, newest first'}
+        {rows.length === 0 ? 'No earlier workouts yet. They show here once they have ended.' : 'Earlier workouts, newest first'}
       </Text>
     </Screen>
   );

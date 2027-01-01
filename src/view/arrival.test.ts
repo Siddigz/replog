@@ -548,13 +548,12 @@ describe('the length of an earlier workout', () => {
   /** What each screen says of the workouts of today, the first one first. */
   async function lengths() {
     const now = goTo(NOW + 10 * HOUR);
-    const [day, all, sessions] = await Promise.all([
-      readDay(test.store, { date: '2026-03-05' }, now, ZONE), readPast(test.store, { limit: 9 }, now, ZONE),
+    const [day, sessions] = await Promise.all([
+      readDay(test.store, { date: '2026-03-05' }, now, ZONE),
       readPast(test.store, { limit: 9, of: { exerciseId: 'bench', machineId: null } }, now, ZONE),
     ]);
-    expect(all.rows.map(({ place }) => place)).toEqual(sessions.rows.map(({ place }) => place));
     const minutes = day.workouts.map((workout) => workout.minutes);
-    expect(all.rows.reverse().map(({ place }) => /, \d+ min$/.exec(place)?.[0])).toEqual(minutes.map((one) => (one === null ? undefined : `, ${one} min`)));
+    expect(sessions.rows.reverse().map(({ place }) => /, \d+ min$/.exec(place)?.[0])).toEqual(minutes.map((one) => (one === null ? undefined : `, ${one} min`)));
     return minutes;
   }
   const stats = () => readStats(test.store, { exercise: null }, goTo(NOW + 10 * HOUR), ZONE);

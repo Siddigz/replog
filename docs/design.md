@@ -142,7 +142,8 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Best lifts | Best weight at each number of reps | Only the heaviest: hides progress at higher reps |
 | Body weight | One a day, and saving again corrects it | Several a day: a typing mistake would stay |
 | Unit of body weight | Its own, chosen where it is entered | The unit of the app: gyms have plates in lb, and a scale at home can be in kg |
-| Looking back | The days of the 12 weeks can be tapped, and Stats has a list of every workout | A month calendar: one more screen for what the list already does |
+| Looking back | A calendar that scrolls from the first month to this one, with a dot on each day for every muscle group trained. The days of the 12 weeks can be tapped too | A list of cards: long, and no sense of when. Days marked only as trained: each would have to be opened to see what was done. Dots for muscles worked a little too: most days would have nearly all five |
+| Changing a name | A pencil beside the name in the settings of an exercise. It opens both names of a machine, its own and that of the exercise, and closing saves them | A row or a field among the settings: the name took the first place, though it is rarely changed. The pencil on the page itself: in the way while training |
 | Height of a line chart | At least 15 % of the highest value, 5 % for body weight | From the lowest to the highest value: 5 lb more would look like a leap |
 | Usual times | A chart like the one of the usual days, in blocks of 3 hours | "Mostly around 6 pm" beside the days: it hides a second usual time. Each hour: too many bars to read |
 | Workouts in another time zone | Left out of the usual times when their day differs from the day here. The rest count by the phone's clock now | Storing the zone of each workout: a new column, for something rare. It can come later, for new workouts only |

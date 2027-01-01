@@ -39,7 +39,8 @@ const exercise = (id: string, kind: Kind, more: Record<string, SqlValue> = {}) =
 const day = (date: string, workoutId?: string, now = NOW): Promise<PastDay> => readDay(test.store, { date, workoutId }, now, ZONE);
 /** Each set stays on one line, and the line can break between them. */
 const solid = (sets: string) => sets.replaceAll(' ', '\u00a0').replaceAll(',\u00a0', ', ');
-const list = (limit = 30) => readPast(test.store, { limit }, NOW, ZONE);
+/** The workouts with the bench press. */
+const list = (limit = 30) => readPast(test.store, { limit, of: { exerciseId: 'bench', machineId: null } }, NOW, ZONE);
 
 beforeEach(async () => {
   test = await openTestStore(NOW);
@@ -212,7 +213,7 @@ describe('help on a pull-up', () => {
 });
 
 describe('the list', () => {
-  it('has every workout that is over, newest first, with the place, how long and what was done', async () => {
+  it('has the workouts that are over, newest first, with the place, how long and the sets', async () => {
     await past('fn-w-2025-11-06', '2025-11-06 12:00', [{}], { gym_id: null });
     await past('morning', '2026-03-02 09:00', [{ exercise: 'squat' }, {}, { exercise: 'squat' }], { focus: 'legs', minutes: 41 });
     await past('evening', '2026-03-02 18:00', [{}], { gym_id: 'gymB' });
@@ -220,11 +221,11 @@ describe('the list', () => {
     const open = await startWorkout(test.store, NOW, ZONE);
     await test.store.logSet({ workoutId: open, exerciseId: 'bench', machineId: null, weight: 1, unit: 'lb', reps: 1, seconds: null, suggestedReps: null });
     expect(await list()).toEqual({
-      title: 'All workouts', hasMore: false,
+      title: 'Bench', hasMore: false,
       rows: [
-        { workoutId: 'evening', date: '2026-03-02', title: 'Mon, Mar 2', place: 'Workout at Gym B, 60 min', what: 'Bench' },
-        { workoutId: 'morning', date: '2026-03-02', title: 'Mon, Mar 2', place: 'Leg day at Gym A, 41 min', what: 'squat, Bench' },
-        { workoutId: 'fn-w-2025-11-06', date: '2025-11-06', title: 'Thu, Nov 6, 2025', place: 'Workout, imported', what: 'Bench' },
+        { workoutId: 'evening', date: '2026-03-02', title: 'Mon, Mar 2', place: 'Workout at Gym B, 60 min', what: solid('100 × 8') },
+        { workoutId: 'morning', date: '2026-03-02', title: 'Mon, Mar 2', place: 'Leg day at Gym A, 41 min', what: solid('100 × 8') },
+        { workoutId: 'fn-w-2025-11-06', date: '2025-11-06', title: 'Thu, Nov 6, 2025', place: 'Workout, imported', what: solid('100 × 8') },
       ],
     });
   });
@@ -274,10 +275,9 @@ describe('the name of a workout without a type', () => {
   const PUSH = [{ weight: 100 }, { exercise: 'overhead' }, { exercise: 'dip' }];
   const place = async (id: string) => {
     const { date } = (await test.store.get<{ date: string }>('workouts', id))!;
-    const { rows } = await list();
     const sessions = await readPast(test.store, { limit: 30, of: { exerciseId: 'overhead', machineId: null } }, NOW, ZONE);
     const names = [
-      (await day(date, id)).workouts[0].place, rows.find(({ workoutId }) => workoutId === id)!.place.replace(/, \d+ min$/, ''),
+      (await day(date, id)).workouts[0].place,
       sessions.rows.find(({ workoutId }) => workoutId === id)!.place.replace(/, \d+ min$/, ''),
     ];
     expect(new Set(names).size).toBe(1);
@@ -291,7 +291,7 @@ describe('the name of a workout without a type', () => {
     await exercise('squat', 'barbell', { primary_muscles: '["quadriceps"]' });
   });
 
-  it('comes from what was done, on the day and in both lists', async () => {
+  it('comes from what was done, on the day and in the list', async () => {
     await past('w', '2026-03-02 18:00', PUSH);
     expect(await place('w')).toBe('Push day at Gym A');
     await past('home', '2026-03-01 18:00', PUSH, { gym_id: HOME.id });

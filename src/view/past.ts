@@ -113,13 +113,13 @@ export interface PastRow {
   title: string;
   /** With how long, when that is known. */
   place: string;
-  /** The exercises, or the sets of the only one that is asked for. */
+  /** The sets of the exercise. */
   what: string;
 }
 
-/** The newest workouts that are over, or those with an exercise, on one machine if it uses them. */
+/** The newest workouts that are over and have an exercise, on one machine if it uses them. */
 export async function readPast(
-  store: Store, { limit, of }: { limit: number; of?: Of }, now: number, timeZone: string,
+  store: Store, { limit, of }: { limit: number; of: Of }, now: number, timeZone: string,
 ): Promise<{ title: string; rows: PastRow[]; hasMore: boolean }> {
   const today = toLocal(now, timeZone).date;
   const [gyms, exercises, machines, defaultUnit] = await Promise.all([
@@ -127,44 +127,33 @@ export async function readPast(
   ]);
   const known = new Map(exercises.map((one) => [one.id, one]));
   const primaryOf = (id: string): Muscle[] => JSON.parse(known.get(id)?.primary_muscles ?? '[]');
-  const nameOf = machineNamer(machines);
-  const titleOf = ({ exerciseId, machineId }: Of) => nameOf(known.get(exerciseId)?.name ?? 'Deleted exercise', machineId).title;
-  const exercise = exercises.find(({ id }) => id === of?.exerciseId);
+  const exercise = known.get(of.exerciseId);
   const onMachine = usesMachines(exercise?.kind);
 
-  // One more than asked for, to know whether there are more.
-  const page = { limit: limit + 1 };
   const endOf = (id: string | null) => id && (machines.get(id)?.id ?? id);
-  const found = await store.pastWorkouts(of ? {
-    ...page,
+  const found = await store.pastWorkouts({
+    // One more than asked for, to know whether there are more.
+    limit: limit + 1,
     ids: (await store.doneIn({ exerciseId: of.exerciseId }))
       .filter(({ machineId }) => !onMachine || endOf(machineId) === of.machineId).map(({ workoutId }) => workoutId),
-  } : page);
+  });
   const workouts = found.slice(0, limit);
+  const workoutIds = workouts.map(({ id }) => id);
 
-  const doneIn = await store.doneIn({ workoutIds: workouts.map(({ id }) => id) });
-  const counts = countSets(doneIn);
+  const counts = countSets(await store.doneIn({ workoutIds }));
   const whats = new Map<string, string>();
-  if (of) {
-    const machine = of.machineId === null ? null : await store.get<Machine>('machines', of.machineId);
-    const unit = exercise ? setupFor(exercise, machine, defaultUnit).unit : defaultUnit;
-    const sets = setsOn(await store.setsIn({ workoutIds: workouts.map(({ id }) => id), exerciseId: of.exerciseId }), of, onMachine, machines);
-    for (const { workout_id: id, weight, unit: from, reps, seconds } of sets) {
-      // The line breaks between two sets, never inside one.
-      const own = inUnit(weight ?? 0, from ?? unit, unit);
-      const text = amountText({ weight: own, reps, seconds, load: loadOf(of.exerciseId, own, unit) }).replaceAll(' ', '\u00a0');
-      whats.set(id, whats.has(id) ? `${whats.get(id)}, ${text}` : text);
-    }
-  } else {
-    const titles = new Map<string, Set<string>>();
-    for (const done of doneIn) {
-      titles.set(done.workoutId, (titles.get(done.workoutId) ?? new Set()).add(titleOf(done)));
-    }
-    for (const [id, own] of titles) whats.set(id, [...own].join(', '));
+  const machine = of.machineId === null ? null : await store.get<Machine>('machines', of.machineId);
+  const unit = exercise ? setupFor(exercise, machine, defaultUnit).unit : defaultUnit;
+  const sets = setsOn(await store.setsIn({ workoutIds, exerciseId: of.exerciseId }), of, onMachine, machines);
+  for (const { workout_id: id, weight, unit: from, reps, seconds } of sets) {
+    // The line breaks between two sets, never inside one.
+    const own = inUnit(weight ?? 0, from ?? unit, unit);
+    const text = amountText({ weight: own, reps, seconds, load: loadOf(of.exerciseId, own, unit) }).replaceAll(' ', '\u00a0');
+    whats.set(id, whats.has(id) ? `${whats.get(id)}, ${text}` : text);
   }
 
   return {
-    title: of ? titleOf(of) : 'All workouts', hasMore: found.length > limit,
+    title: machineNamer(machines)(exercise?.name ?? 'Deleted exercise', of.machineId).title, hasMore: found.length > limit,
     rows: workouts.map((workout) => {
       const { id, date } = workout;
       const minutes = lengthOf(workout);
