@@ -50,6 +50,23 @@ export function nameToOffer(id: string, typed: string): string | null {
   return cleanName(typed) === original ? null : original;
 }
 
+export interface Names { name: string; muscles: Muscle[]; machineName: string }
+
+/** What an exercise is called when its name is emptied: what RepLog calls it, or else what it was called. */
+export const greyName = (id: string, was: string): string => repLogName(id) ?? cleanName(was);
+
+/** What to give `saveNames`, or null when nothing was changed. A machine that is emptied keeps its name, and so do the muscles. */
+export function namesToSave(id: string, start: Names, typed: Names): Partial<Names> | null {
+  const name = cleanName(typed.name) || greyName(id, start.name);
+  const machineName = cleanName(typed.machineName);
+  const changes = {
+    ...(name !== cleanName(start.name) && { name }),
+    ...(machineName && machineName !== cleanName(start.machineName) && { machineName }),
+    ...(typed.muscles.length > 0 && typed.muscles.join() !== start.muscles.join() && { muscles: typed.muscles }),
+  };
+  return Object.keys(changes).length > 0 ? changes : null;
+}
+
 /** Its sets and machines stay, out of sight. */
 export function deleteExercise(store: Store, id: string): Promise<void> {
   return store.transaction(async (inside) => {
