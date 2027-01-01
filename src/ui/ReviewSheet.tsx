@@ -5,13 +5,13 @@ import { WEIGHTS } from '../data/fitnotes';
 import type { FitnotesData, Found } from '../data/fitnotes';
 import { fileSetsOf } from '../view/fileSets';
 import type { FileRow } from '../view/fileSets';
+import { HOME } from '../core/home';
 import { placesFor } from '../view/gyms';
 import type { Gym } from '../view/gyms';
-import { answersFrom, removalText, searchLibrary, toggleGym } from '../view/review';
+import { answersFrom, removalText, searchLibrary, toggleGym, togglePlace } from '../view/review';
 import type { Answers, LibraryExercise, Reviewed } from '../view/review';
 import { Button } from './Button';
 import { Row } from './Card';
-import { Choices } from './Choices';
 import { ExerciseRow } from './ExerciseRow';
 import { GymChoices } from './GymChoices';
 import { NewExerciseSheet } from './NewExerciseSheet';
@@ -49,6 +49,8 @@ const SHOWN = 20;
 /** The workouts that show at first, and how many fill the sheet. */
 const NEWEST = 3;
 const FILLS = 20;
+/** The places of an exercise without machines. */
+const DONE_AT: Gym[] = [{ id: 'gym', name: 'Gym' }, HOME];
 
 export const SENT = 'It can be in your online backup already, so it can’t be taken back any more.';
 
@@ -93,8 +95,8 @@ export function ReviewSheet({ data, unit, today, row: now, found, blocked, stays
   const canChoose = !isWeights && (state === 'new' || (state === 'some' && row.isUnsure));
   const canImport = (state === 'new' || state === 'some') && (isWeights || (becomes !== null && becomes.to !== 'skip'));
   const own = becomes?.to === 'own' ? becomes : null;
-  // The gyms are right below it, and must not move when one is chosen.
-  const summary = canChoose && row.gyms ? row.what : row.text;
+  // The places are right below it, and must not move when one is chosen.
+  const summary = canChoose && becomes && becomes.to !== 'skip' ? row.what : row.text;
   function goTo(next: typeof step) {
     if (isBusy()) return;
     clear();
@@ -147,9 +149,9 @@ export function ReviewSheet({ data, unit, today, row: now, found, blocked, stays
             {canChoose && !row.gyms && becomes?.to !== 'skip' && (
               <View>
                 <Text size={15} colour="quiet" style={styles.label}>Done at</Text>
-                <Choices
-                  options={[{ key: 'gym', text: 'Gym' }, { key: 'home', text: 'Home' }]} chosen={[row.home ? 'home' : 'gym']}
-                  onChoose={(key) => answer({ home: key === 'home' })}
+                <GymChoices
+                  gyms={DONE_AT} chosen={row.both ? ['gym', HOME.id] : [row.home ? HOME.id : 'gym']}
+                  onPress={(id) => { if (!isBusy()) onAnswer((answers) => togglePlace(answers, row, id === HOME.id ? 'home' : 'gym')); }}
                 />
               </View>
             )}

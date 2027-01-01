@@ -312,10 +312,12 @@ export interface ImportMore {
   /** For those that become a new exercise. Without it, one keeps its name and has no kind and no muscles. */
   own?: Map<number, OwnExercise>;
   /**
-   * Those done at home, also of the ones that are left out now. What they become goes on the list of Home, unless something
-   * done at a gym becomes the same, now or in an earlier import.
+   * Those only done at home, also of the ones that are left out now. What they become goes on the list of Home, and is kept
+   * away from the gyms unless something done at a gym becomes the same, now or in an earlier import.
    */
   home?: Set<number>;
+  /** Those done at home and at a gym, as `home`. What they become goes on the list of Home, and stays at the gyms. */
+  both?: Set<number>;
   /**
    * The ids of the gyms, or Home, that the owner said each machine is at. Those that are only at Home are in `home` too. It
    * counts when the machine gets its first sets.
@@ -347,7 +349,7 @@ const PART = 500;
 
 export async function importFitnotes(
   target: Db, data: FitnotesData, choices: Map<number, string | 'new' | 'skip'>, timeZone: string,
-  { own, home, at, onShare }: ImportMore = {},
+  { own, home, both, at, onShare }: ImportMore = {},
 ): Promise<ImportResult> {
   const app = idStart(data);
   return target.transaction(async (tx) => {
@@ -553,7 +555,7 @@ export async function importFitnotes(
         else await place(tx, 'exercise_gyms', { exercise_id: exerciseId, gym_id: gymId });
       }
     }
-    await listAtHome(tx, data, home ?? new Set(), new Set([...choices].map(([id, choice]) => (choice === 'new' ? `fn-ex-${app}${id}` : choice))), atGym, placedHome);
+    await listAtHome(tx, data, { home, both }, new Set([...choices].map(([id, choice]) => (choice === 'new' ? `fn-ex-${app}${id}` : choice))), atGym, placedHome);
     if (all === 0) onShare?.(1);
     return { ...counts, workouts: rows.workouts.length, sets: rows.sets.length, bodyWeights: rows.body_weights.length };
   });
@@ -696,8 +698,8 @@ interface Part { sets: Which; bodyWeights: Which; made: string[] }
 /** The body weights of a file, in place of the id of an exercise. */
 export const WEIGHTS = 'weights';
 
-/** Without `only`, all that came from files of the same app. `home` is as for the import. */
-export interface PartOfFile { data: FitnotesData; only?: number | typeof WEIGHTS; home?: Set<number> }
+/** Without `only`, all that came from files of the same app. `home` and `both` are as for the import. */
+export interface PartOfFile { data: FitnotesData; only?: number | typeof WEIGHTS; home?: Set<number>; both?: Set<number> }
 
 const NONE: Which = { are: 'IS NULL', params: [] };
 const like = (pattern: string): Which => ({ are: `GLOB '${pattern}'`, params: [] });
@@ -800,23 +802,30 @@ async function takePlacesBack(tx: Db, made: string[]): Promise<void> {
 
 /**
  * Puts those of the given exercises that were only done at home on the list of Home, by the imported sets that are there, and
- * those with a machine that is at Home among other places, dated as `place` does. `atGym` are those that now got something
- * done at a gym: they are taken off, when an import put them there. What was put there or taken off it by hand stays as it
+ * those that are at Home among other places, dated as `place` does. `atGym` are those that an import now brought something for
+ * that was done at a gym. One without machines is then at both, and one with machines is taken off, when an import put it
+ * there. What was put there or taken off it by hand stays as it
  * is, unless a machine was now said to be there: then it is in `placed`. What a set logged there had put on it gets an even
  * number, by which `listAt` tells that it is from an import.
  */
 async function listAtHome(
-  tx: Db, data: FitnotesData, home: Set<number>, exerciseIds: Set<string>, atGym = new Set<string>(), placed = new Set<string>(),
+  tx: Db, data: FitnotesData, { home = new Set(), both = new Set() }: Pick<ImportMore, 'home' | 'both'>, exerciseIds: Set<string>,
+  atGym?: Set<string>, placed = new Set<string>(),
 ): Promise<void> {
   const store = storeAt(tx, 0);
   const start = `fn-set-${idStart(data)}`;
   const exerciseOf = new Map(data.sets.map((set) => [`${start}${set.id}`, set.exerciseId]));
   const isOnlyHome = new Map<string, boolean>();
+  const isAtHome = new Set<string>();
+  /** Those with sets of another file, which does not tell here where they were done. */
+  const hasOthers = new Set<string>();
   const homeMachines = new Map<string, Set<string>>();
   for (const { id, on, machine } of await tx.all<{ id: string; on: string; machine: string | null }>(
-    `SELECT id, exercise_id AS "on", machine_id AS machine FROM sets WHERE id GLOB '${start}*'`)) {
+    `SELECT id, exercise_id AS "on", machine_id AS machine FROM sets WHERE id GLOB 'fn-set-*'`)) {
     const from = exerciseOf.get(id);
+    if (from === undefined) hasOthers.add(on);
     if (from === undefined || !exerciseIds.has(on)) continue;
+    if (home.has(from) || both.has(from)) isAtHome.add(on);
     isOnlyHome.set(on, (isOnlyHome.get(on) ?? true) && home.has(from));
     if (machine !== null && home.has(from)) homeMachines.set(on, (homeMachines.get(on) ?? new Set()).add(machine));
   }
@@ -825,7 +834,8 @@ async function listAtHome(
      JOIN machines m ON m.id = l.machine_id WHERE m.deleted = 0`, [HOME.id])).map(({ id }) => id));
   const asksGyms = (await store.list<{ id: string }>('gyms')).some(({ id }) => id !== HOME.id);
   for (const exerciseId of exerciseIds) {
-    if (!await store.get('exercises', exerciseId)) continue;
+    const exercise = await store.get<{ kind: Kind }>('exercises', exerciseId);
+    if (!exercise) continue;
     const link = { exercise_id: exerciseId, gym_id: HOME.id };
     const id = pairId('exercise_gyms', link)!;
     const put = (time: number) => storeAt(tx, time).put('exercise_gyms', { ...link, available: 1 });
@@ -840,7 +850,16 @@ async function listAtHome(
         withMachine.add(exerciseId);
       }
     }
-    const wanted = withMachine.has(exerciseId) ? FIRST_PLACED : isOnlyHome.get(exerciseId) ? 0 : null;
+    const wantedFree = (): number | null => {
+      const isFromImport = present?.isOn === 1 && present.updated_at < FIRST_BY_HAND && present.updated_at % 2 === 0;
+      const isAlsoGym = isFromImport && present.updated_at >= FIRST_PLACED;
+      // An import takes nothing off. The answers by which it was put there can be gone, such as after a restore.
+      if (atGym && isFromImport) return isAlsoGym || atGym.has(exerciseId) ? FIRST_PLACED : 0;
+      const others = hasOthers.has(exerciseId);
+      if (!isAtHome.has(exerciseId) && !(others && isFromImport)) return null;
+      return isOnlyHome.get(exerciseId) === false || (others && (!isFromImport || isAlsoGym)) ? FIRST_PLACED : 0;
+    };
+    const wanted = !usesMachines(exercise.kind) ? wantedFree() : withMachine.has(exerciseId) ? FIRST_PLACED : isOnlyHome.get(exerciseId) ? 0 : null;
     if (!present) {
       if (wanted !== null) await put(wanted);
       continue;
@@ -856,7 +875,7 @@ async function listAtHome(
       continue;
     }
     const isPlaced = time >= FIRST_PLACED;
-    if (wanted === null ? !isPlaced && !atGym.has(exerciseId) : isPlaced === (wanted === FIRST_PLACED)) continue;
+    if (wanted === null ? !isPlaced && !atGym?.has(exerciseId) : isPlaced === (wanted === FIRST_PLACED)) continue;
     if (wanted !== null) {
       // The online backup would keep the later date.
       if (wanted === 0 && await isSent(tx)) continue;
@@ -1031,7 +1050,7 @@ export function removeFitnotes(db: Db, of?: PartOfFile): Promise<void> {
       `UPDATE exercise_gyms SET updated_at = updated_at + 1, dirty = 1
        WHERE gym_id = ? AND deleted = 0 AND available = 1 AND updated_at < ${FIRST_BY_HAND} AND updated_at % 2 = 0
          AND exercise_id NOT IN (SELECT exercise_id FROM sets WHERE id GLOB 'fn-set-*')`, [HOME.id]);
-    if (of) await listAtHome(tx, of.data, of.home ?? new Set(), new Set(touched));
+    if (of) await listAtHome(tx, of.data, of, new Set(touched));
     await forgetDaysBefore(tx, stillImported);
 
     // One that the owner saved over an imported one is theirs.

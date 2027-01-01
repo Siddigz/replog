@@ -47,6 +47,15 @@ async function isOnList(store: Store, { exerciseId, machineId }: { exerciseId: s
   return isOld({ id: machineId }) && !(await store.machineNames()).get(machineId)?.gyms.length && (await store.listAt(gymId)).imported.has(exerciseId);
 }
 
+/**
+ * Whether an import put an exercise without machines at Home only. It is not suggested at a gym then, until it is put there or
+ * done there, though it is everywhere.
+ */
+async function isKeptFrom(store: Store, exerciseId: string, gymId: string): Promise<boolean> {
+  if (isHome(gymId) || !(await store.listAt(HOME.id)).imported.has(exerciseId)) return false;
+  return !(await store.listAt(gymId)).added.has(exerciseId) && !(await store.placesOf()).get(exerciseId)?.has(gymId);
+}
+
 export async function readPlaces(store: Store, of: SettingsOf): Promise<Places> {
   const { exerciseId } = of;
   const { onMachine, machineId, mustPick } = await readOf(store, of);
@@ -55,6 +64,7 @@ export async function readPlaces(store: Store, of: SettingsOf): Promise<Places> 
     // One that is not added yet can only be here.
     if (onMachine && machineId === null && (gymId !== of.gymId || of.machineId === UNNAMED)) return false;
     if (!(await store.availableAt(gymId)).some(({ id }) => id === exerciseId)) return false;
+    if (!onMachine) return !await isKeptFrom(store, exerciseId, gymId);
     return machineId === null || await isOnList(store, { exerciseId, machineId }, gymId);
   };
   const gyms = placesFor(await listGyms(store));
@@ -116,6 +126,7 @@ export async function switchPlace(
     const isNew = onMachine && known === null && (gymId !== of.gymId || of.machineId === UNNAMED);
     const old = await linksOf(inside);
     const machineId = isNew ? await makeMachine(inside, of) : known;
+    if (!onMachine && await isKeptFrom(inside, exerciseId, gymId)) await inside.put('exercise_gyms', { exercise_id: exerciseId, gym_id: gymId, available: 1 });
     await placeAt(inside, { exerciseId, machineId }, gymId);
     const rows = [...await linksOf(inside)].flatMap(([id, { table, updated_at: updatedAt }]): HiddenRow[] => {
       const was = old.get(id);

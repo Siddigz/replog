@@ -131,16 +131,10 @@ describe('a set that RepLog has no place for', () => {
 });
 
 describe('the word home', () => {
-  it('is only there when the exercise goes on the list of Home', () => {
+  it('is there also when what is done at a gym becomes the same', () => {
     const shared = become(WIGGLE, { to: 'library', exerciseId: 'Pushups' });
-    expect(one(PUSH, shared).text).toBe('Gym');
+    expect([one(PUSH, shared).text, one(WIGGLE, shared).text]).toEqual(['Home', 'Gym']);
     expect(one(PUSH, answersFrom(shared, one(WIGGLE, shared), { home: true })).text).toBe('Home');
-  });
-
-  it('is there when what is done at a gym has no set to keep', () => {
-    const shared = become(WIGGLE, { to: 'library', exerciseId: 'Pushups' });
-    const lost = { ...data, exercises: data.exercises.map((exercise) => (exercise.id === WIGGLE ? { ...exercise, notKept: { sets: 1, distances: 0 } } : exercise)) };
-    expect(reviewOf(lost, library, shared, TODAY).find(({ id }) => id === PUSH)!.text).toBe('Home');
   });
 });
 

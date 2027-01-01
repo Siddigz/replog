@@ -881,12 +881,13 @@ describe('importFitnotes with what the owner said', () => {
     expect((await row('workouts', 'fn-w-2026-03-02')).gym_id).toBeNull();
   });
 
-  it('does not put it there when something done at a gym became the same exercise', async () => {
+  it('puts it there beside the gyms when something done at a gym became the same exercise', async () => {
     await benchSets(1);
     await sourceExercise(2, 'Gym Press');
     await sourceSet(2, { exercise_id: 2 });
     await run({ 1: 'bench', 2: 'bench' }, 'UTC', { home: new Set([1]) });
-    expect(await homeList()).toEqual([]);
+    expect(await homeList()).toEqual(['bench']);
+    expect([...(await store.listAt('home')).imported]).toEqual([]);
   });
 
   it('counts one that is left out as neither', async () => {

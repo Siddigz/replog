@@ -295,11 +295,11 @@ describe('taking one back', () => {
     expect((await one(RED)).sets).toBe(6);
   });
 
-  it('takes what is only of Home off that list so that the online backup knows, once it can have it', async () => {
+  it('lets what was only of Home be at the gyms too so that the online backup knows, once it can have it', async () => {
     await one(HOME_PUSH);
     await test.db.run("INSERT INTO local (key, value) VALUES ('waiting_since', '1')");
     await one(GYM_PUSH);
-    expect(await test.db.all('SELECT deleted, dirty FROM exercise_gyms')).toEqual([{ deleted: 1, dirty: 1 }]);
+    expect(await test.db.all('SELECT updated_at, deleted, dirty FROM exercise_gyms')).toEqual([{ updated_at: 500, deleted: 0, dirty: 1 }]);
   });
 
   it('after its sets were deleted by hand lets it come again', async () => {
