@@ -126,7 +126,7 @@ export function Sheet<Item = never>({ name, title, subtitle, onRename, open, onC
             <IconButton icon="close" label="Close" colour="button" onPress={closeBy('closing by its button')} />
           </View>
           {rows ? <FlatList key={page} {...frame} {...rows} /> : <ScrollView key={page} ref={scroll} {...frame} {...paged}>{children}</ScrollView>}
-          {footer && <View style={{ paddingHorizontal: EDGE, paddingBottom: space + 20 }}>{footer}</View>}
+          {footer && <View style={{ paddingHorizontal: EDGE, paddingTop: 12, paddingBottom: space + 20 }}>{footer}</View>}
           <View style={{ height: buttons }} />
         </Animated.View>
       </KeyboardAvoidingView>

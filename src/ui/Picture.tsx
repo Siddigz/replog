@@ -21,7 +21,12 @@ function Own({ exerciseId, children }: { exerciseId: string; children(pictured: 
   return children(value && EQUIPMENT[value]);
 }
 
-interface ThumbProps { exerciseId: string; width: number; height: number; colour?: 'background' | 'card'; onPress?(): void }
+interface ThumbProps {
+  exerciseId: string; width: number; height: number; colour?: 'background' | 'card';
+  onPress?(): void;
+  /** Read out by TalkBack, where there are several to press. */
+  label?: string;
+}
 
 /** A small drawing of the part of an exercise that says most. On a screen of its own (`card`) it has space around it. */
 export function Thumb({ exerciseId, ...props }: ThumbProps) {
@@ -34,13 +39,13 @@ export const KindThumb = ({ kind, ...props }: Omit<ThumbProps, 'exerciseId'> & {
   <Drawing exerciseId={EQUIPMENT[kind]} {...props} />;
 
 function Drawing(
-  { exerciseId, width, height, colour = 'background', onPress }: Omit<ThumbProps, 'exerciseId'> & { exerciseId: string | null },
+  { exerciseId, width, height, colour = 'background', onPress, label = 'Show the exercise' }: Omit<ThumbProps, 'exerciseId'> & { exerciseId: string | null },
 ) {
   const style = [styles.thumb, { width, height, backgroundColor: colours[colour] }];
   const space = colour === 'card' ? 18 : 6;
   const image = exerciseId && <Image source={pictureOf(exerciseId).list} resizeMode="contain" style={{ width: width - space, height: height - space }} />;
   return onPress
-    ? <Press onPress={onPress} accessibilityLabel="Show the exercise" style={style}>{image}</Press>
+    ? <Press onPress={onPress} accessibilityLabel={label} style={style}>{image}</Press>
     : <View style={style}>{image}</View>;
 }
 
@@ -49,6 +54,9 @@ export function Picture({ exerciseId }: { exerciseId: string }) {
   if (hasPicture(exerciseId)) return <Drawings exerciseId={exerciseId} />;
   return <Own exerciseId={exerciseId}>{(pictured) => pictured && <Drawings exerciseId={pictured} />}</Own>;
 }
+
+/** The same of a kind, for an exercise that is not added yet. */
+export const KindPicture = ({ kind }: { kind: Kind }) => <Drawings exerciseId={EQUIPMENT[kind]} />;
 
 function Drawings({ exerciseId }: { exerciseId: string }) {
   const { start, end } = pictureOf(exerciseId);
