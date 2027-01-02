@@ -18,7 +18,8 @@ export interface UsualSize { size: number; kind: Focus | null }
  * clear from what was done `today`, it goes by those of that kind, when there are enough. One with a single set was a slip or was broken off.
  */
 export function usualSize(past: PastSize[], { focus, isHome, today }: Pick<PastSize, 'focus' | 'isHome'> & { today: DoneSets[] }): UsualSize | null {
-  const kind = focus ?? dayType(today);
+  // Each exercise counts the same, or the kind could come and go from one set to the next.
+  const kind = focus ?? dayType(today.map((one) => ({ ...one, sets: 1 })));
   const here = past.filter((one) => one.isHome === isHome && one.exercises.reduce((sum, { sets }) => sum + sets, 0) > 1);
   const ofKind = kind ? here.filter((one) => (one.focus ?? dayType(one.exercises)) === kind) : [];
   const isOfKind = ofKind.length >= LEAST;

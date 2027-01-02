@@ -80,6 +80,13 @@ describe('the usual size of each kind of day', () => {
     expect(today(['chest', 2], ['lats', 1], ['quadriceps', 2])).toBe('full');
   });
 
+  it('does not change from one set of an exercise to the next', () => {
+    const before = [...of('chest', 2), ...of('abdominals', 1), ...of('shoulders', 1)];
+    const after = (sets: number) => usualSize(past, { focus: null, isHome: false, today: [...before, ...of('triceps', 1, sets)] });
+    expect(after(1)).toEqual({ size: DAYS.push.usual.length, kind: 'push' });
+    for (const sets of [2, 3, 6]) expect(after(sets)).toEqual(after(1));
+  });
+
   it('names no kind when there are too few of it', () => {
     const few = past.filter(({ exercises }) => exercises !== DAYS.push.usual).concat({ exercises: DAYS.push.usual, focus: null, isHome: false });
     for (const input of [{ focus: 'push' as const, today: [] }, { focus: null, today: DAYS.push.begun }]) expect(usualSize(few, { ...input, isHome: false })!.kind).toBeNull();
