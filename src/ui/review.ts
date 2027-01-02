@@ -4,7 +4,7 @@ import { ChoiceError, NotFitnotesError } from '../data/fitnotes';
 import type { FitnotesData, Imported } from '../data/fitnotes';
 import { note } from '../device/trace';
 import { Refused } from '../view/refused';
-import { answerRight, importOne, importReviewed, nothingYet, readAnswers, readLibrary, saveAnswers, startOver, takeBack, withoutAnswer } from '../view/review';
+import { answerRight, importOne, importReviewed, nothingYet, readAnswers, readLibrary, saveAnswers, saveProgress, startOver, takeBack, withoutAnswer } from '../view/review';
 import type { Answers, Reviewed, ReviewResult } from '../view/review';
 import type { App } from './app';
 
@@ -95,6 +95,8 @@ export async function runImport(app: App): Promise<void> {
   try {
     const library = await readLibrary(app.store);
     const result = await app.backup.alone(() => importReviewed(app.db, own.data, library, own.answers, app.timeZone, onShare));
+    // Its screen only saves it with an answer. What was imported stays when this fails.
+    await saveProgress(app.db, own.data, library, own.answers).catch(() => {});
     note({ what: 'import', step: 'done' });
     set({ ...own, share: null, result });
   } catch (error) {

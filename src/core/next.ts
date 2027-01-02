@@ -332,7 +332,7 @@ const byNumbers = <T>(numbersOf: (one: T) => number[]) => (a: T, b: T): number =
  * Up to three exercises to do next. For any day the areas that rested come first, then those trained yesterday, then today, and
  * within that big ones, arms and small ones. On a day for some muscles its big ones come first, then arms and small ones. Small
  * ones wait until the end of the workout, one at a time. An area that had plenty of sets this week, against what is usual, comes
- * after the others that are due, and one that had little and rested comes before the others of its size. In an area the muscle, and
+ * after the others that are due, and one that is due and had little comes before the others of its size. In an area the muscle, and
  * then the part, that rested longest comes first, and its exercises take turns. Only what the owner does or added is offered, except
  * that the last one is New while a main area or part is missing, which is one that nothing they do trains. In the first few workouts,
  * for any day, it goes before what was trained yesterday or today when it is for a muscle group never trained. On a first day it is
@@ -362,11 +362,12 @@ export function suggestNext(input: NextInput): NextPick[] {
   const week = weekOf(new Map(areas.map((area) => [area, AREAS[area].muscles])), all, sets, today);
   /** Not when it rested for most of a week. One who trains it once a week with many sets may come a day early. */
   const hadPlenty = (area: Area): boolean => week.get(area) === 'plenty' && (since(area) ?? 0) < PLENTY_DAYS;
-  const isDue = (area: Area): boolean => need(area).isDue && !hadPlenty(area);
+  /** Due ones first, then those that had plenty this week, and then the ones that are not due yet, for which the week has no say. */
+  const duePlace = (area: Area): number => (!need(area).isDue ? 2 : hadPlenty(area) ? 1 : 0);
   /** Never for what was trained today or yesterday, also if only a little. */
-  const hadLittle = (area: Area): boolean => week.get(area) === 'little' && (since(area) ?? 0) > LITTLE_DAYS && !need(area).isTouched;
-  /** Lower ones come first, among areas that are equal otherwise. */
-  const weekPlace = (area: Area): number => Number(hadPlenty(area)) - Number(hadLittle(area));
+  const hadLittle = (area: Area): boolean => week.get(area) === 'little' && need(area).isDue && (since(area) ?? 0) > LITTLE_DAYS && !need(area).isTouched;
+  /** Without anything out of the usual the areas are shown by score alone. */
+  const isOdd = areas.some((area) => duePlace(area) === 1 || hadLittle(area));
 
   /** With more history, one who leaves a muscle group out means to. */
   const isEarly = !focus && count < EARLY_WORKOUTS;
@@ -475,7 +476,7 @@ export function suggestNext(input: NextInput): NextPick[] {
     const timesToday = new Map(areas.map((area) => [area, [...todays].filter((id) => targets.get(id)?.has(area)).length]));
 
     if (hasWaiting && current.length >= FIRST_AFTER) {
-      const open = areas.filter((area) => optionsFor(area).length > 0 && isDue(area));
+      const open = areas.filter((area) => optionsFor(area).length > 0 && duePlace(area) === 0);
       const isHeld = open.some((area) => rowOf(area) === BIG_ROW && need(area).overdue <= HELD_DAYS);
       const hadSmall = areas.some((area) => rowOf(area) === SMALL_ROW && timesToday.get(area)! > 0);
       // On a day for some muscles its arms come before its small ones. Not for Full body, where calves and abs would never have their turn.
@@ -493,15 +494,16 @@ export function suggestNext(input: NextInput): NextPick[] {
     /** Lower ones are taken first. */
     const orderOf = (area: Area): number[] => {
       const { score } = need(area);
-      if (!isForMuscles) return [Number(isWaiting(area)), restPlace(area), times.get(area)!, Number(!isDue(area)), rowOf(area), weekPlace(area), -score];
+      if (!isForMuscles) return [Number(isWaiting(area)), restPlace(area), times.get(area)!, duePlace(area), rowOf(area), Number(!hadLittle(area)), -score];
       const nth = times.get(area)! + timesToday.get(area)!;
       const isEnough = nth >= (rowOf(area) === BIG_ROW ? BIG_TIMES : 1);
-      return [Number(isWaiting(area)), isEnough || isTried(area) ? SMALL_ROW + 1 : rowOf(area), nth, restPlace(area), Number(!isDue(area)), weekPlace(area), -score];
+      return [Number(isWaiting(area)), isEnough || isTried(area) ? SMALL_ROW + 1 : rowOf(area), nth, restPlace(area), duePlace(area), Number(!hadLittle(area)), -score];
     };
     while (found.length < most + after) {
       const [area] = areas.filter(hasOptions).sort(byNumbers(orderOf));
       if (!area) break;
-      take(area, isForMuscles ? [0] : [Number(isWaiting(area)) * 3 + restPlace(area), rowOf(area), times.get(area)!, weekPlace(area), -need(area).score]);
+      const weekPlaces = isOdd ? [duePlace(area), Number(!hadLittle(area))] : [0, 0];
+      take(area, isForMuscles ? [0] : [Number(isWaiting(area)) * 3 + restPlace(area), rowOf(area), times.get(area)!, ...weekPlaces, -need(area).score]);
     }
     const rest = found.splice(most).map(({ pick }) => pick);
     const known = found.sort(byNumbers(({ shown }) => shown)).map(({ pick }) => pick);

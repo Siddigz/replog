@@ -791,6 +791,30 @@ describe('the sets of this week', () => {
     expect(alone[0].isLittle).toBeUndefined();
   });
 
+  /** Each at its own number of days ago, also in the weeks before, with 4 sets. */
+  const apart = (chest: number) => [...usual([BENCH, 4], ['squat', 3], ['row', 2]).filter(({ exerciseId, date }) => !(exerciseId === BENCH && date === ago(4))), ...sets(BENCH, chest, 4)];
+
+  it('put one with plenty behind others that are due, and never behind one that is not', () => {
+    expect(targets(withSets(apart(4)))).toEqual(['chest', 'legs', 'back']);
+    expect(targets(withSets(apart(6)))).toEqual(['chest', 'legs', 'back']);
+    expect(targets(withSets(apart(6), { focus: 'upper' }))[0]).toBe('chest');
+    // Shoulders are due as well.
+    const more = [...apart(6), ...usual([PRESS, 5])];
+    expect(targets(withSets(more, { more: 1 }))).toEqual(['shoulders', 'chest', 'legs', 'back']);
+  });
+
+  it('do not hold back one that is not due for having had plenty', () => {
+    const done = [...usual([BENCH, 3], ['squat', 3], ['row', 3]), ...sets(FLAT, 8, 3)];
+    expect(targets(withSets(done))).toEqual(targets(run({ done, workouts: 20 })));
+  });
+
+  it('do not put one that had little first when it is not due', () => {
+    const done = [...usual([BENCH, 5], ['row', 5]), ...sets(PRESS, 8, 9, 16, 23, 30), ...sets(RAISE, 1, 2)];
+    const picks = withSets(done, { more: 1 });
+    expect(targets(picks)[0]).not.toContain('shoulders');
+    expect(picks.some(({ isLittle }) => isLittle)).toBe(false);
+  });
+
   it('never put one that was trained yesterday or today first', () => {
     for (const day of [0, 1]) {
       const done = [...usual([BENCH, 5], ['row', 5], [PRESS, 5]), ...sets('squat', 8, 12, 19, 26, 33), ...sets('squat', 1, day)];

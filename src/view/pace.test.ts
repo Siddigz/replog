@@ -4,6 +4,7 @@ import { addDays } from '../core/dates';
 import type { Focus } from '../core/groups';
 import { HOME } from '../core/home';
 import type { FitnotesData } from '../data/fitnotes';
+import { readProgress } from '../data/importProgress';
 import { readNextStart } from './next';
 import { paceText } from './pace';
 import { readLibrary, importOne, importReviewed, nothingYet, saveAnswers, saveProgress } from './review';
@@ -99,8 +100,8 @@ describe('the sets of the week', () => {
   });
 
   it('say when one is further up as it had little', async () => {
-    for (const day of [3, 10, 17, 24, 31]) await past(day, [BENCH, ROW, ...(day === 3 ? [] : [SQUAT])], { sets: 4 });
-    await past(3, [SQUAT], { sets: 1 });
+    for (const day of [5, 12, 19, 26, 33]) await past(day, [BENCH, ROW, ...(day === 5 ? [] : [SQUAT])], { sets: 4 });
+    await past(5, [SQUAT], { sets: 1 });
     expect((await read()).next[0]).toMatchObject({ exerciseId: SQUAT, reason: 'Legs, little this week' });
   });
 });
@@ -111,7 +112,7 @@ describe('an import', () => {
   const data: FitnotesData = {
     exercises: NAMES.map((name, i) => ({ id: i + 1, name, measure: 'reps', sets: 10 })),
     sets: DAYS.flatMap((date, day) => NAMES.flatMap((_, i) => [0, 1].map((n) => ({ id: day * 10 + i * 2 + n + 1, exerciseId: i + 1, date, weightLb: 40, reps: 10, seconds: null })))),
-    bodyWeights: [],
+    bodyWeights: [{ id: 1, date: '2026-05-04', time: '08:00:00', value: 170, unit: 'lb' }],
   };
   const answers = { ...nothingYet, becomes: Object.fromEntries(NAMES.map((name, i) => [`${i + 1}|${name}|reps`, { to: 'library' as const, exerciseId: [BENCH, SQUAT, CURL][i] }])) };
   const save = async () => saveProgress(test.db, data, await readLibrary(test.store), answers);
@@ -122,13 +123,23 @@ describe('an import', () => {
     await save();
     expect(await line()).toBeNull();
     expect((await readNextStart(test.store, 'gymA')).sets).toEqual([]);
-    await importReviewed(test.db, data, await readLibrary(test.store), answers, ZONE);
+    for (const one of [2, 3]) await importOne(test.db, data, await readLibrary(test.store), answers, one, ZONE);
     await save();
+    // The body weight is still left, which says nothing of a workout.
+    expect((await readProgress(test.db))!.left).toBe(1);
     expect(await line()).toBe('You usually do 3 exercises');
     expect((await readNextStart(test.store, 'gymA')).sets).toHaveLength(15);
   });
 
+  it('counts when all of it was imported at once without an answer', async () => {
+    const own = await readLibrary(test.store);
+    await importReviewed(test.db, data, own, nothingYet, ZONE);
+    await saveProgress(test.db, data, own, nothingYet);
+    expect(await line()).toBe('You usually do 3 exercises');
+  });
+
   it('does not count when it is not known whether something is left, but the workouts logged here do', async () => {
+    // As after a restore, or with an import of an older version.
     await importReviewed(test.db, data, await readLibrary(test.store), answers, ZONE);
     expect(await line()).toBeNull();
     for (const day of [3, 6, 9, 12]) await past(day, SIX);

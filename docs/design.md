@@ -24,7 +24,8 @@ what was chosen and why. The numbers are judgement calls, not measured.
   In the first six workouts, on a day without a focus, a muscle group never trained comes before one trained yesterday or today.
   After those, New is always the last.
 - The sets of an area in the last 7 days are held against its usual week, the median of the 8 before. From a quarter more, others that
-  are due go first until it rested 6 days. At half or less, and rested, it goes before others of its size. Nothing is hidden for it.
+  are due go first until it rested 6 days, but none that is not due. At half or less, it goes before others of its size once it is due.
+  Nothing is hidden for it.
 
 **Usual workout.** The median number of exercises of the last 10 workouts, or of those for the chosen kind of day, with at least 4. Home
 counts apart. The screen says "4 done, you usually do 6", then "That's your usual workout", and the suggestions stay.
@@ -115,7 +116,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | The reason on one that had little | "Legs, little this week", when that moved it up | Beside the days since: it took a second line, and the days are on the plates above |
 | A muscle with plenty this week | Waits until it rested 6 days | Until the week is over: one chest day a week was held back when it came a day early after a long one |
 | The week after a break, or with fewer than 3 weeks | Has no say | Comparing all the same: everything would have had little |
-| Usual size and week with imported workouts | They count only when nothing is left to import. When that is not known, as after a restore, with an import of an older version or with files of two apps, only the workouts logged here count | Counting them always: half imported ones look smaller than they were. Asking: a question for something that solves itself after a few workouts |
+| Usual size and week with imported workouts | They count only when no exercise is left to import. A body weight that is left does not matter. When that is not known, as after a restore, with an import of an older version or with files of two apps, only the workouts logged here count | Counting them always: half imported ones look smaller than they were. Asking: a question for something that solves itself after a few workouts |
 | A workout that the app ended | Counts for the usual size, as its exercises were all logged | Leaving it out: one who never presses End workout would never see a usual size |
 | End workout | At once, with Undo on the first screen | A question first: one more tap every time. Nothing: a slip would cut the workout in two |
 | Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |

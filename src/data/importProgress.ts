@@ -23,11 +23,15 @@ export async function readProgress(db: Db): Promise<{ imported: number; total: n
 }
 
 /**
- * Whether nothing is left to import, so that the imported workouts are as large as they were. False when that is not known: after a
+ * Whether no exercise is left to import, body weights aside, so that the imported workouts are as large as they were. False when that is not known: after a
  * restore, with an import of an older version, or after files of two apps, as only the last one is kept. Then the workouts logged
  * here are enough to go by after a week or two, while half imported ones would say something wrong for months.
  */
 export async function isImportWhole(db: Db): Promise<boolean> {
   const answered = await db.all('SELECT 1 FROM local WHERE key IN (?, ?, ?)', Object.values(ANSWERS));
-  return answered.length <= 1 && (await readProgress(db))?.left === 0;
+  const [row] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [PROGRESS]);
+  if (answered.length > 1 || !row) return false;
+  const left = await db.all(
+    `SELECT 1 FROM json_each(?) WHERE value NOT GLOB 'fn-bw-*' AND value NOT IN (SELECT id FROM sets) LIMIT 1`, [JSON.stringify((JSON.parse(row.value) as Progress).rest)]);
+  return left.length === 0;
 }
