@@ -9,7 +9,7 @@ import type { Kind, LocalDate } from '../core/types';
 import { usesMachines } from '../data/store';
 import type { LoggedSet, MachineName, Store } from '../data/store';
 import { listGyms, withoutHome } from './gyms';
-import { agoText, capital, machineNamer, musclesText } from './names';
+import { DAYS, agoText, capital, machineNamer, musclesText } from './names';
 import type { Title } from './names';
 import { choicesAt } from './next';
 import { stillOpen } from './openWorkout';
@@ -49,7 +49,7 @@ export interface Workout {
   focus: Focus | null;
   rest: GroupRest[];
   next: NextExercise[];
-  /** Such as "4 done, you usually do 6", or null when it is not known what is usual. */
+  /** Such as "4 done, you usually do 6", or null when it is not known what is usual. It names the kind of day it goes by. */
   pace: string | null;
   /** At Home with nothing added, so nothing can be suggested. */
   isHomeEmpty: boolean;
@@ -108,7 +108,7 @@ export async function readWorkout(
     // What was done in this workout counts as today, also after midnight, as it does for what to do next.
     rest: groupRest(all, [...before, ...current.map((exerciseId) => ({ exerciseId, date: today }))], today),
     next: await Promise.all(picks.map(toNext)),
-    pace: paceText(current.length, usualOf(lately, exercises, { gymId, focus })),
+    pace: paceText(current.length, usualOf(lately, exercises, { workoutId, gymId, focus })),
     done: await readDone(store, sets, { exceptWorkoutId: workoutId }, { exercises, machines }),
   };
 }
@@ -156,10 +156,6 @@ async function markRecords(store: Store, sets: LoggedSet[], known: Parameters<ty
   const held = !isLost && sets.some((set) => set.seconds !== null) ? await store.holds(of) : [];
   return withRecords(sets, lifted, held, unit);
 }
-
-const DAYS: Record<Focus, string> = {
-  push: 'Push day', pull: 'Pull day', legs: 'Leg day', upper: 'Upper body day', arms: 'Arm day', core: 'Core day', full: 'Full body day',
-};
 
 /** What stands above the minutes, such as "Push day at Gym A". */
 export function dayText({ focus, gymId, gymName }: Pick<Workout, 'focus' | 'gymId' | 'gymName'>): string {

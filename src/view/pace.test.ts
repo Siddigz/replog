@@ -45,12 +45,23 @@ beforeEach(async () => {
   id = await past(0, [], { isOpen: true });
 });
 
-it('the words', () => {
-  expect([0, 1, 5, 6, 9].map((done) => paceText(done, 6))).toEqual([
-    'You usually do 6 exercises', '1 done, you usually do 6', '5 done, you usually do 6', 'That’s your usual workout', 'That’s your usual workout',
-  ]);
-  expect(paceText(0, 1)).toBe('You usually do 1 exercise');
-  expect(paceText(3, null)).toBeNull();
+describe('the words', () => {
+  it('of all workouts', () => {
+    const all = { size: 6, kind: null };
+    expect([0, 1, 5, 6, 9].map((done) => paceText(done, all))).toEqual([
+      'You usually do 6 exercises', '1 done, you usually do 6', '5 done, you usually do 6', 'That’s your usual workout', 'That’s your usual workout',
+    ]);
+    expect(paceText(0, { size: 1, kind: null })).toBe('You usually do 1 exercise');
+    expect(paceText(3, null)).toBeNull();
+  });
+
+  it.each<[Focus, string]>([
+    ['push', 'push day'], ['pull', 'pull day'], ['legs', 'leg day'], ['upper', 'upper body day'], ['arms', 'arm day'], ['core', 'core day'], ['full', 'full body day'],
+  ])('of %s days', (kind, day) => {
+    expect([0, 4, 7].map((done) => paceText(done, { size: 7, kind }))).toEqual([
+      `You usually do 7 on ${day}s`, `4 done, usually 7 on ${day}s`, `That’s your usual ${day}`,
+    ]);
+  });
 });
 
 describe('the usual size', () => {
@@ -82,10 +93,28 @@ describe('the usual size', () => {
     const home = await past(0, [], { gymId: HOME.id, isOpen: true });
     expect(await line(home)).toBeNull();
     await test.store.put('workouts', { id, focus: 'push' });
-    expect(await line()).toBe('You usually do 3 exercises');
+    expect(await line()).toBe('You usually do 3 on push days');
     for (const day of [5, 8, 11, 14]) await past(day, [BENCH, CURL], { gymId: HOME.id });
     expect(await line(home)).toBe('You usually do 2 exercises');
-    expect(await line()).toBe('You usually do 3 exercises');
+    expect(await line()).toBe('You usually do 3 on push days');
+  });
+
+  it('with Any goes by the kind that today turns out to be, and back when an exercise is taken out', async () => {
+    const push = [BENCH, 'Dumbbell_Bench_Press', 'Incline_Dumbbell_Press', PRESS, 'Side_Lateral_Raise', PUSHDOWN, 'Dumbbell_Flyes'];
+    const legs = [SQUAT, 'Lying_Leg_Curls', 'Leg_Press', 'Standing_Calf_Raises'];
+    for (const day of [3, 7, 10, 14]) await past(day, push);
+    for (const day of [4, 8, 11, 15]) await past(day, legs);
+    const all = 'You usually do 6 exercises';
+    expect(await line()).toBe(all);
+    await put(id, BENCH, 3, TODAY);
+    await put(id, PRESS, 3, TODAY);
+    expect(await line()).toBe('2 done, you usually do 6');
+    await put(id, PUSHDOWN, 1, TODAY);
+    expect(await line()).toBe('3 done, usually 7 on push days');
+    await test.store.remove('sets', `s${count}`);
+    expect(await line()).toBe('2 done, you usually do 6');
+    await test.store.put('workouts', { id, focus: 'legs' });
+    expect(await line()).toBe('2 done, usually 4 on leg days');
   });
 });
 

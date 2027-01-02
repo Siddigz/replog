@@ -1,4 +1,5 @@
 // How exercises, machines, muscles and days read on screen.
+import type { Focus } from '../core/groups';
 import type { Kind, LocalDate, Muscle } from '../core/types';
 import type { MachineName } from '../data/store';
 import { MONTHS } from './charts';
@@ -22,6 +23,11 @@ export function musclesText({ primary, secondary }: { primary: Muscle[]; seconda
   const main = capital(listText(primary));
   return main && others.length > 0 ? `${main}, also ${listText(others)}` : main;
 }
+
+/** What a day for some muscles is called. */
+export const DAYS: Record<Focus, string> = {
+  push: 'Push day', pull: 'Pull day', legs: 'Leg day', upper: 'Upper body day', arms: 'Arm day', core: 'Core day', full: 'Full body day',
+};
 
 /** Such as "4 days ago". `never` is what to say for null. */
 export function agoText(days: number | null, never: string): string {

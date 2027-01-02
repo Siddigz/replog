@@ -27,8 +27,10 @@ what was chosen and why. The numbers are judgement calls, not measured.
   are due go first until it rested 6 days, but none that is not due. At half or less, it goes before others of its size once it is due.
   Nothing is hidden for it.
 
-**Usual workout.** The median number of exercises of the last 10 workouts, or of those for the chosen kind of day, with at least 4. Home
-counts apart. The screen says "4 done, you usually do 6", then "That's your usual workout", and the suggestions stay.
+**Usual workout.** The median number of exercises of the last 10 workouts, or of those for the same kind of day, with at least 4. The kind is
+the one chosen, or the one that today's exercises make clear, as in the names of earlier workouts. Home counts apart. An exercise on two
+machines counts once. The screen says "4 done, you usually do 6" or "4 done, usually 7 on push days", then "That's your usual workout" or
+"That's your usual push day", and the suggestions stay.
 
 **Arriving.** Once a gym's place is saved, the app reads the location when it opens, comes back to the front or a workout starts, and
 chooses the saved gym within 200 m. It never does so in the background. Start does not wait for it: a workout without a set goes to
@@ -111,6 +113,7 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | A suggestion swiped away | Gone until another type of day is chosen or the screen is left. The next one of the same ranking comes in at the bottom. A New one moves up with the others, and no second one follows it | Saving it, or counting it as passed over: it only says not now. The one below in the same area at once: five chest exercises could follow each other |
 | Ranking the suggestions | Fixed rules | A learned model: too little history yet. A small one may replace the ranking later, only if it does better than these rules |
 | When a workout is enough | Learned from their own workouts, in one quiet line | A number to set, or a plan: one more thing to keep up. A message, or no more suggestions after it: it would nag on a long day and stop a good one |
+| The size without a chosen kind of day | That of all workouts, until three exercises or more make the kind clear. The line names the kind it goes by | From two exercises on: an upper or full body day can begin with two for push. Only when it is chosen: a push day would be compared with leg days |
 | Sets in a week | Held against the owner's own usual week, and only to change the order | A fixed number for each muscle, such as 10 to 20: it would be a goal to fail. Showing the sets: the same |
 | The week that is compared | The last 7 days. For little, the same weekday a week ago counts too | Weeks from Monday: every Monday would have had little. Only 7 days for both: a muscle trained twice a week would seem to have had half before each workout |
 | The reason on one that had little | "Legs, little this week", when that moved it up | Beside the days since: it took a second line, and the days are on the plates above |
