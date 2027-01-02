@@ -1,6 +1,7 @@
 // All that the online backup has to know about the import from another app.
 import { readImported } from '../data/fitnotes';
-import { hasAnswers, readProgress } from '../view/review';
+import { readProgress } from '../data/importProgress';
+import { hasAnswers } from '../view/review';
 import { useApp } from './app';
 import { useLive } from './live';
 

@@ -13,6 +13,7 @@ import { agoText, capital, machineNamer, musclesText } from './names';
 import type { Title } from './names';
 import { choicesAt } from './next';
 import { stillOpen } from './openWorkout';
+import { paceText, usualOf } from './pace';
 import { withRecords } from './records';
 import type { DoneSet } from './records';
 import { Refused } from './refused';
@@ -21,7 +22,7 @@ export interface NextExercise extends Title {
   exerciseId: string;
   /** The one at this gym to go on with, or null when it has to be chosen or is not added yet. */
   machineId: string | null;
-  /** Such as "Back, 6 days ago". */
+  /** Such as "Back, 6 days ago", with "little this week" when it is further up for that. */
   reason: string;
   /** For something that nothing they do trains. */
   isNew: boolean;
@@ -48,6 +49,8 @@ export interface Workout {
   focus: Focus | null;
   rest: GroupRest[];
   next: NextExercise[];
+  /** Such as "4 done, you usually do 6", or null when it is not known what is usual. */
+  pace: string | null;
   /** At Home with nothing added, so nothing can be suggested. */
   isHomeEmpty: boolean;
   /** In the order started. */
@@ -72,29 +75,30 @@ export async function readWorkout(
   const gymId = await store.gymOf(workoutId);
   const startedAt = await store.atGymSince(workoutId) ?? workout.started_at;
   const today = toLocal(now, timeZone).date;
-  const [gyms, all, available, list, home, places, before, starts, sets, machines, rows, notYet] = await Promise.all([
+  const [gyms, all, available, list, home, places, before, starts, sets, machines, rows, notYet, lately] = await Promise.all([
     listGyms(store), store.candidates(), store.availableAt(gymId), store.listAt(gymId), store.listAt(HOME.id), store.placesOf(), store.done(BEGINNING, workoutId), store.workoutStarts(),
     store.setsOf(workoutId), store.machineNames(), store.list<{ id: string; kind: Kind }>('exercises'), store.daysBeforeImport(),
+    store.doneLately(),
   ]);
   const onMachine = new Set(rows.filter(({ kind }) => usesMachines(kind)).map(({ id }) => id));
   const nameOf = machineNamer(machines);
   const exercises = new Map(all.map((exercise) => [exercise.id, exercise]));
   const here = new Set(available.map(({ id }) => id));
 
-  async function toNext({ exerciseId, target, daysAgo, isNew }: NextPick): Promise<NextExercise> {
+  async function toNext({ exerciseId, target, daysAgo, isNew, isLittle }: NextPick): Promise<NextExercise> {
     // One whose kind was changed can still have a machine from before.
     const machine = gymId !== null && onMachine.has(exerciseId) ? await store.usualMachine(exerciseId, gymId) : null;
     const machineId = machine?.id ?? null;
     return {
       exerciseId, machineId, ...nameOf(exercises.get(exerciseId)!.name, machineId),
-      reason: `${capital(target)}, ${agoText(daysAgo, 'not done yet').toLowerCase()}`, isNew, isHere: here.has(exerciseId),
+      reason: `${capital(target)}, ${agoText(daysAgo, 'not done yet').toLowerCase()}${isLittle ? ', little this week' : ''}`, isNew, isHere: here.has(exerciseId),
     };
   }
 
   const current = [...new Set(sets.map((set) => set.exercise_id))];
   const picks = suggestNext({
     ...choicesAt(gymId, { all, available, list, home, places }),
-    done: before, current, workouts: starts.filter(({ id }) => id !== workoutId).length, started: workout.date, today, focus, notYet, more: most - MAX_PICKS,
+    done: before, sets: lately.map((one) => (one.workoutId === workoutId ? { ...one, date: today } : one)), current, workouts: starts.filter(({ id }) => id !== workoutId).length, started: workout.date, today, focus, notYet, more: most - MAX_PICKS,
   });
 
   return {
@@ -104,6 +108,7 @@ export async function readWorkout(
     // What was done in this workout counts as today, also after midnight, as it does for what to do next.
     rest: groupRest(all, [...before, ...current.map((exerciseId) => ({ exerciseId, date: today }))], today),
     next: await Promise.all(picks.map(toNext)),
+    pace: paceText(current.length, usualOf(lately, exercises, { gymId, focus })),
     done: await readDone(store, sets, { exceptWorkoutId: workoutId }, { exercises, machines }),
   };
 }

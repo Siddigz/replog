@@ -99,7 +99,7 @@ For a day without a focus such as Push:
 %%{init: {"flowchart": {"wrappingWidth": 380, "rankSpacing": 28, "nodeSpacing": 30}}}%%
 flowchart TD
   A["What you did or added before, and this gym has or may have"] --> B["Score each muscle area: days rested against<br>its usual days, and how often you train it"]
-  B --> C["Rested areas first: big muscles, then arms, then small ones"]
+  B --> C["Rested areas first, later after plenty of sets this week:<br>big muscles, then arms, then small ones"]
   C --> D["In an area: the muscle that rested longest,<br>and its exercises take turns"]
   D --> E{{"Is a main muscle never trained?"}}
   E -- "Yes" --> F["Two of these, and a common one marked New"]

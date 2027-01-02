@@ -8,8 +8,9 @@ import { BadBackupError, exportCsv, exportJson, importJson, previewJson } from '
 import type { Preview } from '../data/transfer';
 import { checkClock, readWorkoutCsv } from '../data/workoutCsv';
 import { readChosen, shareFile, writeExport } from '../device/files';
+import { readProgress } from '../data/importProgress';
 import { exportName, lastExportText, noteExport, previewLines } from '../view/files';
-import { foundText, goOnText, progressText, readProgress, removalText } from '../view/review';
+import { foundText, goOnText, progressText, removalText } from '../view/review';
 import { useApp } from './app';
 import { BackupRow } from './BackupRow';
 import { Button } from './Button';

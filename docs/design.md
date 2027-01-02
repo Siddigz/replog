@@ -23,6 +23,11 @@ what was chosen and why. The numbers are judgement calls, not measured.
 - When nothing they have done or added trains a main muscle, the last of the three is a common exercise for it, marked "New".
   In the first six workouts, on a day without a focus, a muscle group never trained comes before one trained yesterday or today.
   After those, New is always the last.
+- The sets of an area in the last 7 days are held against its usual week, the median of the 8 before. From a quarter more, others that
+  are due go first until it rested 6 days. At half or less, and rested, it goes before others of its size. Nothing is hidden for it.
+
+**Usual workout.** The median number of exercises of the last 10 workouts, or of those for the chosen kind of day, with at least 4. Home
+counts apart. The screen says "4 done, you usually do 6", then "That's your usual workout", and the suggestions stay.
 
 **Arriving.** Once a gym's place is saved, the app reads the location when it opens, comes back to the front or a workout starts, and
 chooses the saved gym within 200 m. It never does so in the background. Start does not wait for it: a workout without a set goes to
@@ -104,6 +109,13 @@ comes once a week. Its buttons are "I'll go" (the evening before) or "In 1 hour"
 | Suggestions they ignore | Step back after three workouts, worked out from the history | Saving what was on screen: more to keep and sync for a rough rule |
 | A suggestion swiped away | Gone until another type of day is chosen or the screen is left. The next one of the same ranking comes in at the bottom. A New one moves up with the others, and no second one follows it | Saving it, or counting it as passed over: it only says not now. The one below in the same area at once: five chest exercises could follow each other |
 | Ranking the suggestions | Fixed rules | A learned model: too little history yet. A small one may replace the ranking later, only if it does better than these rules |
+| When a workout is enough | Learned from their own workouts, in one quiet line | A number to set, or a plan: one more thing to keep up. A message, or no more suggestions after it: it would nag on a long day and stop a good one |
+| Sets in a week | Held against the owner's own usual week, and only to change the order | A fixed number for each muscle, such as 10 to 20: it would be a goal to fail. Showing the sets: the same |
+| The week that is compared | The last 7 days. For little, the same weekday a week ago counts too | Weeks from Monday: every Monday would have had little. Only 7 days for both: a muscle trained twice a week would seem to have had half before each workout |
+| A muscle with plenty this week | Waits until it rested 6 days | Until the week is over: one chest day a week was held back when it came a day early after a long one |
+| The week after a break, or with fewer than 3 weeks | Has no say | Comparing all the same: everything would have had little |
+| Usual size and week with imported workouts | They count only when nothing is left to import. When that is not known, as after a restore, with an import of an older version or with files of two apps, only the workouts logged here count | Counting them always: half imported ones look smaller than they were. Asking: a question for something that solves itself after a few workouts |
+| A workout that the app ended | Counts for the usual size, as its exercises were all logged | Leaving it out: one who never presses End workout would never see a usual size |
 | End workout | At once, with Undo on the first screen | A question first: one more tap every time. Nothing: a slip would cut the workout in two |
 | Opening the app during a workout | Straight to the workout | The first screen: one more tap between sets |
 | Training at home | A place beside the gyms that starts empty and has only what is added there | A gym with every free weight on: it would suggest a barbell at home. No place at all: the same |

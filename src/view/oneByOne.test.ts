@@ -4,10 +4,11 @@ import { WEIGHTS, importFitnotes, readHere, readImported, removeFitnotes } from 
 import type { FitnotesData } from '../data/fitnotes';
 import { TABLES } from '../data/schema';
 import { watchDb } from '../data/watchDb';
+import { readProgress } from '../data/importProgress';
 import { saveExerciseSettings } from './exerciseSettings';
 import {
   answersFrom, blockedBy, goOnText, hasAnswers, importOne, importReviewed, importedText, isLeft, listOf, nothingYet, partsOf, progressOf, progressText,
-  readAnswers, readLibrary, readProgress, saveAnswers, saveProgress, startOver, startOverText, takeBack, withUnit, withoutAnswer,
+  readAnswers, readLibrary, saveAnswers, saveProgress, startOver, startOverText, takeBack, withUnit, withoutAnswer,
 } from './review';
 import type { Answers, Becomes, Reviewed } from './review';
 import { at, openTestStore, ZONE } from './testStore';

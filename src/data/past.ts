@@ -3,6 +3,7 @@ import type { Focus } from '../core/groups';
 import type { LocalDate } from '../core/types';
 import { BEFORE_START } from '../core/visits';
 import type { Db, SqlValue } from './db';
+import { isImportWhole } from './importProgress';
 import type { LoggedSet } from './store';
 
 export interface PastWorkout {
@@ -22,11 +23,19 @@ export interface PastWorkout {
 /** An exercise in a workout, one for each machine it was done on. */
 export interface DoneIn { workoutId: string; date: LocalDate; exerciseId: string; machineId: string | null; sets: number }
 
+/** An exercise in a workout that is over or in progress. */
+export interface LatelyDone { workoutId: string; gymId: string | null; date: LocalDate; focus: Focus | null; isOver: boolean; exerciseId: string; sets: number }
+
 export interface Past {
   /** Workouts that are over and have a set, newest first. */
   pastWorkouts(which?: { ids?: string[]; from?: LocalDate; to?: LocalDate; limit?: number }): Promise<PastWorkout[]>;
   /** What was done, also in the workout in progress: the oldest workout first, and each in the order started. */
   doneIn(which?: { workoutIds?: string[]; exerciseId?: string }): Promise<DoneIn[]>;
+  /**
+   * What was done in the last workouts that say how much is usual, the newest workout first. Imported ones count only when nothing is
+   * left to import, or they would look smaller than they were.
+   */
+  doneLately(): Promise<LatelyDone[]>;
   /** The sets of an exercise in these workouts, each workout's in the order logged. */
   setsIn(which: { workoutIds: string[]; exerciseId: string }): Promise<(LoggedSet & { workout_id: string })[]>;
 }
@@ -44,6 +53,9 @@ export const SINCE = `COALESCE((
       SELECT 1 FROM workouts o WHERE o.deleted = 0 AND o.id <> w.id AND o.id NOT GLOB 'fn-*' AND o.started_at <= w.started_at
         AND (o.ended_at IS NULL OR o.ended_at >= v.arrived_at))
 ), w.started_at)`;
+
+/** Enough for the last ones of each kind of day, and for the last weeks. */
+const LATELY = 200;
 
 export const isImported = (workoutId: string): boolean => workoutId.startsWith('fn-');
 
@@ -79,6 +91,20 @@ export const readsPast = (db: Db): Past => ({
        WHERE s.deleted = 0 AND w.deleted = 0${sql}
        GROUP BY w.id, s.exercise_id, s.machine_id
        ORDER BY w.date, w.started_at, w.id, MIN(s.position)`, params);
+  },
+
+  async doneLately() {
+    const rows = await db.all<Omit<LatelyDone, 'isOver'> & { isOver: number }>(
+      `SELECT w.id AS workoutId, w.gym_id AS gymId, w.date, w.focus, w.ended_at IS NOT NULL AS isOver, s.exercise_id AS exerciseId, COUNT(*) AS sets
+       FROM (
+         SELECT * FROM workouts w
+         WHERE w.deleted = 0 AND (? OR w.id NOT GLOB 'fn-*') AND EXISTS (SELECT 1 FROM sets s WHERE s.workout_id = w.id AND s.deleted = 0)
+         ORDER BY w.date DESC, w.started_at DESC, w.id DESC LIMIT ?
+       ) w JOIN sets s ON s.workout_id = w.id
+       WHERE s.deleted = 0
+       GROUP BY w.id, s.exercise_id
+       ORDER BY w.date DESC, w.started_at DESC, w.id DESC`, [Number(await isImportWhole(db)), LATELY]);
+    return rows.map((row) => ({ ...row, isOver: row.isOver === 1 }));
   },
 
   setsIn: ({ workoutIds, exerciseId }) => db.all(

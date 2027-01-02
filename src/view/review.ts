@@ -8,6 +8,8 @@ import type { Kind, LocalDate, Measure, Unit } from '../core/types';
 import type { Db } from '../data/db';
 import { WEIGHTS, importFitnotes, isAssisted, matchExercises, readHere, removeFitnotes } from '../data/fitnotes';
 import type { FitnotesData, Found, Here, HereOf, Imported, ImportResult, NotKept, OwnExercise } from '../data/fitnotes';
+import { ANSWERS, PROGRESS, readProgress } from '../data/importProgress';
+import type { Progress } from '../data/importProgress';
 import { createStore, usesMachines } from '../data/store';
 import { checkClock, inUnit } from '../data/workoutCsv';
 import type { Store } from '../data/store';
@@ -385,14 +387,13 @@ export function removalText({ sets, bodyWeights, changed, losesChanges }: Found)
 }
 
 // Kept on this phone only, so that they are there again after Android closed the app, or for another import later.
-const KEYS = { fitnotes: 'fitnotes', strong: 'import_strong', hevy: 'import_hevy' };
-const keyFor = ({ from }: Pick<FitnotesData, 'from'>): string => KEYS[from ?? 'fitnotes'];
+const keyFor = ({ from }: Pick<FitnotesData, 'from'>): string => ANSWERS[from ?? 'fitnotes'];
 
 export const saveAnswers = (db: Db, data: FitnotesData, answers: Answers): Promise<void> =>
   db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [keyFor(data), JSON.stringify(answers)]);
 
 export const hasAnswers = async (db: Db): Promise<boolean> =>
-  (await db.all('SELECT 1 FROM local WHERE key IN (?, ?, ?)', Object.values(KEYS))).length > 0;
+  (await db.all('SELECT 1 FROM local WHERE key IN (?, ?, ?)', Object.values(ANSWERS))).length > 0;
 
 export async function readAnswers(db: Db, data: FitnotesData): Promise<Answers> {
   const [row] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [keyFor(data)]);
@@ -407,12 +408,6 @@ export async function readAnswers(db: Db, data: FitnotesData): Promise<Answers> 
     return nothingYet;
   }
 }
-
-// For Settings, which does not have the file: the rows by which to tell what is imported. So it is right also after an import
-// was removed there.
-const PROGRESS = 'import_progress';
-/** `rest` are those that "Import the rest" brings or brought. */
-interface Progress { total: number; rest: string[] }
 
 /** Forgets the answers, and takes back all that came from files of this app. */
 export const startOver = (db: Db, data: FitnotesData): Promise<void> => db.transaction(async (tx) => {
@@ -435,18 +430,6 @@ export async function saveProgress(db: Db, data: FitnotesData, library: LibraryE
   const value = JSON.stringify(progress);
   const [held] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [PROGRESS]);
   if (held?.value !== value) await db.run('INSERT OR REPLACE INTO local (key, value) VALUES (?, ?)', [PROGRESS, value]);
-}
-
-/** How far the last file is, or null when none was begun with this version. */
-export async function readProgress(db: Db): Promise<{ imported: number; total: number; left: number } | null> {
-  const [row] = await db.all<{ value: string }>('SELECT value FROM local WHERE key = ?', [PROGRESS]);
-  if (!row) return null;
-  const { total, rest } = JSON.parse(row.value) as Progress;
-  const ids = JSON.stringify(rest);
-  const { length: imported } = await db.all(
-    `SELECT id FROM sets WHERE id IN (SELECT value FROM json_each(?))
-     UNION ALL SELECT id FROM body_weights WHERE id IN (SELECT value FROM json_each(?))`, [ids, ids]);
-  return { imported, total, left: rest.length - imported };
 }
 
 /** What Settings says of an import that is not finished while its file is not open, or null. */

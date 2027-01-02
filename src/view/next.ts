@@ -53,10 +53,10 @@ export function choicesAt(gymId: string | null, { all, available, list: { added,
 }
 
 /** For a workout that is still to be started there. */
-export async function readNextStart(store: Store, gymId: string | null): Promise<AtPlace & Pick<NextInput, 'done' | 'current' | 'workouts' | 'notYet'>> {
-  const [all, available, list, home, places, done, starts, notYet] = await Promise.all([
+export async function readNextStart(store: Store, gymId: string | null): Promise<AtPlace & Pick<NextInput, 'done' | 'sets' | 'current' | 'workouts' | 'notYet'>> {
+  const [all, available, list, home, places, done, starts, notYet, sets] = await Promise.all([
     store.candidates(), store.availableAt(gymId), store.listAt(gymId), store.listAt(HOME.id), store.placesOf(), store.done(BEGINNING), store.workoutStarts(),
-    store.daysBeforeImport(),
+    store.daysBeforeImport(), store.doneLately(),
   ]);
-  return { ...choicesAt(gymId, { all, available, list, home, places }), done, current: [], workouts: starts.length, notYet };
+  return { ...choicesAt(gymId, { all, available, list, home, places }), done, sets, current: [], workouts: starts.length, notYet };
 }

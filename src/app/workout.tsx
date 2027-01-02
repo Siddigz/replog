@@ -62,7 +62,7 @@ export default function WorkoutScreen() {
   useEffect(swiping.clear, [workout?.focus, swiping.clear]);
   if (!workout) return error ? <Failure error={error} onRetry={live.reload} /> : <Start />;
 
-  const { gymId, gymName, hasGyms, focus, rest, next, isHomeEmpty, done } = workout;
+  const { gymId, gymName, hasGyms, focus, rest, next, pace, isHomeEmpty, done } = workout;
   const close = () => setSheet(null);
   const failed = () => setMessage({ text: 'That did not work. Try again.' });
   const choose = (chosen: Focus | null) => {
@@ -112,6 +112,7 @@ export default function WorkoutScreen() {
         </View>
 
         <Heading>Do next</Heading>
+        {pace !== null && <Text colour="quiet" style={styles.pace}>{pace}</Text>}
         <View style={styles.next}>
           {!isHomeEmpty && (
             <Chips
@@ -196,6 +197,7 @@ const styles = StyleSheet.create({
   day: { marginVertical: -1 },
   minutes: { marginVertical: -6 },
   plates: { flexDirection: 'row', gap: 4, marginTop: 8, marginHorizontal: -4, marginBottom: 21 },
+  pace: { marginTop: 4 },
   next: { gap: 10, marginTop: 10, marginBottom: 26 },
   list: { gap: 8 },
   // The last row brings its own space.
