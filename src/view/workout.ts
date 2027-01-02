@@ -22,7 +22,7 @@ export interface NextExercise extends Title {
   exerciseId: string;
   /** The one at this gym to go on with, or null when it has to be chosen or is not added yet. */
   machineId: string | null;
-  /** Such as "Back, 6 days ago", with "little this week" when it is further up for that. */
+  /** Such as "Back, 6 days ago", or "Back, little this week" when it is further up for that. */
   reason: string;
   /** For something that nothing they do trains. */
   isNew: boolean;
@@ -91,7 +91,7 @@ export async function readWorkout(
     const machineId = machine?.id ?? null;
     return {
       exerciseId, machineId, ...nameOf(exercises.get(exerciseId)!.name, machineId),
-      reason: `${capital(target)}, ${agoText(daysAgo, 'not done yet').toLowerCase()}${isLittle ? ', little this week' : ''}`, isNew, isHere: here.has(exerciseId),
+      reason: `${capital(target)}, ${isLittle ? 'little this week' : agoText(daysAgo, 'not done yet').toLowerCase()}`, isNew, isHere: here.has(exerciseId),
     };
   }
 

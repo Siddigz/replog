@@ -101,7 +101,7 @@ describe('the sets of the week', () => {
   it('say when one is further up as it had little', async () => {
     for (const day of [3, 10, 17, 24, 31]) await past(day, [BENCH, ROW, ...(day === 3 ? [] : [SQUAT])], { sets: 4 });
     await past(3, [SQUAT], { sets: 1 });
-    expect((await read()).next[0]).toMatchObject({ exerciseId: SQUAT, reason: 'Legs, 3 days ago, little this week' });
+    expect((await read()).next[0]).toMatchObject({ exerciseId: SQUAT, reason: 'Legs, little this week' });
   });
 });
 
