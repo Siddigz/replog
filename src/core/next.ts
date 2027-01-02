@@ -2,6 +2,8 @@ import parts from '../library/parts.json';
 import { daysBetween } from './dates';
 import { byName } from './names';
 import type { LocalDate, Muscle } from './types';
+import { weekOf } from './week';
+import type { SetsDone } from './week';
 
 export interface Candidate { id: string; name: string; primary: Muscle[]; secondary: Muscle[]; common: number } // lower = more common
 export interface DoneExercise { exerciseId: string; date: LocalDate }
@@ -21,6 +23,8 @@ export interface NextPick {
   daysAgo: number | null;
   /** For something that nothing they do trains. */
   isNew: boolean;
+  /** Its area had little this week, and comes earlier for it. */
+  isLittle?: true;
 }
 
 export interface NextInput {
@@ -36,6 +40,8 @@ export interface NextInput {
   fresh: Candidate[];
   /** Before this workout. */
   done: DoneExercise[];
+  /** How many sets were done in the last weeks, with those of this workout as of today. Without them the week has no say. */
+  sets?: SetsDone[];
   /** The ids of those kept to another kind of place. They rest a muscle, but do not count as something they do here. */
   away: ReadonlySet<string>;
   /** For what an import brought: the days of the workouts logged before that, which cannot have passed it over. */
@@ -120,6 +126,7 @@ const EARLY_WORKOUTS = 6;                 // before this many earlier ones, a mu
 const MAX_REST_DAYS = 14;                 // longer rest does not raise the score, and an area that rested this long was left out
 const LITTLE_DAYS = 1;                    // trained a little today or yesterday...
 const LITTLE_COST = 0.5;                  // ...takes this off the score
+const PLENTY_DAYS = 6;                    // for so long an area that had plenty this week lets others go first
 const SHARE_WORKOUTS = 20;                // how often an area is trained goes by the last ones
 const LEAST_SHARE = 0.3;                  // what an area not in any of them still counts for
 const LEAST_TIMES = 2;                    // done less often it was only tried: a small area in those workouts, a muscle or part on any day
@@ -205,7 +212,13 @@ export function lastTrained(all: Candidate[], done: DoneExercise[], today: Local
 /** The one of `WHOLE_AREAS` that it is in. */
 const wholeOf = (area: Area): Area => WHOLE_AREAS.find((one) => AREAS[one].muscles.includes(AREAS[area].muscles[0]))!;
 
-interface Need { score: number; isDue: boolean; overdue: number }
+interface Need {
+  score: number;
+  isDue: boolean;
+  overdue: number;
+  /** Trained a little today or yesterday. */
+  isTouched: boolean;
+}
 
 /** How much an area needs an exercise. */
 function needOf(area: Area, all: Candidate[], workouts: Workout[], history: History, targets: TargetsById, day: number): Need {
@@ -213,13 +226,13 @@ function needOf(area: Area, all: Candidate[], workouts: Workout[], history: Hist
   const whole = wholeOf(area);
   const lately = workouts.slice(-SHARE_WORKOUTS);
   const times = lately.filter(({ ids }) => [...ids].some((id) => targets.get(id)?.has(area))).length;
-  const isLittle = all.some((exercise) => (daysSince(history.exercises, exercise.id, day) ?? Infinity) <= LITTLE_DAYS
+  const isTouched = all.some((exercise) => (daysSince(history.exercises, exercise.id, day) ?? Infinity) <= LITTLE_DAYS
     && !works(exercise, whole) && muscles.some((muscle) => exercise.secondary.includes(muscle)));
   const days = daysSince(history.targets, area, day) ?? MAX_REST_DAYS;
   return {
-    overdue: days - gap,
+    overdue: days - gap, isTouched,
     isDue: days >= gap && times >= (MAIN_AREAS.includes(whole) ? 1 : LEAST_TIMES),
-    score: (Math.min(days, MAX_REST_DAYS) / gap - (isLittle ? LITTLE_COST : 0)) * (LEAST_SHARE + times / Math.max(1, lately.length)),
+    score: (Math.min(days, MAX_REST_DAYS) / gap - (isTouched ? LITTLE_COST : 0)) * (LEAST_SHARE + times / Math.max(1, lately.length)),
   };
 }
 
@@ -271,7 +284,8 @@ function choose(area: Area, options: Candidate[], { history, day, skips, isUnsur
 /**
  * How often each option was passed over since it was last done, once it had rested for the gap of its area: in a workout that did
  * something else for the area, or left it out though it had rested as long as counts. A split with one day a week for an area passes
- * nothing over. What was on screen is not known, so it goes by what these rules would have chosen.
+ * nothing over. What was on screen is not known, so it goes by what these rules would have chosen. The sets of a week have no part in
+ * that: they only move whole areas, and this is about the exercises within one.
  */
 function skipsOf(options: Candidate[], added: ReadonlySet<string>, workouts: Workout[], targets: TargetsById, isUnsure: ReadonlySet<string>,
   notYet: NextInput['notYet']): Map<string, number> {
@@ -317,15 +331,16 @@ const byNumbers = <T>(numbersOf: (one: T) => number[]) => (a: T, b: T): number =
 /**
  * Up to three exercises to do next. For any day the areas that rested come first, then those trained yesterday, then today, and
  * within that big ones, arms and small ones. On a day for some muscles its big ones come first, then arms and small ones. Small
- * ones wait until the end of the workout, one at a time. In an area the muscle, and then the part, that rested longest comes first,
- * and its exercises take turns. Only what the owner does or added is offered, except that the last one is New while a main area or
- * part is missing, which is one that nothing they do trains. In the first few workouts, for any day, it goes before what was trained
- * yesterday or today when it is for a muscle group never trained. On a first day it is the most common exercises instead.
+ * ones wait until the end of the workout, one at a time. An area that had plenty of sets this week, against what is usual, comes
+ * after the others that are due, and one that had little and rested comes before the others of its size. In an area the muscle, and
+ * then the part, that rested longest comes first, and its exercises take turns. Only what the owner does or added is offered, except
+ * that the last one is New while a main area or part is missing, which is one that nothing they do trains. In the first few workouts,
+ * for any day, it goes before what was trained yesterday or today when it is for a muscle group never trained. On a first day it is
+ * the most common exercises instead.
  * With `more` the next ones of what they do follow, in the order they would be chosen, and never a second New one.
  */
-export function suggestNext({
-  all, available, unsure, added, fresh, done, away, current, workouts: count, started, today, focus, notYet, more = 0,
-}: NextInput): NextPick[] {
+export function suggestNext(input: NextInput): NextPick[] {
+  const { all, available, unsure, added, fresh, done, away, current, workouts: count, started, today, focus, notYet, sets = [], more = 0 } = input;
   const areas = focus ? ALL_AREAS.filter((area) => FOCUS_AREAS[focus].includes(area)) : WHOLE_AREAS;
   const targets = targetsById(all);
   const before = new Set(done.map(({ exerciseId }) => exerciseId).filter((id) => !away.has(id)));
@@ -344,6 +359,15 @@ export function suggestNext({
   /** 0 when it rested, 1 when it was trained yesterday and 2 when today. */
   const restPlace = (area: Area): number => 2 - Math.min(since(area) ?? 2, 2);
 
+  const week = weekOf(new Map(areas.map((area) => [area, AREAS[area].muscles])), all, sets, today);
+  /** Not when it rested for most of a week. One who trains it once a week with many sets may come a day early. */
+  const hadPlenty = (area: Area): boolean => week.get(area) === 'plenty' && (since(area) ?? 0) < PLENTY_DAYS;
+  const isDue = (area: Area): boolean => need(area).isDue && !hadPlenty(area);
+  /** Never for what was trained today or yesterday, also if only a little. */
+  const hadLittle = (area: Area): boolean => week.get(area) === 'little' && (since(area) ?? 0) > LITTLE_DAYS && !need(area).isTouched;
+  /** Lower ones come first, among areas that are equal otherwise. */
+  const weekPlace = (area: Area): number => Number(hadPlenty(area)) - Number(hadLittle(area));
+
   /** With more history, one who leaves a muscle group out means to. */
   const isEarly = !focus && count < EARLY_WORKOUTS;
   const newPick = isFirst ? null : pickNew();
@@ -354,6 +378,14 @@ export function suggestNext({
     const usual = picks.slice(0, most);
     const place = !isEarly || !areas.some((area) => isUntrained(area, history) && targets.get(newPick.exerciseId)!.has(area)) ? -1 : usual.findIndex(isLately);
     picks.splice(place < 0 ? usual.length : place, 0, newPick);
+  }
+  if (picks.some(({ isLittle }) => isLittle)) {
+    // Only said of one that is further up than it would be otherwise.
+    const without = suggestNext({ ...input, sets: [] }).map(({ exerciseId }) => exerciseId);
+    picks.forEach((pick, i) => {
+      const place = without.indexOf(pick.exerciseId);
+      if (place >= 0 && place <= i) delete pick.isLittle;
+    });
   }
   return picks.length > 0 ? picks : pickAny();
 
@@ -434,7 +466,7 @@ export function suggestNext({
       for (const one of targets.get(best.id)!) picked.add(one);
       for (const one of areas) if (works(best, one)) times.set(one, times.get(one)! + 1);
       const named = since(target) === since(area) ? area : target;
-      found.push({ shown, pick: { exerciseId: best.id, target: named, daysAgo: since(named), isNew: false } });
+      found.push({ shown, pick: { exerciseId: best.id, target: named, daysAgo: since(named), isNew: false, ...(hadLittle(area) && { isLittle: true }) } });
     };
 
     const rowOf = (area: Area): number => AREAS[area].row;
@@ -443,7 +475,7 @@ export function suggestNext({
     const timesToday = new Map(areas.map((area) => [area, [...todays].filter((id) => targets.get(id)?.has(area)).length]));
 
     if (hasWaiting && current.length >= FIRST_AFTER) {
-      const open = areas.filter((area) => optionsFor(area).length > 0 && need(area).isDue);
+      const open = areas.filter((area) => optionsFor(area).length > 0 && isDue(area));
       const isHeld = open.some((area) => rowOf(area) === BIG_ROW && need(area).overdue <= HELD_DAYS);
       const hadSmall = areas.some((area) => rowOf(area) === SMALL_ROW && timesToday.get(area)! > 0);
       // On a day for some muscles its arms come before its small ones. Not for Full body, where calves and abs would never have their turn.
@@ -460,16 +492,16 @@ export function suggestNext({
       && areas.some((one) => wholeOf(one) === wholeOf(area) && isTheirs(one, history, day) && optionsFor(one).length > 0);
     /** Lower ones are taken first. */
     const orderOf = (area: Area): number[] => {
-      const { isDue, score } = need(area);
-      if (!isForMuscles) return [Number(isWaiting(area)), restPlace(area), times.get(area)!, Number(!isDue), rowOf(area), -score];
+      const { score } = need(area);
+      if (!isForMuscles) return [Number(isWaiting(area)), restPlace(area), times.get(area)!, Number(!isDue(area)), rowOf(area), weekPlace(area), -score];
       const nth = times.get(area)! + timesToday.get(area)!;
       const isEnough = nth >= (rowOf(area) === BIG_ROW ? BIG_TIMES : 1);
-      return [Number(isWaiting(area)), isEnough || isTried(area) ? SMALL_ROW + 1 : rowOf(area), nth, restPlace(area), Number(!isDue), -score];
+      return [Number(isWaiting(area)), isEnough || isTried(area) ? SMALL_ROW + 1 : rowOf(area), nth, restPlace(area), Number(!isDue(area)), weekPlace(area), -score];
     };
     while (found.length < most + after) {
       const [area] = areas.filter(hasOptions).sort(byNumbers(orderOf));
       if (!area) break;
-      take(area, isForMuscles ? [0] : [Number(isWaiting(area)) * 3 + restPlace(area), rowOf(area), times.get(area)!, -need(area).score]);
+      take(area, isForMuscles ? [0] : [Number(isWaiting(area)) * 3 + restPlace(area), rowOf(area), times.get(area)!, weekPlace(area), -need(area).score]);
     }
     const rest = found.splice(most).map(({ pick }) => pick);
     const known = found.sort(byNumbers(({ shown }) => shown)).map(({ pick }) => pick);

@@ -762,3 +762,73 @@ describe('more than three', () => {
     expect(all.map(({ isNew }) => isNew)).toEqual([false, false, true, false, false]);
   });
 });
+
+describe('the sets of this week', () => {
+  const sets = (exerciseId: string, count: number, ...days: number[]) => did(exerciseId, ...days).map((one) => ({ ...one, sets: count }));
+  /** Each of them on these days and at the same time in the weeks before, with 4 sets. */
+  const usual = (...days: [string, number][]) => days.flatMap(([id, day]) => sets(id, 4, day, day + 7, day + 14, day + 21, day + 28));
+  const withSets = (done: ReturnType<typeof sets>, more: Partial<NextInput> = {}) => run({ done, sets: done, workouts: 20, ...more });
+  const week = usual([BENCH, 5], ['row', 5], ['squat', 5], [PRESS, 5]);
+
+  it('change nothing when they are as usual', () => {
+    expect(withSets(week, { more: 10 })).toEqual(run({ done: week, workouts: 20, more: 10 }));
+    expect(targets(withSets(week))).toEqual(['chest', 'back', 'legs']);
+  });
+
+  it('put an area that had plenty after the others that are due', () => {
+    expect(targets(withSets([...week, ...sets(FLAT, 4, 5)], { more: 1 }))).toEqual(['back', 'legs', 'shoulders', 'chest']);
+  });
+
+  it('put one that had little before the others of its row, and say so', () => {
+    const done = week.filter(({ exerciseId, date }) => !(exerciseId === 'squat' && date === ago(5)));
+    const picks = withSets([...done, ...sets('squat', 2, 5)]);
+    expect(targets(picks)).toEqual(['legs', 'chest', 'back']);
+    expect(picks.map(({ isLittle }) => isLittle)).toEqual([true, undefined, undefined]);
+    expect(targets(run({ done, workouts: 20 }))[0]).toBe('legs');
+    // First already, so nothing moved it.
+    const alone = withSets([...done.filter(({ exerciseId }) => exerciseId === 'squat'), ...week.filter(({ exerciseId }) => exerciseId === 'row')]);
+    expect(alone[0]).toMatchObject({ target: 'legs', daysAgo: 12 });
+    expect(alone[0].isLittle).toBeUndefined();
+  });
+
+  it('never put one that was trained yesterday or today first', () => {
+    for (const day of [0, 1]) {
+      const done = [...usual([BENCH, 5], ['row', 5], [PRESS, 5]), ...sets('squat', 8, 12, 19, 26, 33), ...sets('squat', 1, day)];
+      expect(targets(withSets(done, { more: 1 })).slice(0, 3)).not.toContain('legs');
+    }
+  });
+
+  it('do not put an arm before a big muscle, and hide nothing', () => {
+    const done = [...week, ...sets('curl', 6, 12, 19, 26, 33), ...sets(FLAT, 8, 5)];
+    const picks = withSets(done, { more: 10 });
+    expect(targets(picks).slice(0, 3)).toEqual(['back', 'legs', 'shoulders']);
+    expect(ids(picks).sort()).toEqual(ids(run({ done, workouts: 20, more: 10 })).sort());
+  });
+
+  it('keep the areas of a chosen kind of day', () => {
+    const done = [...week, ...sets(FLAT, 6, 5)];
+    expect(targets(run({ done, workouts: 20, focus: 'push' }))).toEqual(['chest', 'shoulders', 'chest']);
+    expect(targets(withSets(done, { focus: 'push' }))).toEqual(['shoulders', 'chest', 'chest']);
+  });
+
+  it('do not hold back one chest day a week with many sets, also when it comes a day early after a longer one', () => {
+    const done: ReturnType<typeof sets> = [];
+    const shown: string[][] = [];
+    for (let week = 0; week < 16; week++) {
+      const day = (weekday: number): LocalDate => addDays('2026-01-05', week * 7 + weekday);
+      const isLate = week % 3 === 2;
+      const chestDay = day(isLate ? 1 : 0);
+      shown.push(targets(run({ done, sets: done, workouts: 20 + week, started: chestDay, today: chestDay })));
+      done.push(...[BENCH, INCLINE, FLAT].map((exerciseId) => ({ exerciseId, date: chestDay, sets: isLate ? 8 : 5 })));
+      for (const [weekday, own] of [[2, ['row', 'pulldown', 'curl']], [4, ['squat', PRESS, RAISE, 'pushdown']]] as const) {
+        done.push(...own.map((exerciseId) => ({ exerciseId, date: day(weekday), sets: 4 })));
+      }
+    }
+    for (const [week, three] of shown.entries()) if (week > 0) expect(three.some((target) => target.includes('chest')), `week ${week}: ${three}`).toBe(true);
+  });
+
+  it('hold back an area with plenty for less than six days', () => {
+    const at = (day: number) => targets(withSets([...usual(['row', day], ['squat', day], [PRESS, day], [BENCH, day]), ...sets(FLAT, 8, day)]))[0];
+    expect([5, 6].map(at)).toEqual(['back', 'chest']);
+  });
+});
